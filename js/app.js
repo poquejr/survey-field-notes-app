@@ -161,7 +161,7 @@
   }
   function showView(name) {
     currentView = name;
-    ["menu", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools"].forEach(function (v) {
+    ["menu", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -172,6 +172,7 @@
     if (name === "field") { updateCrsStatus(); updatePointRangeDisplay(); fillControlDatalist(); writeCurrentPoint(); }
     if (name === "control") renderControl();
     if (name === "tools") mountTools();
+    if (name === "maps") mountMaps();
     if (name === "menu") updateMenuLine();
   }
   function updateMenuLine() {
@@ -200,11 +201,19 @@
     if (!sel) return;
     var cur = state.header.crsZone || "";
     sel.innerHTML = '<option value="">Select zone or projection…</option>';
+    var resolved = FNCrs.resolveZoneId ? FNCrs.resolveZoneId(cur) : cur;
+    var groups = {};
     FNCrs.zoneOptions().forEach(function (z) {
+      var g = z.group || "Other";
+      if (!groups[g]) {
+        groups[g] = document.createElement("optgroup");
+        groups[g].label = g === "UTM" ? "UTM" : (g === "Geographic" ? "Geographic" : "State plane — " + g);
+        sel.appendChild(groups[g]);
+      }
       var o = document.createElement("option");
       o.value = z.id; o.textContent = z.label;
-      if (z.id === cur) o.selected = true;
-      sel.appendChild(o);
+      if (z.id === cur || z.id === resolved) o.selected = true;
+      groups[g].appendChild(o);
     });
   }
   function writeHeader() {
@@ -1657,9 +1666,11 @@
     var bits = ((cs.systemName || "") + " " + (cs.zoneName || "") + " " + (cs.datumName || "")).toLowerCase();
     var zone = "";
     var units = "";
-    if (/california|ca\b/.test(bits)) {
+    var fipsHit = bits.match(/\b(0[1-9]\d{2}|[1-5]\d{3})\b/);
+    if (fipsHit && FNCrs.spcZone && FNCrs.spcZone(fipsHit[1])) zone = "SPC_" + fipsHit[1];
+    if (!zone && /california|ca\b/.test(bits)) {
       var m = bits.match(/zone\s*([1-6])/);
-      if (m) zone = "CA_ZONE_" + m[1];
+      if (m) zone = "SPC_040" + m[1];
     }
     if (/utm/.test(bits)) {
       var um = bits.match(/utm[^0-9]*([1-9][0-9]?)/);
@@ -3940,6 +3951,26 @@
     return n != null && Math.abs(n) > 0 && Math.abs(n) <= 360;
   }
 
+  function jobLatLon() {
+    var pts = (state.controlList || []).filter(function (p) { return p && p.lat != null && p.lon != null && !isNaN(Number(p.lat)) && !isNaN(Number(p.lon)); });
+    if (pts.length) return { lat: Number(pts[0].lat), lon: Number(pts[0].lon) };
+    var h = state.header || {};
+    if (h.jobLat != null && h.jobLon != null) return { lat: Number(h.jobLat), lon: Number(h.jobLon) };
+    return null;
+  }
+  function mountMaps() {
+    if (!window.FNMaps || !$("mapsHome")) return;
+    FNMaps.mount($("mapsHome"), {
+      toast: toast,
+      esc: esc,
+      saveBlob: function (blob, name) { return FNPlatform.saveBlob(blob, name); },
+      getJobLatLon: jobLatLon,
+      preferredState: function () {
+        var z = state.header && state.header.crsZone && FNCrs.spcZone && FNCrs.spcZone(state.header.crsZone);
+        return z && z.states && z.states[0];
+      }
+    });
+  }
   function mountTools() {
     if (!window.FNTools || !$("toolsHome")) return;
     FNTools.mount($("toolsHome"), $("toolsScreen"), {

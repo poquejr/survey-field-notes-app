@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+<name>SPCS 83 zones by state</name>
+<description>Network links to each state's SPCS 83 zone KMZ on the Field Notes app host. Open in Google Earth with a connection; downloaded state files also work offline.</description>
+<NetworkLink><name>Alabama</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/AL/al-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Alaska</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/AK/ak-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Arizona</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/AZ/az-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Arkansas</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/AR/ar-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>California</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/CA/ca-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Colorado</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/CO/co-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Connecticut</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/CT/ct-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Delaware</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/DE/de-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Florida</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/FL/fl-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Georgia</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/GA/ga-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Guam</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/GU/gu-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Hawaii</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/HI/hi-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Idaho</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/ID/id-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Illinois</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/IL/il-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Indiana</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/IN/in-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Iowa</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/IA/ia-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Kansas</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/KS/ks-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Kentucky</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/KY/ky-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Louisiana</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/LA/la-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Maine</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/ME/me-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Maryland</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MD/md-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Massachusetts</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MA/ma-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Michigan</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MI/mi-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Minnesota</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MN/mn-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Mississippi</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MS/ms-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Missouri</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MO/mo-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Montana</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/MT/mt-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Nebraska</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NE/ne-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Nevada</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NV/nv-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>New Hampshire</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NH/nh-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>New Jersey</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NJ/nj-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>New Mexico</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NM/nm-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>New York</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NY/ny-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>North Carolina</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/NC/nc-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>North Dakota</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/ND/nd-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Ohio</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/OH/oh-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Oklahoma</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/OK/ok-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Oregon</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/OR/or-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Pennsylvania</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/PA/pa-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Puerto Rico</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/PR/pr-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Rhode Island</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/RI/ri-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>South Carolina</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/SC/sc-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>South Dakota</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/SD/sd-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Tennessee</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/TN/tn-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Texas</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/TX/tx-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>U.S. Virgin Islands</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/VI/vi-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Utah</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/UT/ut-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Vermont</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/VT/vt-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Virginia</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/VA/va-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Washington</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/WA/wa-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>West Virginia</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/WV/wv-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Wisconsin</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/WI/wi-spcs83-zones.kmz</href></Link></NetworkLink>
+<NetworkLink><name>Wyoming</name><Link><href>https://poquejr.github.io/survey-field-notes-app/maps/WY/wy-spcs83-zones.kmz</href></Link></NetworkLink>
+</Document></kml>

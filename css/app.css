@@ -465,3 +465,14 @@ input::placeholder { color: #8a887e; opacity: 1; }
 .guided-preview { margin: 0 0 12px; background: #111; border-radius: 10px; min-height: 120px; overflow: hidden; }
 .guided-preview img { width: 100%; display: block; max-height: 52vh; object-fit: contain; background: #111; }
 .guided-actions .btn { min-height: 48px; }
+
+/* Map Library */
+.map-layer { border-top: 1px solid var(--line); padding: 10px 0; }
+.map-layer:first-of-type { border-top: 0; }
+.map-layer .sub { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.map-cached { color: var(--pass, #2e6b3f); font-weight: 600; }
+.map-uncached { color: var(--muted); }
+.map-hits { margin: 10px 0 0; padding-left: 18px; }
+.map-hits li { margin: 4px 0; }
+#view-maps .card h3 { margin-top: 0; }
+#view-maps a.btn { display: inline-flex; align-items: center; text-decoration: none; }

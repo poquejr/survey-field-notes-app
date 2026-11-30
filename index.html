@@ -31,6 +31,7 @@
       <button type="button" class="tile" id="tileDaily" data-view="daily">Daily Report<span class="sub">Hours, work, sign-off</span></button>
       <button type="button" class="tile" id="tileControl" data-view="control">Control<span class="sub">Import list, mark used, Google Earth</span></button>
       <button type="button" class="tile" id="tileTools" data-view="tools">Tools<span class="sub">Calculators and OPUS report</span></button>
+      <button type="button" class="tile" id="tileMaps" data-view="maps">Map Library<span class="sub">State KMZ files for Google Earth</span></button>
     </div>
     <div class="menu-secondary">
       <button type="button" class="btn" id="tileManhole" data-view="manhole">Manhole Dips</button>
@@ -228,6 +229,10 @@
     <div id="toolsScreen" class="hidden"></div>
   </section>
 
+  <section id="view-maps" class="view hidden">
+    <div id="mapsHome"></div>
+  </section>
+
   <section id="view-scan" class="view hidden">
     <div class="card">
       <h2>Scanning Notes</h2>
@@ -274,7 +279,9 @@
   <script src="./js/vendor/proj4.js"></script>
   <script src="./js/vendor/leaflet/leaflet.js"></script>
   <script src="./js/platform.js"></script>
+  <script src="./js/spcs83-params.js"></script>
   <script src="./js/crs.js"></script>
+  <script src="./js/map-library.js"></script>
   <script src="./js/pdf.js"></script>
   <script src="./js/opus.js"></script>
   <script src="./js/tools.js"></script>

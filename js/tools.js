@@ -495,13 +495,24 @@
     $("csfGnd").addEventListener("input", function () { run("gnd"); });
   }
 
-  function spcHtml() {
-    var zopts = Object.keys(FNCrs.CA_ZONES).map(function (id) {
-      var z = FNCrs.CA_ZONES[id];
-      var cur = api && api.getCrs && api.getCrs().crsZone;
-      return '<option value="' + id + '"' + (cur === id ? " selected" : "") + ">" + esc(z.label) + "</option>";
+  function spcZoneOptions(selected) {
+    var groups = {}, order = [];
+    FNCrs.zoneOptions().forEach(function (z) {
+      if (z.group === "UTM" || z.group === "Geographic") return;
+      if (!groups[z.group]) { groups[z.group] = []; order.push(z.group); }
+      groups[z.group].push(z);
+    });
+    return order.map(function (g) {
+      return '<optgroup label="' + esc(g) + '">' + groups[g].map(function (z) {
+        var sel = (z.id === selected || (FNCrs.resolveZoneId && FNCrs.resolveZoneId(selected) === z.id));
+        return '<option value="' + esc(z.id) + '"' + (sel ? " selected" : "") + ">" + esc(z.label) + "</option>";
+      }).join("") + "</optgroup>";
     }).join("");
-    return '<p class="hint">NAD83 Lambert conformal conic, California Zones 1–6, with US survey feet or metres. Positions are on the GRS80 ellipsoid. No silent datum shift to WGS 84. Verified against published NGS datasheet PID GT1811 (WHITNEY, CA Zone 4).</p><div class="card"><div class="grid g2">' +
+  }
+  function spcHtml() {
+    var cur = api && api.getCrs && api.getCrs().crsZone;
+    var zopts = spcZoneOptions(cur);
+    return '<p class="hint">NAD83 State Plane (SPCS 83) for every official zone — Lambert, Transverse Mercator, and Alaska Zone 1 Oblique Mercator — in US survey feet, international feet, or metres. Positions are on the GRS80 ellipsoid. No silent datum shift to WGS 84. Parameters are official NGS values. California Zone 4 is verified against NGS datasheet PID GT1811 (WHITNEY); other zones were checked against NGS NCAT.</p><div class="card"><div class="grid g2">' +
       fld("spZone", "Zone", { type: "select", options: zopts, span: true }) +
       fld("spUnits", "Grid units", { type: "select", options: unitOptions((api && api.getCrs && api.getCrs().crsUnits) || "m") }) +
       "</div><h3>Grid → lat/lon</h3><div class=\"grid g2\">" +
@@ -519,8 +530,11 @@
         var ll = FNCrs.gridToLonLat(E, N, $("spZone").value, $("spUnits").value);
         $("spLat").value = fmt(ll.lat, 10);
         $("spLon").value = fmt(ll.lon, 10);
-        $("toolResult").innerHTML = "<div class=\"row\"><span>Latitude</span><span>" + fmt(ll.lat, 10) + " · " + esc(FNCrs.degToDms(ll.lat, "lat")) + "</span></div>" +
-          "<div class=\"row\"><span>Longitude</span><span>" + fmt(ll.lon, 10) + " · " + esc(FNCrs.degToDms(ll.lon, "lon")) + "</span></div>";
+        var dmsLat = FNCrs.degToDmsCompact(ll.lat, "lat");
+        var dmsLon = FNCrs.degToDmsCompact(ll.lon, "lon");
+        $("toolResult").innerHTML = "<div class=\"row\"><span>Latitude</span><span>" + fmt(ll.lat, 10) + " · " + esc(dmsLat) + "</span></div>" +
+          "<div class=\"row\"><span>Longitude</span><span>" + fmt(ll.lon, 10) + " · " + esc(dmsLon) + "</span></div>" +
+          "<div class=\"row\"><span>DMS</span><span>" + esc(dmsLat + " " + dmsLon) + "</span></div>";
       } catch (err) { $("toolResult").innerHTML = '<p class="hint">Could not convert: ' + esc(err.message || err) + "</p>"; }
     }
     function fromLl() {

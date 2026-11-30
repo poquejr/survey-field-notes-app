@@ -1,0 +1,1905 @@
+{
+  "generated": "2026-11-30",
+  "ngsMapUrl": "https://geodesy.noaa.gov/datasheets/ngs_map/",
+  "sources": [
+    {
+      "id": "ngs-tblspc",
+      "name": "NGS SPCS83 2.1 zone parameters (tblspc.for, Stem constants)",
+      "url": "https://geodesy.noaa.gov/pub/pcsoft/spcs83/tblspc.for",
+      "license": "U.S. government work, public domain"
+    },
+    {
+      "id": "ngs-sp13",
+      "name": "NOAA Special Publication NOS NGS 13, Appendix A (2018) \u2014 Guam 5400 and parameter notes",
+      "url": "https://geodesy.noaa.gov/library/pdfs/NOAA_SP_NOS_NGS_0013_v01_2018-03-06.pdf",
+      "license": "U.S. government work, public domain"
+    },
+    {
+      "id": "usace-spcs",
+      "name": "USACE NAD83 State Plane Zones Expanded",
+      "url": "https://spatial.usace.army.mil/opjarcgis/rest/services/Hosted/NAD83_State_Plane_Zones_Expanded/FeatureServer/0",
+      "license": "U.S. government work, public domain",
+      "note": "122 zone polygons. Kentucky Single Zone is the state outline. Louisiana Offshore is in the converter but has no polygon in this layer. Guam uses the Census territory outline."
+    },
+    {
+      "id": "census-county",
+      "name": "Census 2025 cartographic boundary counties, 1:500,000",
+      "url": "https://www2.census.gov/geo/tiger/GENZ2025/shp/cb_2025_us_county_500k.zip",
+      "license": "U.S. Census Bureau, public domain"
+    },
+    {
+      "id": "census-aiannh",
+      "name": "Census 2025 cartographic boundary AIANNH (tribal) areas, 1:500,000",
+      "url": "https://www2.census.gov/geo/tiger/GENZ2025/shp/cb_2025_us_aiannh_500k.zip",
+      "license": "U.S. Census Bureau, public domain"
+    },
+    {
+      "id": "blm-plss",
+      "name": "BLM National PLSS CadNSDI townships and sections",
+      "url": "https://gis.blm.gov/natlplss/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer",
+      "license": "U.S. government work, public domain",
+      "note": "Townships are bundled per state (simplified). Sections are fetched on demand. Not a legal survey."
+    },
+    {
+      "id": "blm-sma",
+      "name": "BLM National Surface Management Agency (with private/unknown)",
+      "url": "https://gis.blm.gov/natl/rest/services/lands/BLM_Natl_SMA_Cached_with_PriUnk/MapServer",
+      "license": "U.S. government work, public domain",
+      "note": "On demand for a job area. Not a legal land-status record."
+    },
+    {
+      "id": "fema-nfhl",
+      "name": "FEMA National Flood Hazard Layer, Flood Hazard Zones (layer 28)",
+      "url": "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28",
+      "license": "U.S. government work, public domain",
+      "note": "On demand for a job area. For reference only; not a legal FIRMette or insurance determination."
+    },
+    {
+      "id": "ngs-map",
+      "name": "NGS Survey Map (control marks and datasheets)",
+      "url": "https://geodesy.noaa.gov/datasheets/ngs_map/",
+      "license": "U.S. government work, public domain",
+      "note": "Official interactive map. NGS Data Explorer was retired in 2023."
+    }
+  ],
+  "services": {
+    "plssTownships": "https://gis.blm.gov/natlplss/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer/1",
+    "plssSections": "https://gis.blm.gov/natlplss/rest/services/Cadastral/BLM_Natl_PLSS_CadNSDI/MapServer/2",
+    "sma": "https://gis.blm.gov/natl/rest/services/lands/BLM_Natl_SMA_Cached_with_PriUnk/MapServer/1",
+    "fema": "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28"
+  },
+  "nationwide": [
+    {
+      "file": "maps/US/spcs83-zones-overview.kmz",
+      "bytes": 94787,
+      "id": "spcs-overview",
+      "name": "SPCS 83 zones overview",
+      "count": 124
+    },
+    {
+      "id": "spcs-network",
+      "name": "SPCS 83 zones by state (NetworkLinks)",
+      "file": "maps/US/spcs83-zones-by-state.kml",
+      "bytes": 8367
+    }
+  ],
+  "states": {
+    "AK": {
+      "name": "Alaska",
+      "layers": [
+        {
+          "file": "maps/AK/ak-spcs83-zones.kmz",
+          "bytes": 13673,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 10
+        },
+        {
+          "file": "maps/AK/ak-counties.kmz",
+          "bytes": 234230,
+          "id": "counties",
+          "name": "Counties",
+          "count": 30
+        },
+        {
+          "file": "maps/AK/ak-tribal.kmz",
+          "bytes": 58527,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 222
+        },
+        {
+          "file": "maps/AK/ak-plss-townships.kmz",
+          "bytes": 9530935,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 18339
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "AL": {
+      "name": "Alabama",
+      "layers": [
+        {
+          "file": "maps/AL/al-spcs83-zones.kmz",
+          "bytes": 3051,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/AL/al-counties.kmz",
+          "bytes": 34316,
+          "id": "counties",
+          "name": "Counties",
+          "count": 67
+        },
+        {
+          "file": "maps/AL/al-tribal.kmz",
+          "bytes": 6935,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 8
+        },
+        {
+          "file": "maps/AL/al-plss-townships.kmz",
+          "bytes": 179238,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1540
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "AR": {
+      "name": "Arkansas",
+      "layers": [
+        {
+          "file": "maps/AR/ar-spcs83-zones.kmz",
+          "bytes": 4249,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/AR/ar-counties.kmz",
+          "bytes": 39101,
+          "id": "counties",
+          "name": "Counties",
+          "count": 75
+        },
+        {
+          "file": "maps/AR/ar-tribal.kmz",
+          "bytes": 775,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 2
+        },
+        {
+          "file": "maps/AR/ar-plss-townships.kmz",
+          "bytes": 249473,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1584
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "AS": {
+      "name": "American Samoa",
+      "layers": [
+        {
+          "file": "maps/AS/as-counties.kmz",
+          "bytes": 1955,
+          "id": "counties",
+          "name": "Counties",
+          "count": 5
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "AZ": {
+      "name": "Arizona",
+      "layers": [
+        {
+          "file": "maps/AZ/az-spcs83-zones.kmz",
+          "bytes": 4427,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/AZ/az-counties.kmz",
+          "bytes": 14021,
+          "id": "counties",
+          "name": "Counties",
+          "count": 15
+        },
+        {
+          "file": "maps/AZ/az-tribal.kmz",
+          "bytes": 20700,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 21
+        },
+        {
+          "file": "maps/AZ/az-plss-townships.kmz",
+          "bytes": 180267,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 3413
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "CA": {
+      "name": "California",
+      "layers": [
+        {
+          "file": "maps/CA/ca-spcs83-zones.kmz",
+          "bytes": 7020,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 6
+        },
+        {
+          "file": "maps/CA/ca-counties.kmz",
+          "bytes": 65228,
+          "id": "counties",
+          "name": "Counties",
+          "count": 58
+        },
+        {
+          "file": "maps/CA/ca-tribal.kmz",
+          "bytes": 27176,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 109
+        },
+        {
+          "file": "maps/CA/ca-plss-townships.kmz",
+          "bytes": 506776,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 4714
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "CO": {
+      "name": "Colorado",
+      "layers": [
+        {
+          "file": "maps/CO/co-spcs83-zones.kmz",
+          "bytes": 2044,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/CO/co-counties.kmz",
+          "bytes": 28508,
+          "id": "counties",
+          "name": "Counties",
+          "count": 64
+        },
+        {
+          "file": "maps/CO/co-tribal.kmz",
+          "bytes": 1584,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 3
+        },
+        {
+          "file": "maps/CO/co-plss-townships.kmz",
+          "bytes": 241922,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 3058
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "CT": {
+      "name": "Connecticut",
+      "layers": [
+        {
+          "file": "maps/CT/ct-spcs83-zones.kmz",
+          "bytes": 1014,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/CT/ct-counties.kmz",
+          "bytes": 5300,
+          "id": "counties",
+          "name": "Counties",
+          "count": 9
+        },
+        {
+          "file": "maps/CT/ct-tribal.kmz",
+          "bytes": 1534,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 5
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "DC": {
+      "name": "District of Columbia",
+      "layers": [
+        {
+          "file": "maps/DC/dc-counties.kmz",
+          "bytes": 726,
+          "id": "counties",
+          "name": "Counties",
+          "count": 1
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "DE": {
+      "name": "Delaware",
+      "layers": [
+        {
+          "file": "maps/DE/de-spcs83-zones.kmz",
+          "bytes": 1006,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/DE/de-counties.kmz",
+          "bytes": 1812,
+          "id": "counties",
+          "name": "Counties",
+          "count": 3
+        },
+        {
+          "file": "maps/DE/de-tribal.kmz",
+          "bytes": 1223,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 2
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "FL": {
+      "name": "Florida",
+      "layers": [
+        {
+          "file": "maps/FL/fl-spcs83-zones.kmz",
+          "bytes": 3980,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/FL/fl-counties.kmz",
+          "bytes": 43816,
+          "id": "counties",
+          "name": "Counties",
+          "count": 67
+        },
+        {
+          "file": "maps/FL/fl-tribal.kmz",
+          "bytes": 2262,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 11
+        },
+        {
+          "file": "maps/FL/fl-plss-townships.kmz",
+          "bytes": 328400,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1731
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "GA": {
+      "name": "Georgia",
+      "layers": [
+        {
+          "file": "maps/GA/ga-spcs83-zones.kmz",
+          "bytes": 4708,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/GA/ga-counties.kmz",
+          "bytes": 77141,
+          "id": "counties",
+          "name": "Counties",
+          "count": 159
+        },
+        {
+          "file": "maps/GA/ga-tribal.kmz",
+          "bytes": 1380,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 3
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "GU": {
+      "name": "Guam",
+      "layers": [
+        {
+          "file": "maps/GU/gu-spcs83-zones.kmz",
+          "bytes": 1277,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/GU/gu-counties.kmz",
+          "bytes": 1261,
+          "id": "counties",
+          "name": "Counties",
+          "count": 1
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "HI": {
+      "name": "Hawaii",
+      "layers": [
+        {
+          "file": "maps/HI/hi-spcs83-zones.kmz",
+          "bytes": 6128,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 5
+        },
+        {
+          "file": "maps/HI/hi-counties.kmz",
+          "bytes": 7105,
+          "id": "counties",
+          "name": "Counties",
+          "count": 5
+        },
+        {
+          "file": "maps/HI/hi-tribal.kmz",
+          "bytes": 11104,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 74
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "IA": {
+      "name": "Iowa",
+      "layers": [
+        {
+          "file": "maps/IA/ia-spcs83-zones.kmz",
+          "bytes": 2780,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/IA/ia-counties.kmz",
+          "bytes": 12393,
+          "id": "counties",
+          "name": "Counties",
+          "count": 99
+        },
+        {
+          "file": "maps/IA/ia-tribal.kmz",
+          "bytes": 1798,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 4
+        },
+        {
+          "file": "maps/IA/ia-plss-townships.kmz",
+          "bytes": 118596,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1514
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "ID": {
+      "name": "Idaho",
+      "layers": [
+        {
+          "file": "maps/ID/id-spcs83-zones.kmz",
+          "bytes": 5438,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/ID/id-counties.kmz",
+          "bytes": 34265,
+          "id": "counties",
+          "name": "Counties",
+          "count": 44
+        },
+        {
+          "file": "maps/ID/id-tribal.kmz",
+          "bytes": 3957,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 5
+        },
+        {
+          "file": "maps/ID/id-plss-townships.kmz",
+          "bytes": 153157,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2497
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "IL": {
+      "name": "Illinois",
+      "layers": [
+        {
+          "file": "maps/IL/il-spcs83-zones.kmz",
+          "bytes": 4115,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/IL/il-counties.kmz",
+          "bytes": 22503,
+          "id": "counties",
+          "name": "Counties",
+          "count": 102
+        },
+        {
+          "file": "maps/IL/il-tribal.kmz",
+          "bytes": 697,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 1
+        },
+        {
+          "file": "maps/IL/il-plss-townships.kmz",
+          "bytes": 158355,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1748
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "IN": {
+      "name": "Indiana",
+      "layers": [
+        {
+          "file": "maps/IN/in-spcs83-zones.kmz",
+          "bytes": 3399,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/IN/in-counties.kmz",
+          "bytes": 20508,
+          "id": "counties",
+          "name": "Counties",
+          "count": 92
+        },
+        {
+          "file": "maps/IN/in-tribal.kmz",
+          "bytes": 765,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 1
+        },
+        {
+          "file": "maps/IN/in-plss-townships.kmz",
+          "bytes": 109166,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1103
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "KS": {
+      "name": "Kansas",
+      "layers": [
+        {
+          "file": "maps/KS/ks-spcs83-zones.kmz",
+          "bytes": 1533,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/KS/ks-counties.kmz",
+          "bytes": 11394,
+          "id": "counties",
+          "name": "Counties",
+          "count": 105
+        },
+        {
+          "file": "maps/KS/ks-tribal.kmz",
+          "bytes": 1740,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 9
+        },
+        {
+          "file": "maps/KS/ks-plss-townships.kmz",
+          "bytes": 158526,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2360
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "KY": {
+      "name": "Kentucky",
+      "layers": [
+        {
+          "file": "maps/KY/ky-spcs83-zones.kmz",
+          "bytes": 6235,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/KY/ky-counties.kmz",
+          "bytes": 70689,
+          "id": "counties",
+          "name": "Counties",
+          "count": 120
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "LA": {
+      "name": "Louisiana",
+      "layers": [
+        {
+          "file": "maps/LA/la-spcs83-zones.kmz",
+          "bytes": 4780,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/LA/la-counties.kmz",
+          "bytes": 53745,
+          "id": "counties",
+          "name": "Counties",
+          "count": 64
+        },
+        {
+          "file": "maps/LA/la-tribal.kmz",
+          "bytes": 8321,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 14
+        },
+        {
+          "file": "maps/LA/la-plss-townships.kmz",
+          "bytes": 306282,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1432
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "MA": {
+      "name": "Massachusetts",
+      "layers": [
+        {
+          "file": "maps/MA/ma-spcs83-zones.kmz",
+          "bytes": 1898,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/MA/ma-counties.kmz",
+          "bytes": 11390,
+          "id": "counties",
+          "name": "Counties",
+          "count": 14
+        },
+        {
+          "file": "maps/MA/ma-tribal.kmz",
+          "bytes": 1379,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 3
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "MD": {
+      "name": "Maryland",
+      "layers": [
+        {
+          "file": "maps/MD/md-spcs83-zones.kmz",
+          "bytes": 2405,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/MD/md-counties.kmz",
+          "bytes": 19915,
+          "id": "counties",
+          "name": "Counties",
+          "count": 24
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "ME": {
+      "name": "Maine",
+      "layers": [
+        {
+          "file": "maps/ME/me-spcs83-zones.kmz",
+          "bytes": 2992,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/ME/me-counties.kmz",
+          "bytes": 29327,
+          "id": "counties",
+          "name": "Counties",
+          "count": 16
+        },
+        {
+          "file": "maps/ME/me-tribal.kmz",
+          "bytes": 6049,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 6
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "MI": {
+      "name": "Michigan",
+      "layers": [
+        {
+          "file": "maps/MI/mi-spcs83-zones.kmz",
+          "bytes": 3572,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/MI/mi-counties.kmz",
+          "bytes": 29382,
+          "id": "counties",
+          "name": "Counties",
+          "count": 83
+        },
+        {
+          "file": "maps/MI/mi-tribal.kmz",
+          "bytes": 7199,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 13
+        },
+        {
+          "file": "maps/MI/mi-plss-townships.kmz",
+          "bytes": 278670,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1915
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "MN": {
+      "name": "Minnesota",
+      "layers": [
+        {
+          "file": "maps/MN/mn-spcs83-zones.kmz",
+          "bytes": 3971,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/MN/mn-counties.kmz",
+          "bytes": 29430,
+          "id": "counties",
+          "name": "Counties",
+          "count": 87
+        },
+        {
+          "file": "maps/MN/mn-tribal.kmz",
+          "bytes": 30585,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 14
+        },
+        {
+          "file": "maps/MN/mn-plss-townships.kmz",
+          "bytes": 327428,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2542
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "MO": {
+      "name": "Missouri",
+      "layers": [
+        {
+          "file": "maps/MO/mo-spcs83-zones.kmz",
+          "bytes": 4081,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/MO/mo-counties.kmz",
+          "bytes": 29743,
+          "id": "counties",
+          "name": "Counties",
+          "count": 115
+        },
+        {
+          "file": "maps/MO/mo-tribal.kmz",
+          "bytes": 751,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 2
+        },
+        {
+          "file": "maps/MO/mo-plss-townships.kmz",
+          "bytes": 231804,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2022
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "MP": {
+      "name": "Northern Mariana Islands",
+      "layers": [
+        {
+          "file": "maps/MP/mp-counties.kmz",
+          "bytes": 2497,
+          "id": "counties",
+          "name": "Counties",
+          "count": 4
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "MS": {
+      "name": "Mississippi",
+      "layers": [
+        {
+          "file": "maps/MS/ms-spcs83-zones.kmz",
+          "bytes": 4855,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/MS/ms-counties.kmz",
+          "bytes": 26492,
+          "id": "counties",
+          "name": "Counties",
+          "count": 82
+        },
+        {
+          "file": "maps/MS/ms-tribal.kmz",
+          "bytes": 4567,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 1
+        },
+        {
+          "file": "maps/MS/ms-plss-townships.kmz",
+          "bytes": 181178,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1550
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "MT": {
+      "name": "Montana",
+      "layers": [
+        {
+          "file": "maps/MT/mt-spcs83-zones.kmz",
+          "bytes": 3121,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/MT/mt-counties.kmz",
+          "bytes": 51577,
+          "id": "counties",
+          "name": "Counties",
+          "count": 56
+        },
+        {
+          "file": "maps/MT/mt-tribal.kmz",
+          "bytes": 27866,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 8
+        },
+        {
+          "file": "maps/MT/mt-plss-townships.kmz",
+          "bytes": 251929,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 4191
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "NC": {
+      "name": "North Carolina",
+      "layers": [
+        {
+          "file": "maps/NC/nc-spcs83-zones.kmz",
+          "bytes": 2345,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/NC/nc-counties.kmz",
+          "bytes": 54285,
+          "id": "counties",
+          "name": "Counties",
+          "count": 100
+        },
+        {
+          "file": "maps/NC/nc-tribal.kmz",
+          "bytes": 9299,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 10
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "ND": {
+      "name": "North Dakota",
+      "layers": [
+        {
+          "file": "maps/ND/nd-spcs83-zones.kmz",
+          "bytes": 2667,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/ND/nd-counties.kmz",
+          "bytes": 17228,
+          "id": "counties",
+          "name": "Counties",
+          "count": 53
+        },
+        {
+          "file": "maps/ND/nd-tribal.kmz",
+          "bytes": 10304,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 5
+        },
+        {
+          "file": "maps/ND/nd-plss-townships.kmz",
+          "bytes": 174482,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2067
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "NE": {
+      "name": "Nebraska",
+      "layers": [
+        {
+          "file": "maps/NE/ne-spcs83-zones.kmz",
+          "bytes": 2134,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/NE/ne-counties.kmz",
+          "bytes": 12246,
+          "id": "counties",
+          "name": "Counties",
+          "count": 93
+        },
+        {
+          "file": "maps/NE/ne-tribal.kmz",
+          "bytes": 2533,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 9
+        },
+        {
+          "file": "maps/NE/ne-plss-townships.kmz",
+          "bytes": 163969,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2243
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "NH": {
+      "name": "New Hampshire",
+      "layers": [
+        {
+          "file": "maps/NH/nh-spcs83-zones.kmz",
+          "bytes": 1850,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/NH/nh-counties.kmz",
+          "bytes": 6465,
+          "id": "counties",
+          "name": "Counties",
+          "count": 10
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "NJ": {
+      "name": "New Jersey",
+      "layers": [
+        {
+          "file": "maps/NJ/nj-spcs83-zones.kmz",
+          "bytes": 1813,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/NJ/nj-counties.kmz",
+          "bytes": 9943,
+          "id": "counties",
+          "name": "Counties",
+          "count": 21
+        },
+        {
+          "file": "maps/NJ/nj-tribal.kmz",
+          "bytes": 1161,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 2
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "NM": {
+      "name": "New Mexico",
+      "layers": [
+        {
+          "file": "maps/NM/nm-spcs83-zones.kmz",
+          "bytes": 2261,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/NM/nm-counties.kmz",
+          "bytes": 8443,
+          "id": "counties",
+          "name": "Counties",
+          "count": 33
+        },
+        {
+          "file": "maps/NM/nm-tribal.kmz",
+          "bytes": 57291,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 27
+        },
+        {
+          "file": "maps/NM/nm-plss-townships.kmz",
+          "bytes": 196335,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 3299
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "NV": {
+      "name": "Nevada",
+      "layers": [
+        {
+          "file": "maps/NV/nv-spcs83-zones.kmz",
+          "bytes": 1909,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/NV/nv-counties.kmz",
+          "bytes": 6495,
+          "id": "counties",
+          "name": "Counties",
+          "count": 17
+        },
+        {
+          "file": "maps/NV/nv-tribal.kmz",
+          "bytes": 12671,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 28
+        },
+        {
+          "file": "maps/NV/nv-plss-townships.kmz",
+          "bytes": 209787,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 3380
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "NY": {
+      "name": "New York",
+      "layers": [
+        {
+          "file": "maps/NY/ny-spcs83-zones.kmz",
+          "bytes": 3639,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 4
+        },
+        {
+          "file": "maps/NY/ny-counties.kmz",
+          "bytes": 26376,
+          "id": "counties",
+          "name": "Counties",
+          "count": 62
+        },
+        {
+          "file": "maps/NY/ny-tribal.kmz",
+          "bytes": 4387,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 12
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "OH": {
+      "name": "Ohio",
+      "layers": [
+        {
+          "file": "maps/OH/oh-spcs83-zones.kmz",
+          "bytes": 2778,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/OH/oh-counties.kmz",
+          "bytes": 15362,
+          "id": "counties",
+          "name": "Counties",
+          "count": 88
+        },
+        {
+          "file": "maps/OH/oh-plss-townships.kmz",
+          "bytes": 97161,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1006
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "OK": {
+      "name": "Oklahoma",
+      "layers": [
+        {
+          "file": "maps/OK/ok-spcs83-zones.kmz",
+          "bytes": 4047,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/OK/ok-counties.kmz",
+          "bytes": 23135,
+          "id": "counties",
+          "name": "Counties",
+          "count": 77
+        },
+        {
+          "file": "maps/OK/ok-tribal.kmz",
+          "bytes": 25599,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 31
+        },
+        {
+          "file": "maps/OK/ok-plss-townships.kmz",
+          "bytes": 130126,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2078
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "OR": {
+      "name": "Oregon",
+      "layers": [
+        {
+          "file": "maps/OR/or-spcs83-zones.kmz",
+          "bytes": 3543,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/OR/or-counties.kmz",
+          "bytes": 26493,
+          "id": "counties",
+          "name": "Counties",
+          "count": 36
+        },
+        {
+          "file": "maps/OR/or-tribal.kmz",
+          "bytes": 13279,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 11
+        },
+        {
+          "file": "maps/OR/or-plss-townships.kmz",
+          "bytes": 207054,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2940
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "PA": {
+      "name": "Pennsylvania",
+      "layers": [
+        {
+          "file": "maps/PA/pa-spcs83-zones.kmz",
+          "bytes": 3065,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/PA/pa-counties.kmz",
+          "bytes": 26226,
+          "id": "counties",
+          "name": "Counties",
+          "count": 67
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "PR": {
+      "name": "Puerto Rico",
+      "layers": [
+        {
+          "file": "maps/PR/pr-spcs83-zones.kmz",
+          "bytes": 1795,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/PR/pr-counties.kmz",
+          "bytes": 21789,
+          "id": "counties",
+          "name": "Counties",
+          "count": 78
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "RI": {
+      "name": "Rhode Island",
+      "layers": [
+        {
+          "file": "maps/RI/ri-spcs83-zones.kmz",
+          "bytes": 974,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/RI/ri-counties.kmz",
+          "bytes": 3382,
+          "id": "counties",
+          "name": "Counties",
+          "count": 5
+        },
+        {
+          "file": "maps/RI/ri-tribal.kmz",
+          "bytes": 1068,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 1
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "SC": {
+      "name": "South Carolina",
+      "layers": [
+        {
+          "file": "maps/SC/sc-spcs83-zones.kmz",
+          "bytes": 2608,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/SC/sc-counties.kmz",
+          "bytes": 37520,
+          "id": "counties",
+          "name": "Counties",
+          "count": 46
+        },
+        {
+          "file": "maps/SC/sc-tribal.kmz",
+          "bytes": 2436,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 9
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "SD": {
+      "name": "South Dakota",
+      "layers": [
+        {
+          "file": "maps/SD/sd-spcs83-zones.kmz",
+          "bytes": 2731,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/SD/sd-counties.kmz",
+          "bytes": 17108,
+          "id": "counties",
+          "name": "Counties",
+          "count": 66
+        },
+        {
+          "file": "maps/SD/sd-tribal.kmz",
+          "bytes": 41210,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 13
+        },
+        {
+          "file": "maps/SD/sd-plss-townships.kmz",
+          "bytes": 167862,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2339
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "TN": {
+      "name": "Tennessee",
+      "layers": [
+        {
+          "file": "maps/TN/tn-spcs83-zones.kmz",
+          "bytes": 2515,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/TN/tn-counties.kmz",
+          "bytes": 56176,
+          "id": "counties",
+          "name": "Counties",
+          "count": 95
+        },
+        {
+          "file": "maps/TN/tn-tribal.kmz",
+          "bytes": 698,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 1
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "TX": {
+      "name": "Texas",
+      "layers": [
+        {
+          "file": "maps/TX/tx-spcs83-zones.kmz",
+          "bytes": 9307,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 5
+        },
+        {
+          "file": "maps/TX/tx-counties.kmz",
+          "bytes": 108046,
+          "id": "counties",
+          "name": "Counties",
+          "count": 254
+        },
+        {
+          "file": "maps/TX/tx-tribal.kmz",
+          "bytes": 4967,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 7
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "UT": {
+      "name": "Utah",
+      "layers": [
+        {
+          "file": "maps/UT/ut-spcs83-zones.kmz",
+          "bytes": 2062,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/UT/ut-counties.kmz",
+          "bytes": 21768,
+          "id": "counties",
+          "name": "Counties",
+          "count": 29
+        },
+        {
+          "file": "maps/UT/ut-tribal.kmz",
+          "bytes": 10594,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 8
+        },
+        {
+          "file": "maps/UT/ut-plss-townships.kmz",
+          "bytes": 165671,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2566
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "VA": {
+      "name": "Virginia",
+      "layers": [
+        {
+          "file": "maps/VA/va-spcs83-zones.kmz",
+          "bytes": 4923,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/VA/va-counties.kmz",
+          "bytes": 71795,
+          "id": "counties",
+          "name": "Counties",
+          "count": 133
+        },
+        {
+          "file": "maps/VA/va-tribal.kmz",
+          "bytes": 1681,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 5
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "VI": {
+      "name": "U.S. Virgin Islands",
+      "layers": [
+        {
+          "file": "maps/VI/vi-spcs83-zones.kmz",
+          "bytes": 1797,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/VI/vi-counties.kmz",
+          "bytes": 3529,
+          "id": "counties",
+          "name": "Counties",
+          "count": 3
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "VT": {
+      "name": "Vermont",
+      "layers": [
+        {
+          "file": "maps/VT/vt-spcs83-zones.kmz",
+          "bytes": 2022,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 1
+        },
+        {
+          "file": "maps/VT/vt-counties.kmz",
+          "bytes": 6388,
+          "id": "counties",
+          "name": "Counties",
+          "count": 14
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "WA": {
+      "name": "Washington",
+      "layers": [
+        {
+          "file": "maps/WA/wa-spcs83-zones.kmz",
+          "bytes": 3280,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/WA/wa-counties.kmz",
+          "bytes": 37199,
+          "id": "counties",
+          "name": "Counties",
+          "count": 39
+        },
+        {
+          "file": "maps/WA/wa-tribal.kmz",
+          "bytes": 20732,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 31
+        },
+        {
+          "file": "maps/WA/wa-plss-townships.kmz",
+          "bytes": 332045,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2108
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "WI": {
+      "name": "Wisconsin",
+      "layers": [
+        {
+          "file": "maps/WI/wi-spcs83-zones.kmz",
+          "bytes": 3346,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 3
+        },
+        {
+          "file": "maps/WI/wi-counties.kmz",
+          "bytes": 18586,
+          "id": "counties",
+          "name": "Counties",
+          "count": 72
+        },
+        {
+          "file": "maps/WI/wi-tribal.kmz",
+          "bytes": 15328,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 12
+        },
+        {
+          "file": "maps/WI/wi-plss-townships.kmz",
+          "bytes": 199279,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 1687
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    },
+    "WV": {
+      "name": "West Virginia",
+      "layers": [
+        {
+          "file": "maps/WV/wv-spcs83-zones.kmz",
+          "bytes": 4925,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 2
+        },
+        {
+          "file": "maps/WV/wv-counties.kmz",
+          "bytes": 31806,
+          "id": "counties",
+          "name": "Counties",
+          "count": 55
+        }
+      ],
+      "onDemand": [
+        "sma",
+        "fema"
+      ]
+    },
+    "WY": {
+      "name": "Wyoming",
+      "layers": [
+        {
+          "file": "maps/WY/wy-spcs83-zones.kmz",
+          "bytes": 2295,
+          "id": "spcs",
+          "name": "State plane zones (SPCS 83)",
+          "count": 4
+        },
+        {
+          "file": "maps/WY/wy-counties.kmz",
+          "bytes": 7783,
+          "id": "counties",
+          "name": "Counties",
+          "count": 23
+        },
+        {
+          "file": "maps/WY/wy-tribal.kmz",
+          "bytes": 1909,
+          "id": "tribal",
+          "name": "Tribal lands",
+          "count": 2
+        },
+        {
+          "file": "maps/WY/wy-plss-townships.kmz",
+          "bytes": 171698,
+          "id": "plss",
+          "name": "PLSS townships",
+          "count": 2890
+        }
+      ],
+      "onDemand": [
+        "plss-sections",
+        "sma",
+        "fema"
+      ]
+    }
+  },
+  "notes": [
+    "Pick a state, then download only that state's KMZ files for Google Earth. They cache on the device for offline use.",
+    "A nationwide SPCS 83 overview and a NetworkLink index are included under US/.",
+    "Louisiana Offshore (1703) is in the state-plane converter; the USACE zone layer has no offshore polygon.",
+    "American Samoa has counties in this library but no SPCS 83 zone (SPCS 27 only).",
+    "PLSS is only present in the 30 public-land states published by BLM CadNSDI. Sections are always on demand.",
+    "BLM SMA and FEMA flood zones are fetched for a job area because a nationwide or even some statewide files are too large to bundle.",
+    "Zone boundaries and land-status layers are for field reference, not a legal determination."
+  ]
+}

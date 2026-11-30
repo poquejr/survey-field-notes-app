@@ -1,6 +1,7 @@
 /* Field Notes service worker — PWA app-shell cache. Not used by a later Capacitor native shell. */
-const CACHE = "field-notes-shell-v20";
+const CACHE = "field-notes-shell-v21";
 const TILE_CACHE = "field-notes-tiles-v1";
+const MAP_CACHE = "field-notes-maps-v1";
 const ASSETS = [
   "./",
   "./index.html",
@@ -14,7 +15,9 @@ const ASSETS = [
   "./js/vendor/jszip.min.js",
   "./js/jxl.js",
   "./js/weather.js",
+  "./js/spcs83-params.js",
   "./js/crs.js",
+  "./js/map-library.js",
   "./js/pdf.js",
   "./js/tools.js",
   "./js/opus.js",
@@ -24,6 +27,7 @@ const ASSETS = [
   "./js/vendor/leaflet/images/marker-icon.png",
   "./js/vendor/leaflet/images/marker-icon-2x.png",
   "./js/vendor/leaflet/images/marker-shadow.png",
+  "./maps/index.json",
   "./presets/index.json",
   "./presets/generic-default.json",
   "./presets/nv5-sandiego.json",
@@ -36,6 +40,13 @@ function isBasemapTile(url) {
   return /tile\.openstreetmap\.org|server\.arcgisonline\.com|services\.arcgisonline\.com/.test(url);
 }
 
+function isMapFile(url) {
+  try {
+    var u = new URL(url);
+    return /\/maps\//.test(u.pathname) && !/\/maps\/index\.json$/.test(u.pathname);
+  } catch (e) { return false; }
+}
+
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS); })
@@ -46,7 +57,7 @@ self.addEventListener("install", function (event) {
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== TILE_CACHE; }).map(function (k) { return caches.delete(k); }));
+      return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== TILE_CACHE && k !== MAP_CACHE; }).map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
   );
 });
@@ -55,6 +66,19 @@ self.addEventListener("fetch", function (event) {
   var req = event.request;
   if (req.method !== "GET") return;
   var url = new URL(req.url);
+  if (isMapFile(url.href)) {
+    event.respondWith(
+      caches.open(MAP_CACHE).then(function (cache) {
+        return cache.match(req).then(function (hit) {
+          return fetch(req).then(function (res) {
+            if (res && res.ok) cache.put(req, res.clone());
+            return res;
+          }).catch(function () { return hit; });
+        });
+      })
+    );
+    return;
+  }
   if (isBasemapTile(url.href)) {
     event.respondWith(
       caches.open(TILE_CACHE).then(function (cache) {
