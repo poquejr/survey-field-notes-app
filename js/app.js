@@ -4600,10 +4600,28 @@
     });
     return found;
   }
+  var SKETCH_STYLE = { ink: "#2a2a2a", halo: "#fff", paper: "", weight: 1.08 };
+  var SKETCH_PAGE_W = 800, SKETCH_PAGE_H = 560;
+  var SKETCH_PAPER = "#f3eee0";
+  var SKETCH_GRID = "#6aa0d0";
+  function sketchInk() { return (SKETCH_STYLE && SKETCH_STYLE.ink) || "#2a2a2a"; }
+  function sketchHalo() { return SKETCH_STYLE ? SKETCH_STYLE.halo : "#fff"; }
+  function sketchPaper() { return (SKETCH_STYLE && SKETCH_STYLE.paper) || ""; }
+  function withSketchStyle(style, fn) {
+    var prev = SKETCH_STYLE;
+    style = style || {};
+    SKETCH_STYLE = {
+      ink: style.ink != null ? style.ink : prev.ink,
+      halo: style.halo !== undefined ? style.halo : prev.halo,
+      paper: style.paper !== undefined ? style.paper : prev.paper,
+      weight: style.weight != null ? style.weight : prev.weight
+    };
+    try { return fn(); } finally { SKETCH_STYLE = prev; }
+  }
   function sketchSetStroke(ctx, dashed, width) {
-    ctx.strokeStyle = "#111";
-    ctx.fillStyle = "#111";
-    ctx.lineWidth = width || 1.2;
+    ctx.strokeStyle = sketchInk();
+    ctx.fillStyle = sketchInk();
+    ctx.lineWidth = (width || 1.2) * ((SKETCH_STYLE && SKETCH_STYLE.weight) || 1);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.setLineDash(dashed ? [6, 5] : []);
@@ -4693,9 +4711,9 @@
     ctx.save();
     ctx.translate(x, y);
     if (angle) ctx.rotate(angle);
-    ctx.strokeStyle = "#111";
-    ctx.fillStyle = "#111";
-    ctx.lineWidth = Math.max(0.9, s * 0.08);
+    ctx.strokeStyle = sketchInk();
+    ctx.fillStyle = sketchInk();
+    ctx.lineWidth = Math.max(0.9, s * 0.08) * ((SKETCH_STYLE && SKETCH_STYLE.weight) || 1);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.setLineDash([]);
@@ -4723,14 +4741,17 @@
     else if (kind === "monFound") { circ(false, s); dot(s * 0.22); }
     else if (kind === "monSet") {
       circ(true, s * 0.85);
-      ctx.strokeStyle = "#fff";
+      var cross = sketchHalo();
       ctx.lineWidth = Math.max(1.1, s * 0.14);
+      if (!cross) { ctx.globalCompositeOperation = "destination-out"; ctx.strokeStyle = "#000"; }
+      else ctx.strokeStyle = cross;
       var arm = s * 0.48;
       ctx.beginPath();
       ctx.moveTo(-arm, 0); ctx.lineTo(arm, 0);
       ctx.moveTo(0, -arm); ctx.lineTo(0, arm);
       ctx.stroke();
-      ctx.strokeStyle = "#111";
+      ctx.globalCompositeOperation = "source-over";
+      ctx.strokeStyle = sketchInk();
     }
     else if (kind === "benchmark") {
       tri(false);
@@ -4760,7 +4781,7 @@
       ctx.font = "bold " + Math.max(7, Math.round(s * 0.72)) + "px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#111";
+      ctx.fillStyle = sketchInk();
       ctx.fillText(letters, 0, s * 0.04);
     }
     else if (kind === "tree") {
@@ -4923,7 +4944,7 @@
       ctx.font = "bold " + Math.max(11, Math.round(s * 0.9)) + "px sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#111";
+      ctx.fillStyle = sketchInk();
       ctx.fillText(label, s + 6, 0);
     }
     ctx.restore();
@@ -5197,13 +5218,16 @@
       ctx.save();
       ctx.setLineDash([]);
       ctx.lineCap = "round";
-      ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(pt.x, pt.y);
-      ctx.stroke();
-      ctx.strokeStyle = "#111";
+      var halo = sketchHalo();
+      if (halo) {
+        ctx.strokeStyle = halo;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = sketchInk();
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -5218,11 +5242,12 @@
     ctx.textBaseline = "top";
     ctx.lineJoin = "round";
     ctx.lineWidth = Math.max(3, a.fs * 0.22);
-    ctx.strokeStyle = "#fff";
-    ctx.fillStyle = "#111";
+    var halo = sketchHalo();
+    ctx.fillStyle = sketchInk();
     a.lines.forEach(function (t, i) {
       var ty = a.y + i * a.lineH;
-      ctx.strokeText(t, a.x, ty);
+      if (halo) { ctx.strokeStyle = halo; ctx.strokeText(t, a.x, ty); }
+      ctx.fillStyle = sketchInk();
       ctx.fillText(t, a.x, ty);
     });
     ctx.restore();
@@ -5324,9 +5349,14 @@
       if (pts.length < 1) return;
       ctx.save();
       if (obj.type === "erase") {
-        ctx.globalCompositeOperation = "destination-out";
-        ctx.strokeStyle = "rgba(0,0,0,1)";
-        ctx.lineWidth = obj.width || 16;
+        if (sketchPaper()) {
+          ctx.strokeStyle = sketchPaper();
+          ctx.lineWidth = obj.width || 16;
+        } else {
+          ctx.globalCompositeOperation = "destination-out";
+          ctx.strokeStyle = "rgba(0,0,0,1)";
+          ctx.lineWidth = obj.width || 16;
+        }
       } else {
         sketchSetStroke(ctx, false, obj.width || 1.2);
       }
@@ -5470,6 +5500,153 @@
     ctx.fillText("Open outline = new. Filled = existing. Dashed = underground. An X over a symbol means it is to be removed.", x + 8, y + h - 8);
     ctx.restore();
   }
+
+  function drawSketchPaperGrid(ctx, w, h) {
+    var step = 14, gx, gy;
+    ctx.save();
+    ctx.strokeStyle = SKETCH_GRID;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    for (gx = 0; gx <= w + 0.5; gx += step) { ctx.moveTo(gx + 0.5, 0); ctx.lineTo(gx + 0.5, h); }
+    for (gy = 0; gy <= h + 0.5; gy += step) { ctx.moveTo(0, gy + 0.5); ctx.lineTo(w, gy + 0.5); }
+    ctx.stroke();
+    ctx.restore();
+  }
+  function expandSketchBox(b, x, y, r) {
+    r = r || 0;
+    if (!isFinite(x) || !isFinite(y)) return;
+    if (b.minX == null) { b.minX = x - r; b.minY = y - r; b.maxX = x + r; b.maxY = y + r; return; }
+    if (x - r < b.minX) b.minX = x - r;
+    if (y - r < b.minY) b.minY = y - r;
+    if (x + r > b.maxX) b.maxX = x + r;
+    if (y + r > b.maxY) b.maxY = y + r;
+  }
+  function sketchContentBounds(objects, w, h, pad) {
+    var b = {};
+    (objects || []).forEach(function (o) {
+      if (!o) return;
+      if (o.type === "symbol" || o.type === "text" || o.type === "circle") {
+        expandSketchBox(b, o.x, o.y, (o.r || o.size || 18) + 16);
+      } else if (o.type === "line" || o.type === "guy") {
+        expandSketchBox(b, o.x1, o.y1, 12);
+        expandSketchBox(b, o.x2, o.y2, 16);
+      } else if (o.type === "stroke") {
+        (o.points || []).forEach(function (pt) { expandSketchBox(b, pt.x, pt.y, (o.width || 2) + 4); });
+      }
+      if (o._ann) {
+        expandSketchBox(b, o._ann.x, o._ann.y, 2);
+        expandSketchBox(b, o._ann.x + (o._ann.w || 0), o._ann.y + (o._ann.h || 0), 2);
+      }
+    });
+    if (b.minX == null) return { x: 0, y: 0, w: w, h: h };
+    pad = pad == null ? 44 : pad;
+    var x = Math.max(0, Math.floor(b.minX - pad));
+    var y = Math.max(0, Math.floor(b.minY - pad));
+    var x1 = Math.min(w, Math.ceil(b.maxX + pad));
+    var y1 = Math.min(h, Math.ceil(b.maxY + pad));
+    return { x: x, y: y, w: Math.max(1, x1 - x), h: Math.max(1, y1 - y) };
+  }
+  function renderSketchCanvas(objects, opts) {
+    opts = opts || {};
+    var w = opts.width || SKETCH_PAGE_W;
+    var h = opts.height || SKETCH_PAGE_H;
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    var ctx = c.getContext("2d");
+    var transparent = !!opts.transparent;
+    var style = {
+      ink: opts.ink || "#2a2a2a",
+      halo: opts.halo !== undefined ? opts.halo : (transparent ? "" : (opts.paper || "#fff")),
+      paper: transparent ? "" : (opts.paper || (opts.grid ? SKETCH_PAPER : "#fff")),
+      weight: opts.weight || 1.1
+    };
+    withSketchStyle(style, function () {
+      if (transparent) ctx.clearRect(0, 0, w, h);
+      else {
+        ctx.fillStyle = style.paper || "#fff";
+        ctx.fillRect(0, 0, w, h);
+        if (opts.grid) drawSketchPaperGrid(ctx, w, h);
+      }
+      layoutSketchAnnotations(ctx, objects || [], { w: w, h: h, mode: "auto" });
+      (objects || []).forEach(function (o) { drawSketchObject(ctx, o); });
+      (objects || []).forEach(function (o) { drawSketchAnnotation(ctx, o); });
+    });
+    return c;
+  }
+  function renderSketchForFieldBook(objects) {
+    var src = renderSketchCanvas(objects, { width: SKETCH_PAGE_W, height: SKETCH_PAGE_H, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
+    var b = sketchContentBounds(objects, SKETCH_PAGE_W, SKETCH_PAGE_H, 44);
+    var out = document.createElement("canvas");
+    out.width = b.w; out.height = b.h;
+    out.getContext("2d").drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+    return out;
+  }
+  function detectLegendCropHeight(img) {
+    var w = img.width, h = img.height;
+    if (w < 40 || h < 80) return h;
+    var c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    var ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    var expected = sketchLegendHeight(w);
+    function bandIsLegend(y0, bandH) {
+      if (y0 < 20 || bandH < 70 || y0 + bandH > h + 1) return false;
+      var imgd = ctx.getImageData(0, Math.max(0, y0 - 1), w, Math.min(h - y0 + 1, bandH + 2));
+      var d = imgd.data, bw = w, bh = imgd.height, x, y, i, light = 0, total = 0, darkLine = 0;
+      for (y = 0; y < Math.min(8, bh); y++) {
+        var dark = 0;
+        for (x = 0; x < bw; x += 2) {
+          i = (y * bw + x) * 4;
+          if ((d[i] + d[i + 1] + d[i + 2]) / 3 < 80) dark++;
+        }
+        if (dark > (bw / 2) * 0.35) darkLine++;
+      }
+      for (y = 4; y < bh; y += 2) {
+        for (x = 0; x < bw; x += 3) {
+          i = (y * bw + x) * 4;
+          total++;
+          if (d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) light++;
+        }
+      }
+      return darkLine >= 1 && total && light / total >= 0.8;
+    }
+    if (h > expected + 80 && bandIsLegend(h - expected, expected)) return h - expected;
+    var cand;
+    for (cand = h - expected - 16; cand <= h - 70; cand++) {
+      if (cand >= 40 && bandIsLegend(cand, h - cand)) return cand;
+    }
+    return h;
+  }
+  function cropLegendAndKnockoutWhite(img) {
+    var cropH = detectLegendCropHeight(img);
+    var c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = cropH;
+    var ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    var imgd = ctx.getImageData(0, 0, c.width, c.height);
+    var d = imgd.data, i, t;
+    for (i = 0; i < d.length; i += 4) {
+      if (d[i] > 246 && d[i + 1] > 246 && d[i + 2] > 246) d[i + 3] = 0;
+      else if (d[i] > 228 && d[i + 1] > 228 && d[i + 2] > 228) {
+        t = (d[i] + d[i + 1] + d[i + 2]) / 3;
+        d[i + 3] = Math.round(d[i + 3] * Math.max(0, (246 - t) / 18));
+      }
+    }
+    ctx.putImageData(imgd, 0, 0);
+    return { canvas: c, cropped: cropH < img.height, cropH: cropH, srcH: img.height };
+  }
+  function blobToImage(blob) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+      img.src = url;
+    });
+  }
+
   function renderSketchIcon(kind, size) {
     var c = document.createElement("canvas");
     c.width = size; c.height = size;
@@ -5579,7 +5756,7 @@
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
       '<p class="hint">Select is the default. Tap a symbol, line, guy, or label to move, edit, delete, or rotate it. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
-    $("ovFoot").innerHTML = '<label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
+    $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
@@ -5722,34 +5899,47 @@
     var layoutMode = "auto";
     var annDrag = null;
     function redraw(opts) {
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalCompositeOperation = "source-over";
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#fff";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      if (baseImage) ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
-      layoutSketchAnnotations(ctx, objects, {
-        w: canvas.width,
-        h: canvas.height,
-        mode: layoutMode,
-        extras: current && current.type !== "text" ? [current] : []
-      });
-      objects.forEach(function (o) { drawSketchObject(ctx, o); });
-      function ghost(obj) {
-        if (!obj) return;
+      opts = opts || {};
+      var exportMode = !!opts.export;
+      var transparent = !!opts.transparent;
+      var paper = SKETCH_PAPER;
+      var style = exportMode
+        ? { ink: "#2a2a2a", halo: transparent ? "" : "#fff", paper: transparent ? "" : "#fff", weight: 1.08 }
+        : { ink: "#2a2a2a", halo: paper, paper: paper, weight: 1.08 };
+      withSketchStyle(style, function () {
         ctx.save();
-        ctx.globalAlpha = 0.55;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
-        drawSketchObject(ctx, obj);
+        ctx.setLineDash([]);
+        if (exportMode && transparent) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        else {
+          ctx.fillStyle = exportMode ? "#fff" : paper;
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          if (!exportMode) drawSketchPaperGrid(ctx, canvas.width, canvas.height);
+        }
+        if (baseImage) ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
+        layoutSketchAnnotations(ctx, objects, {
+          w: canvas.width,
+          h: canvas.height,
+          mode: layoutMode,
+          extras: current && current.type !== "text" ? [current] : []
+        });
+        objects.forEach(function (o) { drawSketchObject(ctx, o); });
+        function ghost(obj) {
+          if (!obj) return;
+          ctx.save();
+          ctx.globalAlpha = 0.55;
+          ctx.globalCompositeOperation = "source-over";
+          drawSketchObject(ctx, obj);
+          ctx.restore();
+        }
+        if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
+        else if (current) drawSketchObject(ctx, current);
+        if (hover) ghost(hover);
+        objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
+        if (selected && !exportMode) drawSelectChrome(ctx, selected);
         ctx.restore();
-      }
-      if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
-      else if (current) drawSketchObject(ctx, current);
-      if (hover) ghost(hover);
-      objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
-      if (selected && !(opts && opts.export)) drawSelectChrome(ctx, selected);
-      ctx.restore();
+      });
     }
     function pos(e) {
       var r = canvas.getBoundingClientRect();
@@ -6476,8 +6666,12 @@
       redraw();
     } else if (ev.fileId) {
       FNIdb.fileGet(ev.fileId).then(function (rec) {
-        if (rec && rec.blob) loadBase(rec.blob);
-        else redraw();
+        if (!rec || !rec.blob) { redraw(); return; }
+        blobToImage(rec.blob).then(function (img) {
+          if (!img) { redraw(); return; }
+          var out = cropLegendAndKnockoutWhite(img);
+          out.canvas.toBlob(function (b) { if (b) loadBase(b); else redraw(); }, "image/png");
+        });
       });
     } else {
       redraw();
@@ -6501,9 +6695,10 @@
         hover = null;
         placing = false;
         var includeKey = $("skIncludeKey") && $("skIncludeKey").checked;
-        redraw({ export: true });
+        var transparent = !includeKey && $("skTransparent") && $("skTransparent").checked;
+        redraw({ export: true, transparent: transparent });
         if (!includeKey) {
-          canvas.toBlob(function (b) { resolve(b); }, "image/png");
+          canvas.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
           return;
         }
         var legendH = sketchLegendHeight(canvas.width);
@@ -6515,7 +6710,7 @@
         octx.fillRect(0, 0, out.width, out.height);
         octx.drawImage(canvas, 0, 0);
         drawSketchLegend(octx, 0, canvas.height, out.width, legendH);
-        out.toBlob(function (b) { resolve(b); }, "image/png");
+        out.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
       });
     }
     $("skSave").onclick = function () {
@@ -7056,7 +7251,8 @@
       var left = fieldBookLeft(ev);
       var right = fieldBookRight(ev);
       if (ev.type === "sketch") {
-        return { kind: ev.fileId ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "" };
+        var objs = ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
+        return { kind: (ev.fileId || (objs && objs.length)) ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "", sketchObjects: objs, media: "sketch" };
       }
       if (ev.type === "photo") {
         return { kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: "", caption: ev.notes || "", fileId: ev.fileId || "" };
@@ -7067,11 +7263,37 @@
   function revokeFieldBookUrls() {
     fieldbookObjectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
     fieldbookObjectUrls = [];
+    fieldBookLegacyFlags = [];
   }
-  function fieldBookLoadImage(fileId) {
+  var fieldBookLegacyFlags = [];
+  function canvasPngUrl(canvas) {
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        if (!blob) { resolve(""); return; }
+        var url = URL.createObjectURL(blob);
+        fieldbookObjectUrls.push(url);
+        resolve(url);
+      }, "image/png");
+    });
+  }
+  function fieldBookLoadImage(it) {
+    var fileId = typeof it === "string" ? it : ((it && it.fileId) || "");
+    var objs = (typeof it === "object" && it && it.sketchObjects && it.sketchObjects.length) ? it.sketchObjects : null;
+    var isSketch = !!(objs || (it && it.media === "sketch"));
+    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs));
     if (!fileId || !window.FNIdb) return Promise.resolve("");
     return FNIdb.fileGet(fileId).then(function (rec) {
       if (!rec || !rec.blob) return "";
+      if (isSketch || (rec.kind === "sketch")) {
+        return blobToImage(rec.blob).then(function (img) {
+          if (!img) return "";
+          var out = cropLegendAndKnockoutWhite(img);
+          if (!out.cropped && out.srcH > 620) {
+            fieldBookLegacyFlags.push({ fileId: fileId, reason: "legend-band-not-detected", height: out.srcH });
+          }
+          return canvasPngUrl(out.canvas);
+        });
+      }
       var url = URL.createObjectURL(rec.blob);
       fieldbookObjectUrls.push(url);
       return url;
@@ -7503,6 +7725,35 @@
       r.readAsDataURL(blob);
     });
   }
+  function canvasToJpegU8Simple(canvas, quality) {
+    return new Promise(function (resolve) {
+      if (!canvas) { resolve(null); return; }
+      canvas.toBlob(function (b) { if (!b) { resolve(null); return; } blobToU8(b).then(resolve); }, "image/jpeg", quality || 0.92);
+    });
+  }
+  function compositeOnWhite(srcCanvas) {
+    var c = document.createElement("canvas");
+    c.width = srcCanvas.width; c.height = srcCanvas.height;
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(srcCanvas, 0, 0);
+    return c;
+  }
+  function sketchEventToJpegU8(ev) {
+    var objs = ev && ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
+    if (objs && objs.length) {
+      return canvasToJpegU8Simple(compositeOnWhite(renderSketchForFieldBook(objs)));
+    }
+    if (!ev || !ev.fileId) return Promise.resolve(null);
+    return FNIdb.fileGet(ev.fileId).then(function (rec) {
+      if (!rec || !rec.blob) return null;
+      return blobToImage(rec.blob).then(function (img) {
+        if (!img) return null;
+        return canvasToJpegU8Simple(compositeOnWhite(cropLegendAndKnockoutWhite(img).canvas));
+      });
+    });
+  }
   function dataUrlToJpegU8(dataUrl) {
     return new Promise(function (resolve) {
       if (!dataUrl) { resolve(null); return; }
@@ -7540,14 +7791,9 @@
         var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
         if (det) doc.para(det);
         if (ev.notes) doc.para(ev.notes);
-        if (ev.type !== "sketch" || !ev.fileId) return;
-        return FNIdb.fileGet(ev.fileId).then(function (rec) {
-          if (!rec || !rec.blob) return;
-          return blobToDataUrl(rec.blob).then(function (url) {
-            return dataUrlToJpegU8(url).then(function (bytes) {
-              if (bytes) doc.imageJpeg(bytes, 480);
-            });
-          });
+        if (ev.type !== "sketch") return;
+        return sketchEventToJpegU8(ev).then(function (bytes) {
+          if (bytes) doc.imageJpeg(bytes, 480);
         });
       });
     });
@@ -7855,6 +8101,7 @@
         setFieldBookStyle: applyFieldBookStyle,
         fieldBookSettings: function () { return fieldbookSettings; },
         exportFieldBookHandBlob: exportFieldBookHandBlob,
+        fieldBookLegacyFlags: function () { return fieldBookLegacyFlags.slice(); },
         setDayPackaged: function (on) {
           var days = daysByJob[activeJobId] || [];
           days.forEach(function (d) {

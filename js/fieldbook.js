@@ -126,7 +126,7 @@
         } else if (it.kind === "sketch") {
           flushPhotos();
           pushNote(it.left || "", it.right || "SKETCH");
-          pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "" }]);
+          pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch" }]);
         } else if (it.kind === "photo") {
           pushNote(it.left || "", it.right || "PHOTO");
           if (it.fileId) {
@@ -216,7 +216,7 @@
     var paper = paperById(settings.paper);
     var font = fontById(settings.font);
     var el = document.createElement("div");
-    el.className = "fb-page fb-" + page.kind + (page.kind === "cover" ? "" : "");
+    el.className = "fb-page fb-" + page.kind + (page.mediaKind === "sketch" ? " fb-grid-sketch" : "");
     el.setAttribute("data-fb-kind", page.kind);
     el.style.setProperty("--fb-paper", paper.paper);
     el.style.setProperty("--fb-rule", paper.rule);
@@ -297,8 +297,8 @@
       var page = pages[pi];
       if (page.kind === "grid" && typeof loadImage === "function") {
         (page.items || []).forEach(function (it, ii) {
-          if (!it.fileId) return;
-          Promise.resolve(loadImage(it.fileId)).then(function (url) {
+          if (!it.fileId && !(it.sketchObjects && it.sketchObjects.length)) return;
+          Promise.resolve(loadImage(it)).then(function (url) {
             if (!url) return;
             urls.push(url);
             var img = el.querySelector('[data-fbimg="' + ii + '"]');
@@ -427,9 +427,11 @@
         var cap = String((it && it.caption) || "").trim();
         var capH = cap ? 22 * s : 0;
         var boxH = slotH - capH;
-        ctx.strokeStyle = "rgba(30,30,30,0.35)";
-        ctx.lineWidth = Math.max(1, 1 * s);
-        ctx.strokeRect(GEO.pad * s, sy0, boxW, boxH);
+        if (page.mediaKind !== "sketch") {
+          ctx.strokeStyle = "rgba(30,30,30,0.35)";
+          ctx.lineWidth = Math.max(1, 1 * s);
+          ctx.strokeRect(GEO.pad * s, sy0, boxW, boxH);
+        }
         var img = images && images[ii];
         if (img && img.width) {
           var fit = Math.min(boxW / img.width, boxH / img.height);
@@ -485,7 +487,7 @@
           var imgs = Promise.resolve([]);
           if (page.kind === "grid" && typeof loadImage === "function") {
             imgs = Promise.all((page.items || []).map(function (it) {
-              return Promise.resolve(loadImage(it.fileId)).then(loadImg);
+              return Promise.resolve(loadImage(it)).then(loadImg);
             }));
           }
           return imgs.then(function (images) {

@@ -385,7 +385,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; font-family: var(--mo
 .pkg-item .sub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 .pkg-item.unavailable { opacity: 0.45; background: var(--paper-2); }
 .pkg-item.unavailable .lab { font-weight: 650; }
-#sketchPad { width: 100%; height: auto; border: 1px solid var(--line); background: #fff; touch-action: none; display: block; }
+#sketchPad { width: 100%; height: auto; border: 1px solid var(--line); background: #f3eee0; touch-action: none; display: block; }
 
 input::placeholder, textarea::placeholder { color: #8a887e; opacity: 1; }
 
@@ -713,6 +713,7 @@ body.fb-open main { max-width: none; padding: 8px 10px 16px; }
 .fb-grid-body { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px 4px; min-height: 0; }
 .fb-media { margin: 0; flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .fb-media-frame { flex: 1; min-height: 0; border: 1px solid rgba(30,30,30,.28); background: rgba(255,255,255,.28); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.fb-page.fb-grid-sketch .fb-media-frame { border: 0; background: transparent; }
 .fb-media-frame img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .fb-media figcaption { font-size: 13px; padding: 3px 2px 0; }
 .fb-foot { height: 28px; text-align: center; font-size: 15px; letter-spacing: .06em; padding-top: 2px; }
