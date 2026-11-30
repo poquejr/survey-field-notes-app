@@ -3556,7 +3556,7 @@
         }
       }
       if (ev.filename) body += "<div>File " + esc(ev.filename) + "</div>";
-      if (ev.type === "sketch") body += '<div class="muted">Legend: Control point; Monument found; Monument set; Existing pole; New pole; Tree; Utility box / vault; SD manhole; SS manhole; WT manhole; Miscellaneous; Line and Circle (solid or dashed). The saved PNG includes this legend.</div>';
+      if (ev.type === "sketch") body += '<div class="muted">Legend: Control point; Monument found; Monument set; Existing pole; New pole; Tree; Utility box / vault; SD manhole; SS manhole; WT manhole; Miscellaneous; Guy anchor; Line and Circle (solid or dashed). Poles may show Point #, Pole #, and Location #. The saved PNG includes this legend.</div>';
       if (ev.warnOutside || ev.warnDuplicate) body += '<div class="muted">Point-number warning on this entry.</div>';
       if (ev.importedFrom) body += '<div class="muted">Imported from ' + esc(ev.importedFrom) + "</div>";
       body += "</div>";
@@ -3996,6 +3996,21 @@
     } else if (kind === "vault") {
       ctx.strokeRect(-s * 0.95, -s * 0.7, s * 1.9, s * 1.4);
       ctx.strokeRect(-s * 0.65, -s * 0.4, s * 1.3, s * 0.8);
+    } else if (kind === "guyAnchor") {
+      var r = s * 0.55;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.2);
+      ctx.lineTo(0, r * 1.2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(r * 1.35, 0);
+      ctx.lineTo(r * 0.1, -r * 0.85);
+      ctx.lineTo(r * 0.1, r * 0.85);
+      ctx.closePath();
+      ctx.fill();
     } else {
       /* misc: 5-point star */
       ctx.beginPath();
@@ -4019,6 +4034,65 @@
     }
     ctx.restore();
   }
+  function poleNoteLines(obj) {
+    if (!obj) return [];
+    var pt = String(obj.pointNo || "").trim();
+    var pole = String(obj.poleNo || "").trim();
+    var loc = String(obj.locNo || "").trim();
+    if (!pt && !pole && !loc && obj.label) pt = String(obj.label).trim();
+    var lines = [];
+    if (pt) lines.push("Pt " + pt);
+    if (pole) lines.push("Pole " + pole);
+    if (loc) lines.push("Loc " + loc);
+    return lines;
+  }
+  function isPoleSymbol(obj) {
+    return obj && obj.type === "symbol" && (obj.kind === "poleExist" || obj.kind === "poleNew");
+  }
+  function drawPoleNotes(ctx, obj) {
+    var lines = poleNoteLines(obj);
+    if (!lines.length) return;
+    var s = obj.size || 18;
+    var fs = Math.max(10, Math.round(s * 0.72));
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.font = "bold " + fs + "px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    var lineH = fs + 3;
+    var boxW = 0;
+    lines.forEach(function (txt) { boxW = Math.max(boxW, ctx.measureText(txt).width); });
+    var x = obj.x + s + 7;
+    var y = obj.y - (lines.length * lineH) / 2;
+    if (ctx.canvas && x + boxW + 4 > ctx.canvas.width) x = obj.x - s - 7 - boxW;
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(3, fs * 0.22);
+    ctx.strokeStyle = "#fff";
+    ctx.fillStyle = "#111";
+    lines.forEach(function (txt, i) {
+      var ty = y + i * lineH;
+      ctx.strokeText(txt, x, ty);
+      ctx.fillText(txt, x, ty);
+    });
+    ctx.restore();
+  }
+  function drawGuyAnchorAt(ctx, x, y, size, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle || 0);
+    drawSketchSymbol(ctx, "guyAnchor", 0, 0, size || 12, "");
+    ctx.restore();
+  }
+  var SKETCH_SIZE_SCALE = { s: 0.7, m: 1, l: 1.45 };
+  function sketchScaleOf(key) { return SKETCH_SIZE_SCALE[key] || 1; }
+  function applySketchScale(obj, scale) {
+    if (!obj) return;
+    scale = scale || 1;
+    if (obj.type === "symbol" || obj.type === "guy") obj.size = Math.max(8, Math.round(18 * scale));
+    if (obj.type === "line" || obj.type === "circle" || obj.type === "guy" || obj.type === "stroke") obj.width = Math.max(0.8, 1.3 * scale);
+    if (obj.type === "text") obj.fontSize = Math.max(12, Math.round(22 * scale));
+    if (obj.type === "erase") obj.width = Math.max(10, Math.round(18 * scale));
+  }
   function drawSketchObject(ctx, obj) {
     if (!obj) return;
     if (obj.type === "stroke" || obj.type === "erase") {
@@ -4040,18 +4114,29 @@
       ctx.restore();
       return;
     }
-    if (obj.type === "line") {
-      sketchSetStroke(ctx, !!obj.dashed, 1.3);
+    if (obj.type === "line" || obj.type === "guy") {
+      var lw = obj.width || 1.3;
+      var ang = Math.atan2(obj.y2 - obj.y1, obj.x2 - obj.x1);
+      var asize = obj.size || 18;
+      var ex = obj.x2, ey = obj.y2;
+      if (obj.type === "guy") {
+        lw = obj.width || Math.max(1.4, asize * 0.1);
+        var rad = asize * 0.55;
+        ex = obj.x2 - Math.cos(ang) * rad;
+        ey = obj.y2 - Math.sin(ang) * rad;
+      }
+      sketchSetStroke(ctx, !!obj.dashed, lw);
       ctx.beginPath();
       ctx.moveTo(obj.x1, obj.y1);
-      ctx.lineTo(obj.x2, obj.y2);
+      ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.setLineDash([]);
+      if (obj.type === "guy") drawGuyAnchorAt(ctx, obj.x2, obj.y2, asize, ang);
       return;
     }
     if (obj.type === "circle") {
       var r = Math.max(0, obj.r || 0);
-      sketchSetStroke(ctx, !!obj.dashed, 1.3);
+      sketchSetStroke(ctx, !!obj.dashed, obj.width || 1.3);
       ctx.beginPath();
       ctx.arc(obj.x, obj.y, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -4062,7 +4147,7 @@
       ctx.save();
       ctx.setLineDash([]);
       ctx.fillStyle = "#111";
-      ctx.font = "bold 22px sans-serif";
+      ctx.font = "bold " + (obj.fontSize || 22) + "px sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
       ctx.fillText(obj.text || "", obj.x, obj.y);
@@ -4070,7 +4155,9 @@
       return;
     }
     if (obj.type === "symbol") {
-      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, obj.label || "");
+      var lab = isPoleSymbol(obj) ? "" : (obj.label || "");
+      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, lab);
+      if (isPoleSymbol(obj)) drawPoleNotes(ctx, obj);
     }
   }
   function drawSketchLegend(ctx, x, y, w, h) {
@@ -4091,6 +4178,7 @@
     ctx.fillText("Legend", x + 8, y + 6);
     var items = SKETCH_SYMBOLS.slice();
     var styles = [
+      { kind: "guy", label: "Guy anchor" },
       { kind: "lineSolid", label: "Line (solid)" },
       { kind: "lineDash", label: "Line (dashed)" },
       { kind: "circSolid", label: "Circle (solid)" },
@@ -4105,7 +4193,15 @@
       var c = i % cols, r = Math.floor(i / cols);
       var cx = x + 8 + c * cellW + 12;
       var cy = top + r * rowH + 10;
-      if (it.kind === "lineSolid" || it.kind === "lineDash") {
+      if (it.kind === "guy") {
+        sketchSetStroke(ctx, false, 1.3);
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, cy);
+        ctx.lineTo(cx + 2, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        drawGuyAnchorAt(ctx, cx + 6, cy, 8, 0);
+      } else if (it.kind === "lineSolid" || it.kind === "lineDash") {
         sketchSetStroke(ctx, it.kind === "lineDash", 1.2);
         ctx.beginPath();
         ctx.moveTo(cx - 10, cy);
@@ -4146,6 +4242,7 @@
       ["freehand", "Freehand"],
       ["line", "Line"],
       ["circle", "Circle"],
+      ["guy", "Guy"],
       ["text", "Text"],
       ["eraser", "Eraser"]
     ];
@@ -4155,6 +4252,17 @@
       }).join("") +
       '<button type="button" class="btn sk-tool" id="skUndo">Undo</button>' +
       '<button type="button" class="btn sk-tool" id="skClear">Clear</button>' +
+      '<div class="sk-size-wrap">' +
+        '<button type="button" class="btn sk-tool" id="skSizeBtn" aria-haspopup="true" aria-expanded="false" title="Symbol, line, and label size">Size</button>' +
+        '<div id="skSizePop" class="sk-size-pop hidden" hidden>' +
+          '<p class="hint" style="margin:0 0 8px">Size of symbols, lines, and labels</p>' +
+          '<div class="sk-size-opts">' +
+            '<button type="button" class="btn sk-tool" data-sksize="s">Small</button>' +
+            '<button type="button" class="btn sk-tool" data-sksize="m">Medium</button>' +
+            '<button type="button" class="btn sk-tool" data-sksize="l">Large</button>' +
+          "</div>" +
+          '<button type="button" class="btn btn-sm" id="skSizeAll" style="margin-top:8px;width:100%">Apply to all items</button>' +
+        "</div></div>" +
       "</div>";
     toolsHtml += '<div class="sk-style" id="skStyle">' +
       '<button type="button" class="btn sk-tool" data-skstyle="solid">Solid</button>' +
@@ -4172,12 +4280,20 @@
       fieldHtml("skNotes", "Notes", ev.notes, { span: true, type: "textarea" }) +
       "</div>" + toolsHtml +
       '<div id="skPrompt" class="sk-prompt hidden">' +
+      '<div id="skPromptSimple" class="sk-prompt-row">' +
       '<label class="fld" style="flex:1;margin:0"><span id="skPromptLab">Point # (optional)</span>' +
-      '<input id="skPromptIn" type="text" placeholder="Optional label" autocomplete="off"></label>' +
-      '<button type="button" class="btn" id="skPromptOk">Add</button>' +
-      '<button type="button" class="btn" id="skPromptSkip">Skip</button></div>' +
+      '<input id="skPromptIn" type="text" placeholder="Optional label" autocomplete="off"></label></div>' +
+      '<div id="skPromptPole" class="sk-prompt-pole hidden">' +
+      '<p class="hint" style="margin:0 0 6px">Optional notes for this pole. Only the fields you fill are drawn next to the symbol. Tap the pole later to edit them.</p>' +
+      '<div class="grid g2">' +
+      '<label class="fld"><span>Point #</span><input id="skPolePt" type="text" placeholder="Optional" autocomplete="off"></label>' +
+      '<label class="fld"><span>Pole #</span><input id="skPoleNo" type="text" placeholder="Optional" autocomplete="off"></label>' +
+      '<label class="fld span-row"><span>Location #</span><input id="skPoleLoc" type="text" placeholder="Optional" autocomplete="off"></label></div></div>' +
+      '<div class="sk-prompt-actions">' +
+      '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
+      '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
-      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Symbols get an optional point number. A legend is added when you save or export.</p>';
+      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Existing and new poles can have optional Point #, Pole #, and Location #. Guy: drag from a pole; an anchor is placed at the end. Size (in Size) scales symbols, lines, and labels. A legend is added when you save or export.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
@@ -4191,6 +4307,9 @@
     var current = null;
     var hover = null;
     var pending = null;
+    var sizeKey = ev.fields.sketchSize === "s" || ev.fields.sketchSize === "l" ? ev.fields.sketchSize : "m";
+    var pressStart = null;
+    var editTarget = null;
     document.querySelectorAll("[data-skico]").forEach(function (el) {
       el.appendChild(renderSketchIcon(el.getAttribute("data-skico"), 64));
     });
@@ -4233,7 +4352,7 @@
         drawSketchObject(ctx, obj);
         ctx.restore();
       }
-      if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol")) ghost(current);
+      if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
       else if (current) drawSketchObject(ctx, current);
       if (hover) ghost(hover);
       ctx.restore();
@@ -4251,15 +4370,55 @@
       pending = null;
       if ($("skPrompt")) $("skPrompt").classList.add("hidden");
     }
+    function currentScale() { return sketchScaleOf(sizeKey); }
+    function sized(obj) { applySketchScale(obj, currentScale()); return obj; }
+    function updateSizeButtons() {
+      document.querySelectorAll("[data-sksize]").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-sksize") === sizeKey);
+      });
+    }
+    function setSizePop(on) {
+      var pop = $("skSizePop");
+      var btn = $("skSizeBtn");
+      if (!pop) return;
+      pop.classList.toggle("hidden", !on);
+      pop.hidden = !on;
+      if (btn) btn.setAttribute("aria-expanded", on ? "true" : "false");
+    }
     function askLabel(obj, title, required) {
-      pending = { obj: obj, required: !!required };
+      pending = { obj: obj, required: !!required, mode: "simple" };
+      if ($("skPromptPole")) $("skPromptPole").classList.add("hidden");
+      if ($("skPromptSimple")) $("skPromptSimple").classList.remove("hidden");
       $("skPromptLab").textContent = title;
       $("skPromptIn").value = obj.label || obj.text || "";
+      $("skPromptOk").textContent = required ? "Add" : "Add";
+      $("skPromptSkip").textContent = required ? "Cancel" : "Skip";
       $("skPrompt").classList.remove("hidden");
       $("skPromptIn").focus();
     }
+    function askPoleNotes(obj, editing) {
+      pending = { obj: obj, required: false, mode: "pole", editing: !!editing };
+      if ($("skPromptSimple")) $("skPromptSimple").classList.add("hidden");
+      if ($("skPromptPole")) $("skPromptPole").classList.remove("hidden");
+      $("skPolePt").value = obj.pointNo || (!obj.poleNo && !obj.locNo ? (obj.label || "") : "") || "";
+      $("skPoleNo").value = obj.poleNo || "";
+      $("skPoleLoc").value = obj.locNo || "";
+      $("skPromptOk").textContent = editing ? "Save" : "Add";
+      $("skPromptSkip").textContent = editing ? "Cancel" : "Skip";
+      $("skPrompt").classList.remove("hidden");
+      $("skPolePt").focus();
+    }
     $("skPromptOk").onclick = function () {
       if (!pending) return;
+      if (pending.mode === "pole") {
+        pending.obj.pointNo = ($("skPolePt").value || "").trim();
+        pending.obj.poleNo = ($("skPoleNo").value || "").trim();
+        pending.obj.locNo = ($("skPoleLoc").value || "").trim();
+        pending.obj.label = pending.obj.pointNo || pending.obj.label || "";
+        hidePrompt();
+        redraw();
+        return;
+      }
       var v = ($("skPromptIn").value || "").trim();
       if (pending.required && !v) { toast("Type a label, or skip to cancel"); return; }
       if (pending.obj.type === "text") {
@@ -4278,7 +4437,17 @@
       redraw();
     };
     function symbolGhostAt(p) {
-      return { type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" };
+      return sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" });
+    }
+    function nearestPole(p, reach) {
+      var best = null, bestD = reach || 28;
+      objects.forEach(function (o) {
+        if (!isPoleSymbol(o)) return;
+        var d = Math.hypot((o.x || 0) - p.x, (o.y || 0) - p.y);
+        var max = Math.max(bestD, (o.size || 18) + 14);
+        if (d <= max && (!best || d < Math.hypot(best.x - p.x, best.y - p.y))) best = o;
+      });
+      return best;
     }
     function placeSymbolAt(p) {
       placing = false;
@@ -4286,10 +4455,23 @@
       hover = null;
       current = null;
       if (!p || !symbolKind) { redraw(); return; }
-      var s = { type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" };
+      if ((symbolKind === "poleExist" || symbolKind === "poleNew") && editTarget) {
+        var moved = pressStart ? Math.hypot(p.x - pressStart.x, p.y - pressStart.y) : 0;
+        if (moved < 8) {
+          editTarget = null;
+          pressStart = null;
+          redraw();
+          askPoleNotes(nearestPole(p, 36) || objects[objects.length - 1], true);
+          return;
+        }
+      }
+      editTarget = null;
+      pressStart = null;
+      var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" });
       objects.push(s);
       redraw();
-      askLabel(s, "Point # (optional)", false);
+      if (s.kind === "poleExist" || s.kind === "poleNew") askPoleNotes(s, false);
+      else askLabel(s, "Point # (optional)", false);
     }
     canvas.addEventListener("pointerdown", function (e) {
       if (e.button != null && e.button !== 0) return;
@@ -4297,7 +4479,10 @@
       e.preventDefault();
       try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
       var p = pos(e);
+      pressStart = p;
+      editTarget = null;
       if (tool === "symbol" && symbolKind) {
+        if ((symbolKind === "poleExist" || symbolKind === "poleNew") && nearestPole(p, 28)) editTarget = nearestPole(p, 28);
         placing = true;
         drawing = true;
         current = null;
@@ -4305,15 +4490,25 @@
         redraw();
         return;
       }
+      if ((tool === "guy" || tool === "text" || tool === "symbol") && nearestPole(p, 24) && tool !== "guy") {
+        /* short-tap edit is handled on symbol place; text still places a label */
+      }
       drawing = true;
-      if (tool === "freehand") current = { type: "stroke", points: [p] };
-      else if (tool === "eraser") current = { type: "erase", width: 18, points: [p] };
-      else if (tool === "line") current = { type: "line", x1: p.x, y1: p.y, x2: p.x, y2: p.y, dashed: dashed };
-      else if (tool === "circle") current = { type: "circle", x: p.x, y: p.y, r: 0, dashed: dashed };
+      if (tool === "freehand") current = sized({ type: "stroke", points: [p] });
+      else if (tool === "eraser") current = sized({ type: "erase", width: 18, points: [p] });
+      else if (tool === "line") current = sized({ type: "line", x1: p.x, y1: p.y, x2: p.x, y2: p.y, dashed: dashed });
+      else if (tool === "guy") {
+        var snap = nearestPole(p, 36);
+        var start = snap ? { x: snap.x, y: snap.y } : p;
+        current = sized({ type: "guy", x1: start.x, y1: start.y, x2: p.x, y2: p.y, size: 18 });
+      }
+      else if (tool === "circle") current = sized({ type: "circle", x: p.x, y: p.y, r: 0, dashed: dashed });
       else if (tool === "text") {
         drawing = false;
         current = null;
-        var txt = { type: "text", x: p.x, y: p.y, text: "" };
+        var poleHit = nearestPole(p, 24);
+        if (poleHit) { askPoleNotes(poleHit, true); return; }
+        var txt = sized({ type: "text", x: p.x, y: p.y, text: "" });
         objects.push(txt);
         askLabel(txt, "Text label", true);
         return;
@@ -4334,7 +4529,7 @@
       }
       e.preventDefault();
       if (current.type === "stroke" || current.type === "erase") current.points.push(p);
-      else if (current.type === "line") { current.x2 = p.x; current.y2 = p.y; }
+      else if (current.type === "line" || current.type === "guy") { current.x2 = p.x; current.y2 = p.y; }
       else if (current.type === "circle") {
         var dx = p.x - current.x, dy = p.y - current.y;
         current.r = Math.sqrt(dx * dx + dy * dy);
@@ -4352,7 +4547,7 @@
       drawing = false;
       if (!current) return;
       var keep = true;
-      if (current.type === "line") {
+      if (current.type === "line" || current.type === "guy") {
         var dl = Math.hypot(current.x2 - current.x1, current.y2 - current.y1);
         if (dl < 4) keep = false;
       } else if (current.type === "circle") {
@@ -4388,6 +4583,30 @@
     });
     document.querySelectorAll("[data-skstyle]").forEach(function (b) {
       b.addEventListener("click", function () { setDashed(b.getAttribute("data-skstyle") === "dashed"); });
+    });
+    if ($("skSizeBtn")) $("skSizeBtn").addEventListener("click", function (e) {
+      e.stopPropagation();
+      var pop = $("skSizePop");
+      setSizePop(pop && (pop.classList.contains("hidden") || pop.hidden));
+    });
+    document.querySelectorAll("[data-sksize]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        sizeKey = b.getAttribute("data-sksize") || "m";
+        ev.fields.sketchSize = sizeKey;
+        updateSizeButtons();
+        toast(sizeKey === "s" ? "New items will be small" : (sizeKey === "l" ? "New items will be large" : "New items will be medium"));
+      });
+    });
+    if ($("skSizeAll")) $("skSizeAll").addEventListener("click", function () {
+      objects.forEach(function (o) { applySketchScale(o, currentScale()); });
+      ev.fields.sketchSize = sizeKey;
+      redraw();
+      toast("Applied " + (sizeKey === "s" ? "small" : (sizeKey === "l" ? "large" : "medium")) + " size to all items");
+    });
+    if ($("ovBody")) $("ovBody").addEventListener("click", function (e) {
+      if (!$("skSizePop") || $("skSizePop").hidden) return;
+      if (e.target && (e.target.id === "skSizeBtn" || (e.target.closest && e.target.closest("#skSizePop, #skSizeBtn")))) return;
+      setSizePop(false);
     });
     document.querySelectorAll("[data-sksym]").forEach(function (b) {
       b.addEventListener("click", function () { hidePrompt(); setTool("symbol", b.getAttribute("data-sksym")); });
@@ -4428,13 +4647,14 @@
     }
     setTool("freehand");
     setDashed(false);
+    updateSizeButtons();
     function exportWithLegend() {
       return new Promise(function (resolve) {
         current = null;
         hover = null;
         placing = false;
         redraw();
-        var legendH = 132;
+        var legendH = 168;
         var out = document.createElement("canvas");
         out.width = canvas.width;
         out.height = canvas.height + legendH;
@@ -4453,6 +4673,7 @@
       ev.notes = $("skNotes").value;
       ev.type = "sketch";
       ev.fields = ev.fields || {};
+      ev.fields.sketchSize = sizeKey;
       ev.fields.sketchObjects = objects.slice();
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
@@ -5003,7 +5224,7 @@
     });
   }
 
-  var SKETCH_LEGEND_LINE = "Legend: Control point; Monument found (circle with a dot); Monument set (filled circle with a cross); Existing pole (filled circle); New pole (open circle); Tree; Utility box / vault; SD manhole (storm drain); SS manhole (sewer); WT manhole (water); Miscellaneous; Line and Circle (solid or dashed).";
+  var SKETCH_LEGEND_LINE = "Legend: Control point; Monument found (circle with a dot); Monument set (filled circle with a cross); Existing pole (filled circle); New pole (open circle); Tree; Utility box / vault; SD manhole (storm drain); SS manhole (sewer); WT manhole (water); Miscellaneous; Guy anchor (line ending in a circle with an arrow); Line and Circle (solid or dashed). Existing and new poles may show optional Point #, Pole #, and Location #.";
   function pdfFieldBook() {
     var doc = new FNPdf.Doc("Field Book");
     var h = state.header || {};

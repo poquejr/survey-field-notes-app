@@ -571,3 +571,17 @@ td .len-hint { font-size: 10.5px; white-space: nowrap; }
 .quick-bar small { display: block; font-size: 10px; font-weight: 500; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.has-quick .fab { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 body.has-quick.has-fab { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+
+.sk-prompt { flex-wrap: wrap; }
+.sk-prompt-row { display: flex; flex: 1 1 220px; gap: 6px; align-items: flex-end; }
+.sk-prompt-pole { flex: 1 1 100%; }
+.sk-prompt-actions { display: flex; gap: 6px; margin-left: auto; }
+.sk-size-wrap { position: relative; }
+.sk-size-pop {
+  position: absolute; z-index: 6; left: 0; right: auto; top: calc(100% + 4px);
+  min-width: 220px; padding: 10px;
+  background: var(--paper, #fff); border: 1px solid var(--rule, #ccc);
+  border-radius: 10px; box-shadow: 0 8px 20px rgba(28,31,29,.16);
+}
+.sk-size-opts { display: flex; gap: 6px; }
+.sk-size-opts .sk-tool { flex: 1; }
