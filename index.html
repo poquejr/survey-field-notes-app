@@ -27,7 +27,10 @@
     <p class="menu-job" id="menuJobLine">Jobs on this device</p>
     <button type="button" class="hero" id="btnNewJob">New job<span class="sub">Job number and name, then today’s field book</span></button>
     <div id="jobsList" class="jobs-list"></div>
-    <button type="button" class="btn tools-small" id="tileTools" data-view="tools">Tools <span class="sub">calculators · OPUS · Map Library</span></button>
+    <div class="menu-small-row">
+      <button type="button" class="btn tools-small" id="btnFieldBooks">Field Books<span class="sub">monthly books</span></button>
+      <button type="button" class="btn tools-small" id="tileTools" data-view="tools">Tools <span class="sub">calculators · OPUS · Map Library</span></button>
+    </div>
     <p class="menu-more">
       <button type="button" class="btn-link" id="btnSettings">Settings</button>
       <button type="button" class="btn-link" id="tileScan" data-view="scan">Scanning Notes — coming in V2</button>
@@ -40,6 +43,7 @@
       <h2>Job</h2>
       <h3 id="jobScreenTitle">Untitled job</h3>
       <p class="hint" id="jobScreenHint">Days stay on this phone. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
+      <button type="button" class="btn btn-sm" id="btnEditJob" style="margin-top:8px">Edit job</button>
     </div>
     <button type="button" class="hero" id="btnNewDay">New day<span class="sub">Start a field book for a new date</span></button>
     <div id="jobDays" class="jobs-list"></div>
@@ -55,6 +59,18 @@
         <label class="fld span-row"><span>Project title</span><input id="projectTitle" type="text" placeholder="Project title"></label>
         <label class="fld"><span>Date</span><input id="date" type="date"></label>
         <label class="fld"><span>Job no.</span><input id="jobNo" type="text" autocomplete="off" placeholder="Job number"></label>
+        <label class="fld"><span>Type of survey</span>
+          <select id="surveyType">
+            <option value="">Optional</option>
+            <option value="boundary">Boundary Survey</option>
+            <option value="construction-staking">Construction Staking</option>
+            <option value="topo">Topo</option>
+            <option value="leveling">Leveling</option>
+            <option value="scanning">Scanning</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label class="fld hidden" id="surveyTypeOtherWrap"><span>Other type</span><input id="surveyTypeOther" type="text" maxlength="80" autocomplete="off" placeholder="Type of survey"></label>
         <label class="fld"><span>Assigned points — start</span><input id="pointStart" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1000"></label>
         <label class="fld"><span>Assigned points — end</span><input id="pointEnd" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1250"></label>
         <div class="fld span-row" id="pointRangeBox">
@@ -232,13 +248,22 @@
   </section>
 
 
+  <section id="view-books" class="view hidden">
+    <h2>Field Books</h2>
+    <p class="hint">A yellow book for each month that has at least one day of notes. The books are a read-only view — the typed entries stay the stored source.</p>
+    <div class="fb-shelf" id="booksShelf"></div>
+  </section>
   <section id="view-fieldbook" class="view hidden">
     <div class="fb-toolbar">
       <button type="button" class="btn btn-sm" id="fbSettings">Look</button>
       <button type="button" class="btn btn-sm" id="fbPrev">Prev</button>
       <button type="button" class="btn btn-sm" id="fbNext">Next</button>
+      <button type="button" class="btn btn-sm fb-month-only hidden" id="fbJumpMonth">Month</button>
+      <button type="button" class="btn btn-sm fb-month-only hidden" id="fbJumpDay">Jump to day</button>
       <button type="button" class="btn btn-sm" id="fbLast">Last page</button>
       <span class="fb-page-lab" id="fbPageLabel"></span>
+      <div class="fb-pop fb-jump-pop hidden" id="fbMonthPop" hidden></div>
+      <div class="fb-pop fb-jump-pop hidden" id="fbDayPop" hidden></div>
       <button type="button" class="btn btn-sm btn-primary" id="fbPdf">Save handwriting PDF</button>
       <div class="fb-pop hidden" id="fbSettingsPop" hidden>
         <h3>Handwriting</h3>
@@ -322,6 +347,11 @@
   <input id="profileInput" class="hidden" type="file" accept="application/json,.json">
   <input id="logoInput" class="hidden" type="file" accept="image/*">
   <input id="jxlInput" class="hidden" type="file" accept=".jxl,.job,.xml,application/xml,text/xml">
+  <div class="fb-open-day hidden" id="fbOpenDay" hidden>
+    <span id="fbOpenDayLab"></span>
+    <button type="button" class="btn btn-sm btn-primary" id="fbOpenDayGo">Open this day</button>
+    <button type="button" class="btn btn-sm" id="fbOpenDayDismiss">Cancel</button>
+  </div>
   <div class="toast" id="toast" role="status"></div>
 
   <script src="./js/vendor/jszip.min.js"></script>

@@ -37,7 +37,8 @@
       "date": "date",
       "party_chief": "partyChief",
       "chainman": "chainman",
-      "crew": "crew"
+      "crew": "crew",
+      "survey_type": "surveyType"
     },
     "smartsheet": {
       "workspaceHint": "276 Survey - SoCal",
@@ -46,7 +47,8 @@
         "Job No": "jobNo",
         "Job Name": "jobName",
         "Date": "date",
-        "Party Chief": "partyChief"
+        "Party Chief": "partyChief",
+        "Type of Survey": "surveyType"
       }
     }
   },

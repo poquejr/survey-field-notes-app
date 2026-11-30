@@ -7,7 +7,7 @@
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
   var SIMPLE = [
-    "projectTitle","jobNo","jobName","date","page","partyChief","chainman","crew",
+    "projectTitle","jobNo","jobName","surveyType","surveyTypeOther","date","page","partyChief","chainman","crew",
     "startTime","endTime","weather","weatherSky","tempAm","tempPm","wind","pressure",
     "conditionsNotes","instMake","instSN","dcMake","dcSN","target","prismConst",
     "equipNotes","remarks","crsZone","crsDatum","crsEpoch","crsUnits","crsVertical",
@@ -93,7 +93,7 @@
 
   function emptyHeader() {
     return {
-      projectTitle: "", jobNo: "", jobName: "", date: todayISO(), page: "",
+      projectTitle: "", jobNo: "", jobName: "", surveyType: "", surveyTypeOther: "", date: todayISO(), page: "",
       partyChief: "", chainman: "", crew: "", startTime: "", endTime: "",
       weather: "", weatherSky: "", tempAm: "", tempPm: "", wind: "", pressure: "",
       conditionsNotes: "", weatherMeta: "", weatherFetchedAt: "", weatherSource: "",
@@ -192,6 +192,57 @@
   }
   function findDayMeta(jobId, dayId) {
     return (daysByJob[jobId] || []).filter(function (d) { return d.id === dayId; })[0];
+  }
+  var SURVEY_TYPES = [
+    { id: "boundary", label: "Boundary Survey" },
+    { id: "construction-staking", label: "Construction Staking" },
+    { id: "topo", label: "Topo" },
+    { id: "leveling", label: "Leveling" },
+    { id: "scanning", label: "Scanning" },
+    { id: "other", label: "Other" }
+  ];
+  function surveyTypeOptionsHtml(selected) {
+    var html = '<option value="">Optional</option>';
+    SURVEY_TYPES.forEach(function (t) {
+      html += '<option value="' + t.id + '"' + (t.id === selected ? " selected" : "") + ">" + t.label + "</option>";
+    });
+    return html;
+  }
+  function surveyTypeText(src) {
+    src = src || {};
+    var id = String(src.surveyType || "").trim();
+    if (!id) return "";
+    if (id === "other") return String(src.surveyTypeOther || "").trim();
+    var i;
+    for (i = 0; i < SURVEY_TYPES.length; i++) if (SURVEY_TYPES[i].id === id) return SURVEY_TYPES[i].label;
+    return "";
+  }
+  function surveyTypeFromJobAndHeader(st) {
+    var h = ((st || state || {}).header) || {};
+    var job = findJob((st || state || {}).jobId || activeJobId);
+    if (String(h.surveyType || "").trim()) return surveyTypeText(h);
+    return job ? surveyTypeText(job) : "";
+  }
+  function applyJobFieldsToHeader(h, job) {
+    if (!h || !job) return;
+    if (!String(h.jobNo || "").trim()) h.jobNo = job.jobNo || "";
+    if (!String(h.jobName || "").trim()) h.jobName = job.name || "";
+    if (!String(h.projectTitle || "").trim()) h.projectTitle = job.name || "";
+    if (!String(h.surveyType || "").trim()) {
+      h.surveyType = job.surveyType || "";
+      if (!String(h.surveyTypeOther || "").trim()) h.surveyTypeOther = job.surveyTypeOther || "";
+    }
+  }
+  function syncSurveyTypeOtherUi(selId, wrapId) {
+    var sel = $(selId || "surveyType"), wrap = $(wrapId || "surveyTypeOtherWrap");
+    if (wrap) wrap.classList.toggle("hidden", !sel || sel.value !== "other");
+  }
+  function readSurveyTypeFields(typeId, otherId) {
+    var sel = $(typeId), other = $(otherId);
+    return {
+      surveyType: sel ? String(sel.value || "").trim() : "",
+      surveyTypeOther: other && sel && sel.value === "other" ? String(other.value || "").trim() : ""
+    };
   }
   function normalizeDay(saved) {
     var base = emptyState();
@@ -313,6 +364,8 @@
       var name = String((state.header && (state.header.projectTitle || state.header.jobName)) || "").trim();
       job.jobNo = no;
       job.name = name;
+      job.surveyType = String((state.header && state.header.surveyType) || "").trim();
+      job.surveyTypeOther = String((state.header && state.header.surveyTypeOther) || "").trim();
       touchJob(job);
     }
     if (meta) {
@@ -321,11 +374,14 @@
       meta.eventCount = (state.events || []).length;
     }
   }
-  function createJob(jobNo, name) {
+  function createJob(jobNo, name, extra) {
+    extra = extra || {};
     var job = {
       id: uid(),
       jobNo: String(jobNo || "").trim(),
       name: String(name || "").trim(),
+      surveyType: String(extra.surveyType || "").trim(),
+      surveyTypeOther: String(extra.surveyTypeOther || "").trim(),
       createdAt: isoNow(),
       updatedAt: isoNow(),
       lastOpenedAt: isoNow()
@@ -352,6 +408,8 @@
     st.header.jobNo = job.jobNo || "";
     st.header.jobName = job.name || "";
     st.header.projectTitle = job.name || "";
+    st.header.surveyType = job.surveyType || "";
+    st.header.surveyTypeOther = job.surveyTypeOther || "";
     st.jobId = job.id;
     st.dayId = day.id;
     persistDays(job.id);
@@ -384,6 +442,7 @@
       state.dayId = dayId;
       activeJobId = jobId;
       activeDayId = dayId;
+      applyJobFieldsToHeader(state.header, job);
       applyDayToUi();
       showView("field");
       return FNIdb.kvSet(ACTIVE_JOB_KEY, jobId).then(function () { return FNIdb.kvSet(ACTIVE_DAY_KEY, dayId); });
@@ -419,13 +478,50 @@
     $("ovBody").innerHTML = '<p class="hint">Only what you type is stored. Nothing is filled in for you.</p><div class="grid g2">' +
       '<label class="fld"><span>Job number</span><input id="newJobNo" type="text" autocomplete="off" placeholder="Job number"></label>' +
       '<label class="fld"><span>Job name</span><input id="newJobName" type="text" autocomplete="off" placeholder="Project or job name"></label>' +
+      '<label class="fld span-row"><span>Type of survey</span><select id="newJobType">' + surveyTypeOptionsHtml("") + "</select></label>" +
+      '<label class="fld span-row hidden" id="newJobTypeOtherWrap"><span>Other type</span><input id="newJobTypeOther" type="text" maxlength="80" autocomplete="off" placeholder="Type of survey"></label>' +
       "</div>";
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="newJobSave">Create job</button>';
+    if ($("newJobType")) $("newJobType").addEventListener("change", function () { syncSurveyTypeOtherUi("newJobType", "newJobTypeOtherWrap"); });
     $("newJobSave").onclick = function () {
-      var job = createJob($("newJobNo").value, $("newJobName").value);
+      var typ = readSurveyTypeFields("newJobType", "newJobTypeOther");
+      var job = createJob($("newJobNo").value, $("newJobName").value, typ);
       var made = createDayFor(job, todayISO());
       closeOverlay();
       openDay(job.id, made.meta.id);
+    };
+  }
+  function openEditJobForm() {
+    var job = findJob(activeJobId);
+    if (!job) return;
+    openOverlay("Edit job", "Stored on this phone");
+    $("ovBody").innerHTML = '<p class="hint">Only what you type is stored. Nothing is filled in for you.</p><div class="grid g2">' +
+      '<label class="fld"><span>Job number</span><input id="editJobNo" type="text" autocomplete="off" placeholder="Job number" value="' + esc(job.jobNo || "") + '"></label>' +
+      '<label class="fld"><span>Job name</span><input id="editJobName" type="text" autocomplete="off" placeholder="Project or job name" value="' + esc(job.name || "") + '"></label>' +
+      '<label class="fld span-row"><span>Type of survey</span><select id="editJobType">' + surveyTypeOptionsHtml(job.surveyType || "") + "</select></label>" +
+      '<label class="fld span-row' + ((job.surveyType || "") === "other" ? "" : " hidden") + '" id="editJobTypeOtherWrap"><span>Other type</span><input id="editJobTypeOther" type="text" maxlength="80" autocomplete="off" placeholder="Type of survey" value="' + esc(job.surveyTypeOther || "") + '"></label>' +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="editJobSave">Save</button>';
+    if ($("editJobType")) $("editJobType").addEventListener("change", function () { syncSurveyTypeOtherUi("editJobType", "editJobTypeOtherWrap"); });
+    $("editJobSave").onclick = function () {
+      var typ = readSurveyTypeFields("editJobType", "editJobTypeOther");
+      job.jobNo = String(($("editJobNo") && $("editJobNo").value) || "").trim();
+      job.name = String(($("editJobName") && $("editJobName").value) || "").trim();
+      job.surveyType = typ.surveyType;
+      job.surveyTypeOther = typ.surveyTypeOther;
+      job.updatedAt = isoNow();
+      persistJobs();
+      if (state && state.jobId === job.id && state.header) {
+        state.header.jobNo = job.jobNo;
+        state.header.jobName = job.name;
+        if (!String(state.header.projectTitle || "").trim()) state.header.projectTitle = job.name;
+        state.header.surveyType = job.surveyType;
+        state.header.surveyTypeOther = job.surveyTypeOther;
+        writeHeader();
+        scheduleSave();
+      }
+      if ($("jobScreenTitle")) $("jobScreenTitle").textContent = jobTitle(job);
+      closeOverlay();
     };
   }
   function renderJobs() {
@@ -932,6 +1028,7 @@
   function goBack() {
     closeFab();
     if (currentView === "fieldbook") { closeFieldBook(); return; }
+    if (currentView === "books") { showView("menu"); return; }
     if (currentView === "maps") { showView("tools"); return; }
     if (currentView === "tools") { showView(toolsFrom === "day" && activeJobId ? "field" : "menu"); return; }
     if (currentView === "job") { showView("menu"); return; }
@@ -941,7 +1038,7 @@
 
   function showView(name) {
     currentView = name;
-    ["menu", "job", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook"].forEach(function (v) {
+    ["menu", "job", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "books"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -950,6 +1047,8 @@
       var toDay = ((name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId) || (name === "fieldbook" && fieldbookFrom === "field");
       var backLab;
       if (name === "maps") backLab = "Tools";
+      else if (name === "books") backLab = "Menu";
+      else if (name === "fieldbook" && (fieldbookFrom === "books" || fieldbookMode === "month")) backLab = "Field Books";
       else if (name === "fieldbook" && fieldbookFrom === "reports") backLab = "Reports";
       else if (name === "fieldbook" && fieldbookFrom === "job") backLab = "Job";
       else if (toDay) backLab = "Back to day";
@@ -967,6 +1066,7 @@
     if (name === "maps") mountMaps();
     if (name === "menu") { updateMenuLine(); renderJobs(); }
     if (name === "job") renderJobDays();
+    if (name === "books") renderBooksShelf();
     updateFab();
   }
   function updateMenuLine() {
@@ -977,6 +1077,8 @@
     if (h.weather) parts.push(h.weather);
     var line;
     if (currentView === "menu") line = "Jobs on this device";
+    else if (currentView === "books") line = "Field Books";
+    else if (currentView === "fieldbook" && fieldbookMode === "month") line = fieldbookMonthTitle || "Field Book";
     else if (currentView === "fieldbook") line = "Field Book preview";
     else if (currentView === "job") line = jobTitle(findJob(activeJobId));
     else if (activeJobId) {
@@ -1034,6 +1136,7 @@
     updateCrsStatus();
     updateMenuLine();
     updatePointRangeDisplay();
+    syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap");
   }
   function readHeader() {
     if (!state || !state.header) return;
@@ -4052,6 +4155,8 @@
     var bits = [];
     bits.push("<strong>" + esc(h.projectTitle || h.jobName || "Field notes") + "</strong>");
     if (h.jobNo) bits.push("Job " + esc(h.jobNo));
+    var typ = surveyTypeText(h) || surveyTypeFromJobAndHeader(state);
+    if (typ) bits.push(esc(typ));
     if (h.date) bits.push(esc(h.date));
     if (h.weather) bits.push(esc(h.weather));
     if (h.crew || h.partyChief) bits.push("Crew: " + esc([h.partyChief, h.chainman, h.crew].filter(Boolean).join(", ")));
@@ -4233,11 +4338,12 @@
   function csvEscape(v) { return /[",\n]/.test(String(v == null ? "" : v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v == null ? "" : v); }
   function toCsv(rows) { return rows.map(function (r) { return r.map(csvEscape).join(","); }).join("\n"); }
   function entriesCsv() {
-    var rows = [["time","type","point","notes","status","details","importedFrom","warnOutside","warnDuplicate"]];
+    var typ = surveyTypeText(state.header) || surveyTypeFromJobAndHeader(state);
+    var rows = [["time","type","point","notes","status","details","importedFrom","warnOutside","warnDuplicate","surveyType"]];
     (state.events || []).forEach(function (ev) {
       var details = "";
       details = eventDetails(ev);
-      rows.push([ev.time || "", ev.type || "", eventPoint(ev), ev.notes || "", ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : ""]);
+      rows.push([ev.time || "", ev.type || "", eventPoint(ev), ev.notes || "", ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : "", typ]);
     });
     return toCsv(rows);
   }
@@ -6365,6 +6471,7 @@
         "Field Notes package",
         "Job: " + (state.header.jobNo || ""),
         "Project: " + (state.header.projectTitle || state.header.jobName || ""),
+        "Type of survey: " + (surveyTypeText(state.header) || surveyTypeFromJobAndHeader(state) || ""),
         "Date: " + (state.header.date || ""),
         formatPointRangeLine(),
         "CRS: " + FNCrs.formatLine(crsObj()),
@@ -6644,6 +6751,11 @@
   var fieldbookIndex = 0;
   var fieldbookObjectUrls = [];
   var fieldbookSettings = null;
+  var fieldbookMode = "day";
+  var fieldbookMonth = "";
+  var fieldbookMonthTitle = "";
+  var fieldbookMonthSections = [];
+  var fieldbookOpenRef = null;
 
   function dayIsFinished() {
     var days = daysByJob[activeJobId] || [];
@@ -6657,13 +6769,14 @@
     var months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
     return parseInt(m[3], 10) + " " + months[parseInt(m[2], 10) - 1] + " " + m[1];
   }
-  function fieldBookHeader() {
-    var h = state.header || {};
+  function fieldBookHeader(st) {
+    var h = ((st || state).header) || {};
     return {
       date: formatBookDate(h.date || ""),
       crew: [h.partyChief, h.chainman, h.crew].filter(Boolean).join(" / "),
       project: h.projectTitle || h.jobName || "",
-      jobNo: h.jobNo || ""
+      jobNo: h.jobNo || "",
+      surveyType: surveyTypeFromJobAndHeader(st)
     };
   }
   function fieldBookLeft(ev) {
@@ -6699,8 +6812,8 @@
     if (ev.status && ev.status !== "ok") parts.push(ev.status);
     return parts.filter(Boolean).join("  ");
   }
-  function fieldBookItems() {
-    var evs = (state.events || []).slice().sort(function (a, b) {
+  function fieldBookItems(st) {
+    var evs = (((st || state).events) || []).slice().sort(function (a, b) {
       return String(eventTime(a)).localeCompare(String(eventTime(b)));
     });
     return evs.map(function (ev) {
@@ -6731,12 +6844,24 @@
   function rebuildFieldBookPages() {
     if (!window.FNFieldBook) { fieldbookPages = []; return fieldbookPages; }
     fieldbookSettings = FNFieldBook.loadSettings();
-    fieldbookPages = FNFieldBook.paginate({
-      settings: fieldbookSettings,
-      header: fieldBookHeader(),
-      items: fieldBookItems(),
-      finished: dayIsFinished()
-    });
+    if (fieldbookMode === "month") {
+      fieldbookPages = FNFieldBook.paginate({
+        settings: fieldbookSettings,
+        coverTitle: fieldbookMonthTitle || "",
+        coverSub: "MONTHLY FIELD BOOK",
+        coverHeader: {},
+        sections: fieldbookMonthSections || []
+      });
+    } else {
+      fieldbookPages = FNFieldBook.paginate({
+        settings: fieldbookSettings,
+        header: fieldBookHeader(),
+        items: fieldBookItems(),
+        finished: dayIsFinished(),
+        jobId: activeJobId || "",
+        dayId: activeDayId || ""
+      });
+    }
     return fieldbookPages;
   }
   function paintFieldBook() {
@@ -6745,6 +6870,14 @@
     var res = FNFieldBook.renderVisible($("fbStage"), fieldbookPages, fieldbookIndex, fieldbookSettings, fieldBookLoadImage);
     if (res && typeof res.index === "number") {
       if (FNFieldBook.isSpread()) fieldbookIndex = res.index;
+    }
+    if ($("fbStage") && fieldbookMode === "month") {
+      $("fbStage").querySelectorAll(".fb-page[data-day]").forEach(function (el) {
+        el.classList.add("fb-tappable");
+        el.addEventListener("click", function () {
+          offerOpenDay(el.getAttribute("data-job"), el.getAttribute("data-day"), el.getAttribute("data-date"));
+        });
+      });
     }
     var lab = $("fbPageLabel");
     var n = fieldbookPages.length;
@@ -6794,9 +6927,175 @@
     pop.hidden = !on;
     if (on) fillFbSettings();
   }
+  function hideFbPops() {
+    ["fbSettingsPop", "fbMonthPop", "fbDayPop", "fbOpenDay"].forEach(function (id) {
+      var el = $(id);
+      if (el) { el.classList.add("hidden"); el.hidden = true; }
+    });
+  }
+  function syncMonthChrome() {
+    var on = fieldbookMode === "month";
+    document.querySelectorAll(".fb-month-only").forEach(function (el) {
+      el.classList.toggle("hidden", !on);
+    });
+  }
+  function monthKeyOf(date) {
+    var s = String(date || "");
+    return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : "";
+  }
+  function formatMonthTitle(ym) {
+    var months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+    var parts = String(ym || "").split("-");
+    var mi = parseInt(parts[1], 10);
+    if (!parts[0] || !mi) return ym || "";
+    return months[mi - 1] + " " + parts[0];
+  }
+  function listFieldBookMonths() {
+    var map = {};
+    jobsList.forEach(function (job) {
+      (daysByJob[job.id] || []).forEach(function (d) {
+        var ym = monthKeyOf(d.date);
+        if (!ym) return;
+        if (!map[ym]) map[ym] = { ym: ym, title: formatMonthTitle(ym), days: 0 };
+        map[ym].days += 1;
+      });
+    });
+    return Object.keys(map).sort().reverse().map(function (k) { return map[k]; });
+  }
+  function renderBooksShelf() {
+    var root = $("booksShelf");
+    if (!root) return;
+    var months = listFieldBookMonths();
+    if (!months.length) {
+      root.innerHTML = '<p class="jobs-empty">No monthly books yet. Log a day, then it will appear here under its month.</p>';
+      return;
+    }
+    root.innerHTML = months.map(function (m) {
+      var sub = m.days === 1 ? "1 day" : m.days + " days";
+      return '<button type="button" class="fb-shelf-book" data-ym="' + esc(m.ym) + '"><span class="fb-shelf-bind" aria-hidden="true"></span><span class="fb-shelf-body"><span class="fb-shelf-label">' + esc(m.title) + '</span><span class="fb-shelf-sub">' + esc(sub) + "</span></span></button>";
+    }).join("");
+    root.querySelectorAll("[data-ym]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openMonthBook(btn.getAttribute("data-ym")); });
+    });
+  }
+  function openFieldBooksShelf() {
+    closeFab();
+    hideFbPops();
+    showView("books");
+    renderBooksShelf();
+  }
+  function loadMonthSections(ym) {
+    var refs = [];
+    jobsList.forEach(function (job) {
+      (daysByJob[job.id] || []).forEach(function (d) {
+        if (monthKeyOf(d.date) === ym) refs.push({ job: job, day: d });
+      });
+    });
+    refs.sort(function (a, b) {
+      var c = String(a.day.date || "").localeCompare(String(b.day.date || ""));
+      if (c) return c;
+      return jobTitle(a.job).localeCompare(jobTitle(b.job));
+    });
+    return Promise.all(refs.map(function (r) {
+      return FNIdb.kvGet(jobDayRecordKey(r.job.id, r.day.id)).then(function (saved) {
+        var st = normalizeDay(saved);
+        return {
+          header: fieldBookHeader(st),
+          items: fieldBookItems(st),
+          finished: !!r.day.packagedAt,
+          jobId: r.job.id,
+          dayId: r.day.id,
+          date: r.day.date || (st.header && st.header.date) || "",
+          jobLabel: jobTitle(r.job)
+        };
+      });
+    }));
+  }
+  function openMonthBook(ym, start) {
+    closeFab();
+    hideFbPops();
+    var prev = (activeJobId && activeDayId) ? saveNow() : Promise.resolve();
+    fieldbookFrom = "books";
+    fieldbookMode = "month";
+    fieldbookMonth = ym;
+    fieldbookMonthTitle = formatMonthTitle(ym);
+    toast("Opening " + fieldbookMonthTitle + "\u2026");
+    return prev.then(function () { return loadMonthSections(ym); }).then(function (secs) {
+      fieldbookMonthSections = secs || [];
+      rebuildFieldBookPages();
+      fieldbookIndex = (start === "last") ? Math.max(0, fieldbookPages.length - 1) : 0;
+      showView("fieldbook");
+      syncMonthChrome();
+      fillFbSettings();
+      var family = FNFieldBook.fontById((fieldbookSettings || FNFieldBook.loadSettings()).font).family;
+      paintFieldBook();
+      return FNFieldBook.waitFonts(family).then(function () { paintFieldBook(); });
+    }).catch(function () { toast("Could not open that monthly Field Book"); });
+  }
+  function fillJumpMonth() {
+    var pop = $("fbMonthPop");
+    if (!pop) return;
+    pop.innerHTML = "<h3>Month</h3>" + listFieldBookMonths().map(function (m) {
+      var on = m.ym === fieldbookMonth ? " btn-primary" : "";
+      return '<button type="button" class="btn btn-sm' + on + '" data-ym="' + esc(m.ym) + '">' + esc(m.title) + "</button>";
+    }).join("");
+    pop.querySelectorAll("[data-ym]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        hideFbPops();
+        openMonthBook(btn.getAttribute("data-ym"));
+      });
+    });
+  }
+  function fillJumpDay() {
+    var pop = $("fbDayPop");
+    if (!pop) return;
+    var seen = {}, rows = [], i;
+    (fieldbookMonthSections || []).forEach(function (sec) {
+      var key = (sec.date || "") + ":" + (sec.dayId || "");
+      if (seen[key]) return;
+      seen[key] = true;
+      rows.push(sec);
+    });
+    pop.innerHTML = "<h3>Jump to day</h3>" + (rows.map(function (sec) {
+      var lab = [sec.header && sec.header.date, sec.jobLabel || (sec.header && sec.header.jobNo)].filter(Boolean).join("  \u00b7  ");
+      return '<button type="button" class="btn btn-sm" data-day-jump="' + esc(sec.dayId) + '">' + esc(lab || "Day") + "</button>";
+    }).join("") || "<p class='hint'>No days in this book.</p>");
+    pop.querySelectorAll("[data-day-jump]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-day-jump");
+        var found = -1;
+        for (i = 0; i < fieldbookPages.length; i++) {
+          if (fieldbookPages[i].dayId === id) { found = i; break; }
+        }
+        hideFbPops();
+        if (found >= 0) { fieldbookIndex = found; paintFieldBook(); }
+      });
+    });
+  }
+  function offerOpenDay(jobId, dayId, date) {
+    if (fieldbookMode !== "month" || !jobId || !dayId) return;
+    fieldbookOpenRef = { jobId: jobId, dayId: dayId, date: date || "" };
+    var job = findJob(jobId);
+    var lab = [date ? formatBookDate(date) : "", jobTitle(job)].filter(Boolean).join("  \u00b7  ");
+    if ($("fbOpenDayLab")) $("fbOpenDayLab").textContent = lab || "Open this day?";
+    var bar = $("fbOpenDay");
+    if (bar) { bar.classList.remove("hidden"); bar.hidden = false; }
+  }
+  function confirmOpenDay() {
+    var ref = fieldbookOpenRef;
+    hideFbPops();
+    if (!ref) return;
+    openDay(ref.jobId, ref.dayId);
+  }
+
   function openFieldBook(from, start) {
     closeFab();
-    if ($("fbSettingsPop")) { $("fbSettingsPop").classList.add("hidden"); $("fbSettingsPop").hidden = true; }
+    hideFbPops();
+    fieldbookMode = "day";
+    fieldbookMonth = "";
+    fieldbookMonthTitle = "";
+    fieldbookMonthSections = [];
+    syncMonthChrome();
     fieldbookFrom = from || "field";
     fieldbookScrollY = window.scrollY || (document.scrollingElement && document.scrollingElement.scrollTop) || 0;
     rebuildFieldBookPages();
@@ -6809,8 +7108,13 @@
   }
   function closeFieldBook() {
     revokeFieldBookUrls();
-    if ($("fbSettingsPop")) { $("fbSettingsPop").classList.add("hidden"); $("fbSettingsPop").hidden = true; }
-    var dest = fieldbookFrom === "reports" ? "reports" : (fieldbookFrom === "job" ? "job" : "field");
+    hideFbPops();
+    var dest;
+    if (fieldbookFrom === "books" || fieldbookMode === "month") dest = "books";
+    else if (fieldbookFrom === "reports") dest = "reports";
+    else if (fieldbookFrom === "job") dest = "job";
+    else dest = "field";
+    fieldbookMode = "day";
     showView(dest);
     requestAnimationFrame(function () { window.scrollTo(0, fieldbookScrollY || 0); });
   }
@@ -6829,7 +7133,9 @@
     toast("Building handwriting PDF\u2026");
     FNFieldBook.exportPdf(fieldbookPages, fieldbookSettings, fieldBookLoadImage).then(function (blob) {
       if (!blob) { toast("Could not build the handwriting PDF"); return; }
-      var name = (finishDayName() || "FieldNotes") + "-FieldBook-Handwriting.pdf";
+      var name = fieldbookMode === "month" && fieldbookMonth
+        ? ("FieldBook-" + fieldbookMonth + ".pdf")
+        : ((finishDayName() || "FieldNotes") + "-FieldBook-Handwriting.pdf");
       return FNPlatform.saveBlob(blob, name);
     }).then(function () { toast("Saved handwriting Field Book PDF"); })
       .catch(function () { toast("Could not build the handwriting PDF"); });
@@ -6848,6 +7154,23 @@
     if ($("fbNext")) $("fbNext").addEventListener("click", function () { fieldBookGo(1); });
     if ($("fbLast")) $("fbLast").addEventListener("click", fieldBookLast);
     if ($("fbPdf")) $("fbPdf").addEventListener("click", saveFieldBookHandPdf);
+    if ($("btnFieldBooks")) $("btnFieldBooks").addEventListener("click", openFieldBooksShelf);
+    if ($("fbJumpMonth")) $("fbJumpMonth").addEventListener("click", function () {
+      var pop = $("fbMonthPop");
+      if (!pop) return;
+      var on = pop.classList.contains("hidden");
+      hideFbPops();
+      if (on) { fillJumpMonth(); pop.classList.remove("hidden"); pop.hidden = false; }
+    });
+    if ($("fbJumpDay")) $("fbJumpDay").addEventListener("click", function () {
+      var pop = $("fbDayPop");
+      if (!pop) return;
+      var on = pop.classList.contains("hidden");
+      hideFbPops();
+      if (on) { fillJumpDay(); pop.classList.remove("hidden"); pop.hidden = false; }
+    });
+    if ($("fbOpenDayGo")) $("fbOpenDayGo").addEventListener("click", confirmOpenDay);
+    if ($("fbOpenDayDismiss")) $("fbOpenDayDismiss").addEventListener("click", hideFbPops);
     if ($("fbCoverOn")) $("fbCoverOn").addEventListener("change", function () {
       applyFieldBookStyle("cover", !!$("fbCoverOn").checked);
     });
@@ -6960,7 +7283,8 @@
     var doc = new FNPdf.Doc("Field Book");
     var h = state.header || {};
     doc.heading("Field Book");
-    doc.para([h.projectTitle || h.jobName || "Field notes", h.jobNo ? "Job " + h.jobNo : "", h.date || "", h.weather || "", formatPointRangeLine(), "CRS: " + FNCrs.formatLine(crsObj())].filter(Boolean).join("  |  "), true);
+    var typ = surveyTypeText(h) || surveyTypeFromJobAndHeader(state);
+    doc.para([h.projectTitle || h.jobName || "Field notes", h.jobNo ? "Job " + h.jobNo : "", typ, h.date || "", h.weather || "", formatPointRangeLine(), "CRS: " + FNCrs.formatLine(crsObj())].filter(Boolean).join("  |  "), true);
     doc.gap(6);
     var evs = (state.events || []).slice().sort(function (a, b) { return String(eventTime(a)).localeCompare(String(eventTime(b))); });
     if (!evs.length) doc.para("No entries were logged this day.");
@@ -7100,8 +7424,10 @@
       chain = chain.then(function () { return pdfManholes().then(function (blob) { add("ManholeDips/ManholeDips.pdf", blob); }); });
     }
     chain.then(function () {
+      var typLine = surveyTypeText(state.header) || surveyTypeFromJobAndHeader(state);
       var manifest = "Field Notes package\n" + finishDayName() + "\n" +
         (state.header.date || todayISO()) + "\n" +
+        (typLine ? "Type of survey: " + typLine + "\n" : "") +
         formatPointRangeLine() + "\n" +
         "CRS: " + FNCrs.formatLine(crsObj()) + "\n\nFiles:\n" + files.join("\n") + "\n";
       add("manifest.txt", manifest);
@@ -7162,6 +7488,8 @@
     if ($("btnSettings")) $("btnSettings").addEventListener("click", openSettings);
     if ($("btnNewJob")) $("btnNewJob").addEventListener("click", openNewJobForm);
     if ($("btnNewDay")) $("btnNewDay").addEventListener("click", newDay);
+    if ($("btnEditJob")) $("btnEditJob").addEventListener("click", openEditJobForm);
+    if ($("surveyType")) $("surveyType").addEventListener("change", function () { syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap"); });
     if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
     if ($("btnMonumentPhoto")) $("btnMonumentPhoto").addEventListener("click", function () { openGuidedPhoto("monument"); });
@@ -7224,8 +7552,56 @@
     if (/[?&]test=1(?:&|$)/.test(location.search)) {
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
+        openDay: openDay,
         openFieldBook: openFieldBook,
         closeFieldBook: closeFieldBook,
+        openFieldBooksShelf: openFieldBooksShelf,
+        openMonthBook: openMonthBook,
+        listFieldBookMonths: listFieldBookMonths,
+        seedDay: function (opts) {
+          opts = opts || {};
+          return saveNow().then(function () {
+            var job = opts.jobId ? findJob(opts.jobId) : null;
+            if (!job && opts.jobNo) {
+              job = jobsList.filter(function (j) { return j.jobNo === opts.jobNo; })[0];
+            }
+            if (!job) job = createJob(opts.jobNo || "SAMPLE-JOB", opts.jobName || "SAMPLE PROJECT", {
+              surveyType: opts.surveyType || "",
+              surveyTypeOther: opts.surveyTypeOther || ""
+            });
+            if (opts.surveyType) {
+              job.surveyType = opts.surveyType;
+              job.surveyTypeOther = opts.surveyTypeOther || "";
+              persistJobs();
+            }
+            var day = dayByDate(job.id, opts.date);
+            if (!day) day = createDayFor(job, opts.date).meta;
+            return FNIdb.kvGet(jobDayRecordKey(job.id, day.id)).then(function (saved) {
+              var st = normalizeDay(saved);
+              if (opts.header) Object.keys(opts.header).forEach(function (k) { st.header[k] = opts.header[k]; });
+              if (opts.date) st.header.date = opts.date;
+              if (opts.replaceEvents) st.events = [];
+              (opts.events || []).forEach(function (ev) {
+                ev = ev || {};
+                if (!ev.id) ev.id = uid();
+                if (!ev.ts) ev.ts = isoNow();
+                if (!ev.time) ev.time = nowTime();
+                st.events.push(ev);
+              });
+              day.eventCount = (st.events || []).length;
+              if (opts.packaged) day.packagedAt = day.packagedAt || isoNow();
+              return FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st).then(function () {
+                return persistDays(job.id);
+              }).then(function () {
+                if (activeJobId === job.id && activeDayId === day.id) {
+                  state = st;
+                  applyDayToUi();
+                }
+                return { jobId: job.id, dayId: day.id };
+              });
+            });
+          });
+        },
         fieldBookPages: function () { return fieldbookPages; },
         fieldBookIndex: function () { return fieldbookIndex; },
         fieldBookLast: fieldBookLast,

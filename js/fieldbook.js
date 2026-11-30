@@ -9,12 +9,15 @@
     { id: "kalam", family: "Kalam", file: "./fonts/kalam.woff2", label: "Kalam" },
     { id: "caveat", family: "Caveat", file: "./fonts/caveat.woff2", label: "Caveat" }
   ];
+  var PAPER_RULE = "#4a8ecb";
+  var PAPER_GRID = "#6aa0d0";
+  var PAPER_VERT = "#e1763a";
   var PAPERS = {
-    white: { id: "white", label: "White", paper: "#fbfbf7", rule: "#8eafd3", grid: "#9bb6d4", margin: "#c44747", ink: "#1a1a1a", header: "#1a1a1a" },
-    cream: { id: "cream", label: "Cream", paper: "#f3ecd8", rule: "#86a6c8", grid: "#93afc9", margin: "#c04444", ink: "#1a1a1a", header: "#1a1a1a" },
-    yellow: { id: "yellow", label: "Light yellow", paper: "#f6e8a4", rule: "#7b9cc0", grid: "#88a6c4", margin: "#b83d3d", ink: "#1a1a1a", header: "#1a1a1a" }
+    white: { id: "white", label: "White", paper: "#f7f6f1", rule: PAPER_RULE, grid: PAPER_GRID, margin: PAPER_VERT, ink: "#1a1a1a", header: "#1a1a1a" },
+    cream: { id: "cream", label: "Cream", paper: "#f3eee0", rule: PAPER_RULE, grid: PAPER_GRID, margin: PAPER_VERT, ink: "#1a1a1a", header: "#1a1a1a" },
+    yellow: { id: "yellow", label: "Light yellow", paper: "#f6e8a4", rule: PAPER_RULE, grid: PAPER_GRID, margin: PAPER_VERT, ink: "#1a1a1a", header: "#1a1a1a" }
   };
-  var GEO = { w: 475, h: 750, gutter: 0.20, headerH: 72, rowH: 26, rows: 24, pad: 14, footerH: 28 };
+  var GEO = { w: 475, h: 750, gutter: 0.25, headerH: 84, rowH: 26, rows: 24, pad: 14, footerH: 28, verts: [0.25, 0.38, 0.53, 0.66, 0.80] };
 
   function fontById(id) {
     var i, f;
@@ -72,77 +75,141 @@
     model = model || {};
     var settings = model.settings || loadSettings();
     var font = fontById(settings.font);
-    var header = model.header || {};
-    var items = model.items || [];
-    var finished = !!model.finished;
+    var sections = model.sections;
+    if (!sections) {
+      sections = [{ header: model.header || {}, items: model.items || [], finished: !!model.finished, jobId: model.jobId || "", dayId: model.dayId || "", date: (model.header && model.header.date) || "" }];
+    }
     var pages = [];
     var pageNo = 1;
     if (settings.cover) {
-      pages.push({ kind: "cover", pageNo: 0, header: header });
+      pages.push({ kind: "cover", pageNo: 0, header: model.coverHeader || {}, coverTitle: model.coverTitle || "", coverSub: model.coverSub || "FIELD BOOK" });
     }
-    var rightW = (GEO.w - GEO.pad * 2) * (1 - GEO.gutter) - 28;
-    var notes = [];
-    function flushNotes(moreAfter) {
-      if (!notes.length && pages.some(function (p) { return p.kind === "notes"; })) return;
-      var footer = "";
-      if (moreAfter) footer = "CONTINUE NEXT PAGE";
-      pages.push({ kind: "notes", pageNo: pageNo++, header: header, rows: notes, footer: footer });
-      notes = [];
-    }
-    function pushNote(left, right) {
-      var lines = wrapText(caps(right), font.family, 17, rightW);
-      var i, leftText;
-      for (i = 0; i < lines.length; i++) {
-        if (notes.length >= GEO.rows) flushNotes(true);
-        leftText = i === 0 ? caps(left) : "";
-        notes.push({ left: leftText, right: lines[i] });
+    var rightW = GEO.w * (1 - GEO.gutter) - GEO.pad - 16;
+    sections.forEach(function (sec) {
+      var header = sec.header || {};
+      var items = sec.items || [];
+      var notes = [];
+      var startLen = pages.length;
+      var photoBuf = [];
+      function tag(p) {
+        p.jobId = sec.jobId || "";
+        p.dayId = sec.dayId || "";
+        p.date = sec.date || header.date || "";
+        return p;
       }
-    }
-    function pushGrid(kind, recs) {
-      if (!recs || !recs.length) return;
-      flushNotes(true);
-      pages.push({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: kind, items: recs.slice() });
-    }
-
-    var i, it, photoBuf = [];
-    function flushPhotos() { if (photoBuf.length) { pushGrid("photo", photoBuf); photoBuf = []; } }
-    for (i = 0; i < items.length; i++) {
-      it = items[i];
-      if (it.kind === "line") {
-        flushPhotos();
-        pushNote(it.left || "", it.right || "");
-      } else if (it.kind === "sketch") {
-        flushPhotos();
-        pushNote(it.left || "", it.right || "SKETCH");
-        pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "" }]);
-      } else if (it.kind === "photo") {
-        pushNote(it.left || "", it.right || "PHOTO");
-        if (it.fileId) {
-          photoBuf.push({ title: it.title || "PHOTO", caption: it.caption || "", fileId: it.fileId });
-          if (photoBuf.length >= 2) flushPhotos();
+      function flushNotes(moreAfter, force) {
+        if (!notes.length && !force) return;
+        pages.push(tag({ kind: "notes", pageNo: pageNo++, header: header, rows: notes, footer: moreAfter ? "CONTINUE NEXT PAGE" : "" }));
+        notes = [];
+      }
+      function pushNote(left, right) {
+        var lines = wrapText(caps(right), font.family, 17, rightW);
+        var i, leftText;
+        for (i = 0; i < lines.length; i++) {
+          if (notes.length >= GEO.rows) flushNotes(true, false);
+          leftText = i === 0 ? caps(left) : "";
+          notes.push({ left: leftText, right: lines[i] });
         }
       }
-    }
-    flushPhotos();
-    if (notes.length || !pages.length || (pages.length === 1 && pages[0].kind === "cover")) {
-      flushNotes(false);
-    }
-    if (finished && pages.length) {
-      var last = pages[pages.length - 1];
-      last.footer = "END SURVEY";
-    }
+      function pushGrid(kind, recs) {
+        if (!recs || !recs.length) return;
+        flushNotes(true, false);
+        pages.push(tag({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: kind, items: recs.slice() }));
+      }
+      function flushPhotos() { if (photoBuf.length) { pushGrid("photo", photoBuf); photoBuf = []; } }
+      var i, it;
+      for (i = 0; i < items.length; i++) {
+        it = items[i];
+        if (it.kind === "line") {
+          flushPhotos();
+          pushNote(it.left || "", it.right || "");
+        } else if (it.kind === "sketch") {
+          flushPhotos();
+          pushNote(it.left || "", it.right || "SKETCH");
+          pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "" }]);
+        } else if (it.kind === "photo") {
+          pushNote(it.left || "", it.right || "PHOTO");
+          if (it.fileId) {
+            photoBuf.push({ title: it.title || "PHOTO", caption: it.caption || "", fileId: it.fileId });
+            if (photoBuf.length >= 2) flushPhotos();
+          }
+        }
+      }
+      flushPhotos();
+      if (notes.length || pages.length === startLen) flushNotes(false, true);
+      if (sec.finished && pages.length > startLen) pages[pages.length - 1].footer = "END SURVEY";
+    });
     return pages;
   }
 
+  function headerLayout(header) {
+    var h = header || {};
+    return {
+      date: h.date ? caps(h.date) : "",
+      crew: h.crew ? caps(h.crew) : "",
+      project: h.project ? caps(h.project) : "",
+      surveyType: h.surveyType ? caps(h.surveyType) : "",
+      jobNo: h.jobNo ? caps(h.jobNo) : ""
+    };
+  }
   function headerBits(header) {
-    var h = header || {}, bits = [];
-    if (h.date) bits.push("DATE " + caps(h.date));
-    if (h.crew) bits.push("CREW " + caps(h.crew));
-    if (h.project || h.jobNo) {
-      var proj = [h.jobNo, h.project].filter(Boolean).join("  ");
-      bits.push((h.jobNo && h.project ? "JOB " : (h.jobNo ? "JOB " : "PROJECT ")) + caps(proj));
-    }
+    var L = headerLayout(header), bits = [];
+    if (L.date) bits.push(L.date);
+    if (L.crew) bits.push("CREW " + L.crew);
+    if (L.project) bits.push(L.project);
+    if (L.surveyType) bits.push(L.surveyType);
+    if (L.jobNo) bits.push(L.jobNo);
     return bits;
+  }
+  function fitHeadText(ctx, text, maxW) {
+    if (!text) return "";
+    if (ctx.measureText(text).width <= maxW) return text;
+    var t = String(text);
+    while (t.length > 1 && ctx.measureText(t + "...").width > maxW) t = t.slice(0, -1);
+    return t + "...";
+  }
+  function headerHtml(page) {
+    var L = headerLayout(page.header);
+    var html = '<div class="fb-head">';
+    html += '<div class="fb-head-left">';
+    if (L.date) html += '<div class="fb-h-date">' + escapeHtml(L.date) + "</div>";
+    if (L.crew) html += '<div class="fb-h-crew">' + escapeHtml(L.crew) + "</div>";
+    html += '</div><div class="fb-head-center">';
+    if (L.project) html += '<div class="fb-h-project">' + escapeHtml(L.project) + "</div>";
+    if (L.surveyType) html += '<div class="fb-h-type">' + escapeHtml(L.surveyType) + "</div>";
+    html += '</div><div class="fb-head-right">';
+    if (L.jobNo) html += '<div class="fb-h-jobno">' + escapeHtml(L.jobNo) + "</div>";
+    if (page.pageNo) html += '<span class="fb-pgno">' + escapeHtml(String(page.pageNo)) + "</span>";
+    html += "</div></div>";
+    return html;
+  }
+  function drawHeader(ctx, page, W, s, inkFont) {
+    var L = headerLayout(page.header);
+    var leftX = GEO.pad * s;
+    var rightX = W - GEO.pad * s;
+    var midX = W / 2;
+    var colW = (W - GEO.pad * 2 * s) / 3 - 4 * s;
+    var y1 = (GEO.pad + 18) * s;
+    var y2 = (GEO.pad + 36) * s;
+    inkFont(13);
+    ctx.textAlign = "left";
+    if (L.date) ctx.fillText(fitHeadText(ctx, L.date, colW), leftX, y1);
+    if (L.crew) ctx.fillText(fitHeadText(ctx, L.crew, colW), leftX, y2);
+    ctx.textAlign = "center";
+    if (L.project) {
+      inkFont(20);
+      ctx.fillText(fitHeadText(ctx, L.project, colW * 1.35), midX, y1 + 2 * s);
+    }
+    if (L.surveyType) {
+      inkFont(11);
+      ctx.fillText(fitHeadText(ctx, L.surveyType, colW * 1.35), midX, y1 + 20 * s);
+    }
+    ctx.textAlign = "right";
+    inkFont(13);
+    var ry = y1;
+    if (L.jobNo) { ctx.fillText(fitHeadText(ctx, L.jobNo, colW), rightX, ry); ry += 16 * s; }
+    if (page.pageNo) ctx.fillText(String(page.pageNo), rightX, ry);
+    ctx.textAlign = "left";
   }
 
   function pageEl(page, settings) {
@@ -155,20 +222,24 @@
     el.style.setProperty("--fb-rule", paper.rule);
     el.style.setProperty("--fb-grid", paper.grid);
     el.style.setProperty("--fb-margin", paper.margin);
+    el.style.setProperty("--fb-vert", paper.margin);
     el.style.setProperty("--fb-ink", paper.ink);
     el.style.fontFamily = "\"" + font.family + "\", cursive";
     var html = "";
+    if (page.jobId) el.setAttribute("data-job", page.jobId);
+    if (page.dayId) el.setAttribute("data-day", page.dayId);
+    if (page.date) el.setAttribute("data-date", page.date);
     if (page.kind === "cover") {
       var bits = headerBits(page.header);
       html += '<div class="fb-cover-bind" aria-hidden="true"></div>';
       html += '<div class="fb-cover-body">';
       html += '<div class="fb-cover-brand">FIELD NOTES</div>';
-      html += '<div class="fb-cover-sub">FIELD BOOK</div>';
+      html += '<div class="fb-cover-sub">' + escapeHtml(page.coverSub || "FIELD BOOK") + "</div>";
+      if (page.coverTitle) html += '<div class="fb-cover-month">' + escapeHtml(caps(page.coverTitle)) + "</div>";
       if (bits.length) html += '<div class="fb-cover-meta">' + bits.map(function (b) { return "<div>" + escapeHtml(b) + "</div>"; }).join("") + "</div>";
       html += "</div>";
     } else {
-      var bits = headerBits(page.header);
-      html += '<div class="fb-head">' + bits.map(function (b) { return '<span>' + escapeHtml(b) + "</span>"; }).join("") + (page.pageNo ? '<span class="fb-pgno">' + escapeHtml(String(page.pageNo)) + "</span>" : "") + "</div>";
+      html += headerHtml(page);
       if (page.kind === "notes") {
         html += '<div class="fb-rule-body">';
         (page.rows || []).forEach(function (r) {
@@ -280,9 +351,16 @@
       ctx.font = "700 " + (42 * s) + "px \"" + font.family + "\", cursive";
       ctx.fillText("FIELD NOTES", W / 2 + 10 * s, H * 0.38);
       ctx.font = "400 " + (20 * s) + "px \"" + font.family + "\", cursive";
-      ctx.fillText("FIELD BOOK", W / 2 + 10 * s, H * 0.38 + 36 * s);
+      ctx.fillText(page.coverSub || "FIELD BOOK", W / 2 + 10 * s, H * 0.38 + 36 * s);
+      var ty = H * 0.38 + 36 * s;
+      if (page.coverTitle) {
+        ty += 36 * s;
+        ctx.font = "700 " + (28 * s) + "px \"" + font.family + "\", cursive";
+        ctx.fillText(caps(page.coverTitle), W / 2 + 10 * s, ty);
+      }
       ctx.font = "400 " + (16 * s) + "px \"" + font.family + "\", cursive";
-      var bits = headerBits(page.header), bi, ty = H * 0.58;
+      var bits = headerBits(page.header), bi;
+      ty = H * 0.62;
       for (bi = 0; bi < bits.length; bi++) { ctx.fillText(bits[bi], W / 2 + 10 * s, ty); ty += 26 * s; }
       ctx.textAlign = "left";
       return c;
@@ -302,14 +380,13 @@
         ctx.stroke();
       }
       ctx.strokeStyle = paper.margin;
-      ctx.lineWidth = Math.max(1, 1.2 * s);
+      ctx.lineWidth = Math.max(1, 1.15 * s);
       ctx.beginPath();
-      ctx.moveTo(gutterX - 3 * s, GEO.pad * s);
-      ctx.lineTo(gutterX - 3 * s, H - GEO.pad * s);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(gutterX, GEO.pad * s);
-      ctx.lineTo(gutterX, H - GEO.pad * s);
+      (GEO.verts || [GEO.gutter]).forEach(function (pct) {
+        var vx = W * pct;
+        ctx.moveTo(vx, headBottom);
+        ctx.lineTo(vx, H - GEO.pad * s);
+      });
       ctx.stroke();
     } else {
       ctx.strokeStyle = paper.grid;
@@ -327,22 +404,11 @@
       ctx.stroke();
     }
     /* header */
-    inkFont(13);
-    var bits = headerBits(page.header);
-    var hx = GEO.pad * s, hy = (GEO.pad + 18) * s, b;
-    for (b = 0; b < bits.length; b++) {
-      ctx.fillText(bits[b], hx, hy);
-      hy += 16 * s;
-    }
-    if (page.pageNo) {
-      ctx.textAlign = "right";
-      ctx.fillText(String(page.pageNo), W - GEO.pad * s, (GEO.pad + 18) * s);
-      ctx.textAlign = "left";
-    }
+    drawHeader(ctx, page, W, s, inkFont);
     if (page.kind === "notes") {
       inkFont(17);
       (page.rows || []).forEach(function (row, ri) {
-        var y = headBottom + (ri + 1) * GEO.rowH * s - 7 * s;
+        var y = headBottom + (ri + 1) * GEO.rowH * s - 5 * s;
         ctx.textAlign = "left";
         if (row.left) ctx.fillText(row.left, GEO.pad * s + 2 * s, y);
         ctx.fillText(row.right || "", gutterX + 8 * s, y);
@@ -433,6 +499,8 @@
     FONTS: FONTS,
     PAPERS: PAPERS,
     GEO: GEO,
+    PAPER_RULE: PAPER_RULE,
+    PAPER_VERT: PAPER_VERT,
     fontById: fontById,
     paperById: paperById,
     loadSettings: loadSettings,
