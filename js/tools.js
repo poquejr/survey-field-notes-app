@@ -37,7 +37,7 @@
         ? '<textarea id="' + id + '" rows="' + (opts.rows || 5) + '" placeholder="' + esc(opts.ph || "") + '">' + esc(opts.value || "") + "</textarea>"
         : typ === "select"
           ? '<select id="' + id + '">' + (opts.options || "") + "</select>"
-          : '<input id="' + id + '" type="' + typ + '"' + (typ === "number" || opts.dec ? ' inputmode="decimal"' : "") +
+          : '<input id="' + id + '" type="' + typ + '"' + (opts.len ? ' data-len="' + (opts.len === true ? 3 : opts.len) + '" autocapitalize="off" spellcheck="false" enterkeyhint="done"' : ((typ === "number" || opts.dec) ? ' inputmode="decimal"' : "")) +
             ' value="' + esc(opts.value || "") + '" placeholder="' + esc(opts.ph || "") + '">') +
       "</label>";
   }
@@ -215,11 +215,21 @@
     if (id === "csf") bindCsf();
     if (id === "spc") bindSpc();
     if (id === "opus") bindOpus();
+    bindToolLengths(id);
+  }
+  function toolBareUnit(id) {
+    var selId = { units: "uFrom", inverse: "invUnits", traverse: "trUnits", curve: "cuUnits", spc: "spUnits" }[id];
+    if (selId && $(selId)) return (global.FNUnits && FNUnits.canonical($(selId).value)) || $(selId).value || "sft";
+    return (global.FNUnits && FNUnits.canonical(jobUnits())) || jobUnits() || "sft";
+  }
+  function bindToolLengths(id) {
+    if (!global.FNUnits) return;
+    FNUnits.bind(screenEl, { bareUnit: function () { return toolBareUnit(id); } });
   }
 
   function unitsHtml() {
     return '<div class="card"><h2>Length</h2><div class="grid g2">' +
-      fld("uLen", "Value", { dec: true }) +
+      fld("uLen", "Value", { dec: true, len: 7, ph: "number, or 2m / 15cm" }) +
       fld("uFrom", "From", { type: "select", options: lengthUnitOptions("us-ft") }) +
       "</div>" + resultBox('<p class="hint">Enter a length to convert.</p>', 'uLenBox') + "</div>" +
       '<div class="card"><h2>Angle</h2><div class="grid g2">' +
@@ -232,10 +242,10 @@
       "</div>" + resultBox('<p class="hint">Enter a slope.</p>', 'uGradeBox') +
       "<h3>Distance, slope, and elevation</h3>" +
       '<p class="hint">Enter any two of horizontal distance, slope, and change in elevation to solve the third. Slope is percent (2 or 2%) or a ratio H:V (50:1).</p><div class="grid g2">' +
-      fld("uGDist", "Horizontal distance (ft)", { dec: true }) +
+      fld("uGDist", "Horizontal distance (ft)", { dec: true, len: true, ph: "ft, or 8m" }) +
       fld("uGSlope", "Slope (% or ratio H:V)", { ph: "e.g. 2, 2%, or 50:1" }) +
-      fld("uGStart", "Start elevation (ft, optional)", { dec: true }) +
-      fld("uGElev", "Change in elevation (ft)", { dec: true }) +
+      fld("uGStart", "Start elevation (ft, optional)", { dec: true, len: true }) +
+      fld("uGElev", "Change in elevation (ft)", { dec: true, len: true }) +
       "</div>" + resultBox('<p class="hint">Enter any two values.</p>', 'uGSolveBox') + "</div>";
   }
   function bindUnits() {
@@ -306,10 +316,10 @@
   function inverseHtml() {
     return '<p class="hint">Horizontal inverse. Elevations are optional (for slope distance only).</p><div class="card"><div class="grid g2">' +
       fld("invUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
-      fld("invN1", "From North", { dec: true }) + fld("invE1", "From East", { dec: true }) +
-      fld("invZ1", "From elev (optional)", { dec: true }) +
-      fld("invN2", "To North", { dec: true }) + fld("invE2", "To East", { dec: true }) +
-      fld("invZ2", "To elev (optional)", { dec: true }) +
+      fld("invN1", "From North", { dec: true, len: 4 }) + fld("invE1", "From East", { dec: true, len: 4 }) +
+      fld("invZ1", "From elev (optional)", { dec: true, len: 4 }) +
+      fld("invN2", "To North", { dec: true, len: 4 }) + fld("invE2", "To East", { dec: true, len: 4 }) +
+      fld("invZ2", "To elev (optional)", { dec: true, len: 4 }) +
       "</div>" + resultBox('<p class="hint">Enter both points.</p>') + "</div>";
   }
   function bindInverse() {
@@ -345,9 +355,9 @@
       angleHint() +
       '<div class="card"><div class="grid g2">' +
       fld("trUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
-      fld("trN", "Start North", { dec: true }) + fld("trE", "Start East", { dec: true }) +
+      fld("trN", "Start North", { dec: true, len: 4 }) + fld("trE", "Start East", { dec: true, len: 4 }) +
       fld("trAz", "Azimuth or bearing", { ph: "e.g. 45.21000 or N 45d30'00\" E" }) +
-      fld("trDist", "Horizontal distance", { dec: true }) +
+      fld("trDist", "Horizontal distance", { dec: true, len: 4, ph: "or 2m" }) +
       "</div>" + resultBox('<p class="hint">Enter start, direction, and distance.</p>') + "</div>";
   }
   function bindTraverse() {
@@ -370,9 +380,9 @@
   function curveHtml() {
     return '<p class="hint">Circular curve. Enter a radius and either the central angle (delta) or the arc length. Degree of curve uses the 100-unit arc definition: D = 18,000 / (π R).</p><div class="card"><div class="grid g2">' +
       fld("cuUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
-      fld("cuR", "Radius R", { dec: true }) +
+      fld("cuR", "Radius R", { dec: true, len: 4 }) +
       fld("cuD", "Delta Δ (degrees or DMS)", { ph: "e.g. 12.5 or 12d30'00\"" }) +
-      fld("cuL", "Arc length L (optional)", { dec: true }) +
+      fld("cuL", "Arc length L (optional)", { dec: true, len: 4 }) +
       "</div>" + angleHint() + resultBox('<p class="hint">Enter R and Δ, or R and L.</p>') + "</div>";
   }
   function bindCurve() {
@@ -412,9 +422,9 @@
       ? '<p class="hint">Today’s level notes have a misclosure of ' + fmt(calc.misclosure, 3) + ' over ' + calc.setups + ' setups. You can use those figures or type your own. Adjustment is a simple equal split to each turning point (or by sight distance if you enter distances).</p>'
       : '<p class="hint">Enter the loop yourself, or fill level notes for the day first. Adjustment is a simple equal split (or by sight distance if entered). This is not a least-squares adjustment.</p>';
     return fromDay + '<div class="card"><div class="grid g2">' +
-      fld("lvMis", "Misclosure (computed − known)", { dec: true, value: calc && calc.misclosure != null ? String(calc.misclosure) : "" }) +
+      fld("lvMis", "Misclosure (computed − known)", { dec: true, len: true, value: calc && calc.misclosure != null ? String(calc.misclosure) : "" }) +
       fld("lvSetups", "Number of setups (turns)", { dec: true, value: calc && calc.setups ? String(calc.setups) : "" }) +
-      fld("lvDist", "Total sight distance (optional)", { dec: true, value: calc && calc.distN ? String(calc.dist) : "", span: true }) +
+      fld("lvDist", "Total sight distance (optional)", { dec: true, len: true, value: calc && calc.distN ? String(calc.dist) : "", span: true }) +
       "</div>" + resultBox('<p class="hint">Enter misclosure and setups.</p>') + "</div>";
   }
   function bindLevel() {
@@ -471,8 +481,8 @@
   function csfHtml() {
     return '<p class="hint">You enter the combined scale factor (CSF). This app does not assume one. Convention used here: <strong>Grid = Ground × CSF</strong>, so <strong>Ground = Grid ÷ CSF</strong>. That matches the Combined Factor reported by OPUS (typically slightly less than 1).</p><div class="card"><div class="grid g2">' +
       fld("csfVal", "Combined scale factor", { dec: true, ph: "e.g. 0.99993456" }) +
-      fld("csfGrid", "Grid distance", { dec: true }) +
-      fld("csfGnd", "Ground distance", { dec: true }) +
+      fld("csfGrid", "Grid distance", { dec: true, len: 4 }) +
+      fld("csfGnd", "Ground distance", { dec: true, len: 4 }) +
       "</div>" + resultBox('<p class="hint">Enter a CSF and one distance.</p>') + "</div>";
   }
   function bindCsf() {
@@ -522,7 +532,7 @@
       fld("spZone", "Zone", { type: "select", options: zopts, span: true }) +
       fld("spUnits", "Grid units", { type: "select", options: unitOptions((api && api.getCrs && api.getCrs().crsUnits) || "m") }) +
       "</div><h3>Grid → lat/lon</h3><div class=\"grid g2\">" +
-      fld("spN", "North", { dec: true }) + fld("spE", "East", { dec: true }) +
+      fld("spN", "North", { dec: true, len: 4 }) + fld("spE", "East", { dec: true, len: 4 }) +
       "</div><h3>Lat/lon → grid</h3><div class=\"grid g2\">" +
       fld("spLat", "Latitude (decimal or DMS)", { ph: "e.g. 36.57858 or 36d34'42.89133\" N" }) +
       fld("spLon", "Longitude (decimal or DMS)", { ph: "e.g. -118.29199 or 118d17'31.18182\" W" }) +

@@ -27,7 +27,7 @@
     <p class="menu-job" id="menuJobLine">Jobs on this device</p>
     <button type="button" class="hero" id="btnNewJob">New job<span class="sub">Job number and name, then today’s field book</span></button>
     <div id="jobsList" class="jobs-list"></div>
-    <button type="button" class="tile tile-tools-home" id="tileTools" data-view="tools">Tools<span class="sub">Calculators, OPUS, and Map Library</span></button>
+    <button type="button" class="btn tools-small" id="tileTools" data-view="tools">Tools <span class="sub">calculators · OPUS · Map Library</span></button>
     <p class="menu-more">
       <button type="button" class="btn-link" id="btnSettings">Settings</button>
       <button type="button" class="btn-link" id="tileScan" data-view="scan">Scanning Notes — coming in V2</button>
@@ -46,6 +46,9 @@
   </section>
 
   <section id="view-field" class="view hidden">
+    <div class="day-topline">
+      <button type="button" class="btn btn-sm" id="btnDayTools">Tools &amp; Map Library</button>
+    </div>
     <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
         <label class="fld span-row"><span>Project title</span><input id="projectTitle" type="text" placeholder="Project title"></label>
@@ -152,7 +155,7 @@
     </div>
 
     <div id="collectionBar" class="collection-bar hidden"></div>
-    <p class="hint" id="fieldActionHint">Use Field Action for setups, collection, stakeout, photos, level notes, and the rest of today’s work.</p>
+    <p class="hint" id="fieldActionHint">Quick bar for everyday logs. Field Action for setups, collection, stakeout, level notes, and the rest. Length fields take 2m, 15cm, 6in — converted to US survey feet.</p>
 
     <div class="card flat" id="logCard">
       <h2>Today’s log</h2>
@@ -243,6 +246,14 @@
   </main>
 
 
+  <nav class="quick-bar hidden" id="quickBar" aria-label="Quick log" hidden>
+    <button type="button" id="qbPhoto"><span class="qi" aria-hidden="true">📷</span>Photo</button>
+    <button type="button" id="qbShot"><span class="qi" aria-hidden="true">＋</span>Shot</button>
+    <button type="button" id="qbCheck"><span class="qi" aria-hidden="true">✓</span>Check</button>
+    <button type="button" id="qbNote"><span class="qi" aria-hidden="true">✎</span>Note</button>
+    <button type="button" id="qbRepeat"><span class="qi" aria-hidden="true">↻</span>Repeat<small id="qbRepeatSub">last</small></button>
+    <button type="button" id="qbTools"><span class="qi" aria-hidden="true">⚙</span>Tools</button>
+  </nav>
   <button type="button" class="fab hidden" id="btnFab" aria-haspopup="dialog" aria-expanded="false">
     <span class="fab-mark" aria-hidden="true">+</span>
     Field Action
@@ -300,6 +311,7 @@
   <script src="./js/map-library.js"></script>
   <script src="./js/pdf.js"></script>
   <script src="./js/opus.js"></script>
+  <script src="./js/units.js"></script>
   <script src="./js/tools.js"></script>
   <script src="./js/weather.js"></script>
   <script src="./js/jxl.js"></script>

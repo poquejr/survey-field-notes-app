@@ -40,15 +40,25 @@
 
   function metersOf(value, unit) {
     var u = canonical(unit) || "sft";
+    if (value == null || !isFinite(value)) return null;
+    if (u === "sft") return value * 1200 / 3937;
+    if (u === "chain") return value * 66 * 1200 / 3937;
+    if (u === "link") return value * 0.66 * 1200 / 3937;
+    if (u === "rod") return value * 16.5 * 1200 / 3937;
     var f = M_PER[u];
-    if (f == null || value == null || !isFinite(value)) return null;
+    if (f == null) return null;
     return value * f;
   }
 
   function fromMeters(meters, unit) {
     var u = canonical(unit) || "sft";
+    if (meters == null || !isFinite(meters)) return null;
+    if (u === "sft") return meters * 3937 / 1200;
+    if (u === "chain") return meters * 3937 / 1200 / 66;
+    if (u === "link") return meters * 3937 / 1200 / 0.66;
+    if (u === "rod") return meters * 3937 / 1200 / 16.5;
     var f = M_PER[u];
-    if (f == null || meters == null || !isFinite(meters)) return null;
+    if (f == null) return null;
     return meters / f;
   }
 

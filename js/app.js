@@ -570,7 +570,7 @@
       openOverlay("Field collection", "Log a point");
       $("ovBody").innerHTML = '<p class="hint">' + esc(collectionSummary(ev) || "Collection in progress") + "</p><div class=\"grid g2\">" +
         '<label class="fld"><span>Point no.</span><input id="colPt" type="text" value="' + esc(nextCollectionPoint()) + '" autocomplete="off"></label>' +
-        '<label class="fld"><span>Code</span><input id="colCode" type="text" value="" placeholder="From your codebook — none are shipped" list="evCodeList" autocomplete="off"></label>' +
+        '<label class="fld"><span>Code</span><input id="colCode" type="text" value="' + esc((function(){ var pts=sessionPoints(sid||sessionIdOf(ses)); if(pts.length){ var f=pts[pts.length-1].fields||{}; return f.code||""; } return (ses&&ses.codes)||""; })()) + '" placeholder="From your codebook — none are shipped" list="evCodeList" autocomplete="off"></label>' +
         '<datalist id="evCodeList"></datalist>' +
         '<label class="fld span-row"><span>Notes</span><textarea id="colNotes" placeholder="Optional"></textarea></label></div>';
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="colLog">Log point</button>' +
@@ -653,7 +653,7 @@
     var ev = existing || { id: uid(), type: "stake_point", time: nowTime(), ts: isoNow(), pointNo: "", notes: "", fields: { mode: "ne" } };
     var f = ev.fields || {};
     var mode = f.mode === "sta" ? "sta" : "ne";
-    openOverlay("Stake points", existing ? "Edit" : "New");
+    openOverlay("Stake points", existing && !existing.__quick ? "Edit" : "New");
     $("ovBody").innerHTML = '<p class="hint">Enter only the offsets you measured. Nothing is computed or filled in.</p><div class="grid g2">' +
       fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("skPt", "Point no.", ev.pointNo || f.pointNo, { ph: "Point number" }) +
@@ -696,6 +696,184 @@
     };
   }
 
+  /* Length fields: a unit suffix (m, cm, mm, ft/sft, ift, in) converts to US survey feet on blur or Enter.
+     The original entry is written to the nearest notes so the office can audit it. */
+  var lenConverting = false;
+  function lenLabelOf(el) {
+    var lab = el.closest && el.closest("label.fld");
+    var span = lab && lab.querySelector("span");
+    if (span) return span.textContent.replace(/\s+/g, " ").trim();
+    var key = el.getAttribute("data-lk") || el.getAttribute("data-pf") || el.getAttribute("data-hf") || "";
+    var names = { bs: "BS", fs: "FS", knownElev: "Known elev", bsDist: "BS dist", fsDist: "FS dist", dip: "Dip", ie: "IE", rimElev: "Rim elev" };
+    if (names[key]) return names[key];
+    if (el.id === "rhorizontalRes") return "Horizontal residual";
+    if (el.id === "rverticalRes") return "Vertical residual";
+    return "";
+  }
+  function lenNotesFor(el) {
+    var tr = el.closest && el.closest("tr");
+    if (tr) {
+      var rowNotes = tr.querySelector('[data-lk="notes"], [data-pf="notes"]');
+      if (rowNotes) return rowNotes;
+    }
+    var ov = el.closest && el.closest("#ovBody");
+    if (ov) {
+      var list = ov.querySelectorAll('textarea[id$="Notes"], textarea[id$="notes"], input[id$="Note"]');
+      if (list.length) return list[list.length - 1];
+    }
+    return null;
+  }
+  function writeLenAudit(el, audit) {
+    var notes = lenNotesFor(el);
+    if (!notes || !audit) return;
+    var label = lenLabelOf(el);
+    var line = (label ? label + ": " : "") + audit;
+    var prefix = label ? label + ": " : "";
+    var kept = String(notes.value || "").split(/\n|; /).filter(function (s) {
+      var x = s.trim();
+      if (!x) return false;
+      if (prefix && x.indexOf(prefix) === 0 && /\(entered [^)]+\)\s*$/.test(x)) return false;
+      if (!prefix && /^\S+ ft \(entered [^)]+\)\s*$/.test(x)) return false;
+      return true;
+    });
+    kept.push(line);
+    var sep = notes.tagName === "TEXTAREA" ? "\n" : "; ";
+    notes.value = kept.join(sep);
+    try { notes.dispatchEvent(new Event("input", { bubbles: true })); } catch (e) {}
+  }
+  function convertLenField(el) {
+    if (!window.FNUnits || !el || !el.matches || !el.matches("[data-len]")) return;
+    if (!/[A-Za-z"]/.test(String(el.value || ""))) { FNUnits.showHint(el, ""); return; }
+    if (/"\s*$/.test(el.value)) el.value = el.value.replace(/"\s*$/, "in");
+    lenConverting = true;
+    try {
+      FNUnits.applyToInput(el, {
+        bareUnit: "sft",
+        onConvert: function (input, parsed, hint, audit) {
+          if (audit) writeLenAudit(input, audit);
+          if (hint && !document.body.contains(input)) toast(hint);
+        }
+      });
+    } finally {
+      setTimeout(function () { lenConverting = false; }, 0);
+    }
+    if (el.dataset && el.dataset.lenHint && !document.body.contains(el)) toast(el.dataset.lenHint);
+  }
+  function bindLengthFields() {
+    document.addEventListener("focusout", function (ev) {
+      if (ev.target && ev.target.matches && ev.target.matches("[data-len]")) convertLenField(ev.target);
+    }, true);
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Enter" || !ev.target || !ev.target.matches || !ev.target.matches("[data-len]")) return;
+      convertLenField(ev.target);
+    }, true);
+  }
+
+  /* Quick bar inside a day: one tap for the most frequent logs. Prefill only from what the crew already entered. */
+  var QUICK_TYPES = { point_log: 1, photo: 1, bs_check: 1, note: 1, stake_point: 1, ts_setup: 1, gnss_base: 1 };
+  function sortedDayEvents() {
+    return (state.events || []).slice().filter(function (e) { return !e.importedFrom; }).sort(function (a, b) {
+      return String(a.ts || "").localeCompare(String(b.ts || ""));
+    });
+  }
+  function lastEventOf(types) {
+    var list = sortedDayEvents();
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (!types || types[list[i].type]) return list[i];
+    }
+    return null;
+  }
+  function lastShotPoint() {
+    var ev = lastEventOf({ point_log: 1, stake_point: 1, photo: 1 });
+    return (ev && eventPoint(ev)) || state.currentPoint || "";
+  }
+  function quickShot() {
+    if (state.collectionSession && state.collectionSession.status === "active") { openCollection(); return; }
+    var lastLog = lastEventOf({ point_log: 1 });
+    var lastPt = lastShotPoint();
+    var next = bumpPoint(lastPt) || "";
+    var code = (lastLog && lastLog.fields && lastLog.fields.code) || "";
+    openEventEditor({ type: "point_log", pointNo: next, fields: { code: code } });
+  }
+  function quickCheck() {
+    var last = lastEventOf({ bs_check: 1 });
+    var setup = lastEventOf({ ts_setup: 1 });
+    var ch = emptyCheck();
+    var occ = "";
+    if (last) {
+      var lc = last.check || {};
+      ch.pt = lc.pt || last.pointNo || "";
+      ch.tol = lc.tol || "";
+      occ = (last.fields && (last.fields.occupied || last.fields.occ)) || "";
+    }
+    if (setup && (!last || String(setup.ts || "") > String(last.ts || ""))) {
+      occ = (setup.fields && setup.fields.occupied) || setup.pointNo || occ;
+      if (!ch.pt) ch.pt = (setup.fields && setup.fields.bsPt) || "";
+    }
+    openBsCheck({ id: uid(), type: "bs_check", time: nowTime(), ts: isoNow(), pointNo: ch.pt, fields: { occupied: occ }, check: ch, __quick: true });
+  }
+  function quickNote() {
+    openEventEditor({ type: "note", pointNo: "" });
+    setTimeout(function () { if ($("evNotes")) $("evNotes").focus(); }, 30);
+  }
+  function quickRepeat() {
+    var last = lastEventOf(QUICK_TYPES);
+    if (!last) { toast("Nothing to repeat yet — log one entry first"); return; }
+    var f = last.fields || {};
+    if (last.type === "point_log") {
+      if (f.sessionId && state.collectionSession && state.collectionSession.status === "active") { openCollection(); return; }
+      openEventEditor({ type: "point_log", pointNo: bumpPoint(eventPoint(last)) || "", fields: { code: f.code || "" } });
+    } else if (last.type === "photo") {
+      if (f.photoMode === "pole" || f.photoMode === "monument") openGuidedPhoto(f.photoMode);
+      else openPhoto();
+    } else if (last.type === "bs_check") {
+      quickCheck();
+    } else if (last.type === "note") {
+      quickNote();
+    } else if (last.type === "stake_point") {
+      openStake({ id: uid(), type: "stake_point", time: nowTime(), ts: isoNow(), pointNo: bumpPoint(eventPoint(last)) || "", notes: "", fields: { mode: f.mode === "sta" ? "sta" : "ne" }, __quick: true });
+    } else if (last.type === "ts_setup") {
+      openTs({ id: uid(), type: "ts_setup", time: nowTime(), ts: isoNow(), pointNo: last.pointNo || "", notes: "",
+        fields: { occupied: f.occupied || "", bsPt: f.bsPt || "", hi: f.hi || "", hiMethod: f.hiMethod || "", ht: f.ht || "", htMethod: f.htMethod || "" }, __quick: true });
+    } else if (last.type === "gnss_base") {
+      var copy = {};
+      Object.keys(f).forEach(function (k) { if (k !== "sessionStart" && k !== "sessionEnd") copy[k] = f[k]; });
+      openGnss({ id: uid(), type: "gnss_base", time: nowTime(), ts: isoNow(), pointNo: last.pointNo || "", notes: "", fields: copy, __quick: true });
+    }
+  }
+  function quickLabel() {
+    var last = lastEventOf(QUICK_TYPES);
+    if (!last) return "";
+    var names = { point_log: "Shot", photo: "Photo", bs_check: "Check", note: "Note", stake_point: "Stake", ts_setup: "TS setup", gnss_base: "Base" };
+    return names[last.type] || "";
+  }
+  function openToolsFromDay() {
+    closeFab();
+    toolsFrom = "day";
+    showView("tools");
+  }
+  function updateQuickBar() {
+    var bar = $("quickBar");
+    if (!bar) return;
+    var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
+    var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
+    var on = !!dayViews[currentView] && !overlayOpen && !!activeDayId;
+    bar.classList.toggle("hidden", !on);
+    bar.hidden = !on;
+    document.body.classList.toggle("has-quick", on);
+    var sub = $("qbRepeatSub");
+    if (sub) sub.textContent = quickLabel() || "last";
+    var btn = $("qbRepeat");
+    if (btn) btn.disabled = !lastEventOf(QUICK_TYPES);
+  }
+  function bindQuickBar() {
+    var map = { qbPhoto: function () { openPhoto(); }, qbShot: quickShot, qbCheck: quickCheck, qbNote: quickNote, qbRepeat: quickRepeat, qbTools: openToolsFromDay };
+    Object.keys(map).forEach(function (id) {
+      if ($(id)) $(id).addEventListener("click", function () { closeFab(); map[id](); });
+    });
+    if ($("btnDayTools")) $("btnDayTools").addEventListener("click", openToolsFromDay);
+  }
+
   function closeFab() {
     var sheet = $("fabSheet");
     if (sheet) { sheet.classList.add("hidden"); sheet.hidden = true; }
@@ -715,6 +893,7 @@
     if ($("btnFab")) $("btnFab").classList.toggle("hidden", !on);
     document.body.classList.toggle("has-fab", on);
     if (!on) closeFab();
+    updateQuickBar();
   }
   function runFab(action) {
     closeFab();
@@ -732,7 +911,7 @@
     else if (action === "control") showView("control");
     else if (action === "manhole") showView("manhole");
     else if (action === "bs") openBsCheck();
-    else if (action === "tools") { toolsFrom = "day"; showView("tools"); }
+    else if (action === "tools") openToolsFromDay();
   }
   function bindFab() {
     if ($("btnFab")) $("btnFab").addEventListener("click", function () {
@@ -760,7 +939,11 @@
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
-    if ($("btnBack")) $("btnBack").classList.toggle("hidden", name === "menu");
+    if ($("btnBack")) {
+      $("btnBack").classList.toggle("hidden", name === "menu");
+      var toDay = (name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId;
+      $("btnBack").textContent = name === "maps" ? "Tools" : (toDay ? "Back to day" : (name === "tools" || name === "job" ? "Menu" : (activeJobId ? "Job" : "Menu")));
+    }
     if (name === "level") renderLevel();
     if (name === "daily") renderDaily();
     if (name === "manhole") renderManholes();
@@ -1257,12 +1440,14 @@
     };
   }
   function upsertEvent(ev) {
+    if (ev && ev.__quick) delete ev.__quick;
     var i = state.events.findIndex(function (e) { return e.id === ev.id; });
     if (i >= 0) state.events[i] = ev;
     else state.events.push(ev);
     saveNow();
     renderTimeline();
     renderCollectionBar();
+    updateQuickBar();
   }
   function updateImportSummary() {
     var el = $("importSummary");
@@ -1308,13 +1493,20 @@
     if (sel === "__other__") return ($("gAntRxOther") && $("gAntRxOther").value.trim()) || "";
     return sel || "";
   }
+  var LEN_FIELD_IDS = {
+    gHt: 1, tHI: 1, tHT: 1, skCf: 1, skDN: 1, skDE: 1, skDSta: 1, skDOff: 1,
+    bTol: 1, bHdO: 1, bHdR: 1, bElO: 1, bElR: 1, bNO: 1, bNR: 1, bEO: 1, bER: 1
+  };
   function fieldHtml(id, label, value, opts) {
     opts = opts || {};
     var typ = opts.type || "text";
+    var isLen = typ === "text" && (opts.len || LEN_FIELD_IDS[id]);
     var listId = opts.suggestions && opts.suggestions.length ? (id + "List") : (opts.list || "");
     var extra = (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : "") +
       (listId ? ' list="' + listId + '"' : "") +
-      ' autocomplete="off"';
+      ' autocomplete="off"' +
+      (isLen ? ' data-len="3" inputmode="text" autocapitalize="off" spellcheck="false" enterkeyhint="next"' : "");
+    if (isLen && !opts.ph) extra += ' placeholder="ft, or 2m / 15cm / 6in"';
     var control = typ === "textarea"
       ? '<textarea id="' + id + '"' + (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : "") + ">" + esc(value || "") + "</textarea>"
       : '<input id="' + id + '" type="' + typ + '" value="' + esc(value || "") + '"' + extra + ">";
@@ -1329,7 +1521,7 @@
   function openGnss(existing) {
     var ev = existing || { id: uid(), type: "gnss_base", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     var f = ev.fields || {};
-    openOverlay("GNSS base setup", existing ? "Edit" : "New");
+    openOverlay("GNSS base setup", existing && !existing.__quick ? "Edit" : "New");
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("gTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("gPt", "Point / control used", ev.pointNo || f.occupied || f.station, { ph: "Point number", list: "ctrlList" }) +
@@ -1405,7 +1597,7 @@
     function row(key, label) {
       var r = res[key] || {};
       return "<tr><th>" + label + "</th>" +
-        '<td><input id="r' + key + 'Res" type="text" inputmode="decimal" value="' + esc(r.residual || "") + '" placeholder="e.g. -0.012" autocomplete="off"></td></tr>';
+        '<td><input id="r' + key + 'Res" type="text" data-len="3" autocapitalize="off" spellcheck="false" value="' + esc(r.residual || "") + '" placeholder="e.g. -0.012" autocomplete="off"></td></tr>';
     }
     return '<h2>Residuals</h2><p class="hint">Signed residuals (for example -0.012). Nothing is calculated or filled in.</p>' +
       '<table class="resid-table"><thead><tr><th></th><th>Residual</th></tr></thead><tbody>' +
@@ -1448,7 +1640,7 @@
     var ev = existing || { id: uid(), type: "ts_setup", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     var f = ev.fields || {};
     var res = residualsFrom(ev);
-    openOverlay("Total station setup", existing ? "Edit" : "New");
+    openOverlay("Total station setup", existing && !existing.__quick ? "Edit" : "New");
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("tOcc", "Occupied point", ev.pointNo || f.occupied, { list: "ctrlList" }) +
       fieldHtml("tBs", "Backsight point", f.bsPt, { list: "ctrlList" }) +
@@ -2520,17 +2712,17 @@
         ["BM","TP","IFS"].map(function (k) { return '<option value="' + k + '"' + (r.kind === k ? " selected" : "") + ">" + k + "</option>"; }).join("") +
         "</select></td>";
       html += '<td><input data-lk="sta" type="text" value="' + esc(r.sta || "") + '" list="lvCtrl"></td>';
-      html += '<td><input class="num" data-lk="bs" type="text" inputmode="decimal" value="' + esc(r.bs || "") + '"></td>';
+      html += '<td><input class="num" data-lk="bs" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(r.bs || "") + '"></td>';
       html += '<td><div class="level-computed">' + esc(fmt3(c.hi)) + "</div></td>";
-      html += '<td><input class="num" data-lk="fs" type="text" inputmode="decimal" value="' + esc(r.fs || "") + '"></td>';
+      html += '<td><input class="num" data-lk="fs" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(r.fs || "") + '"></td>';
       if (r.kind === "BM") {
-        html += '<td><input class="num" data-lk="knownElev" type="text" inputmode="decimal" value="' + esc(r.knownElev || "") + '" placeholder="Known elev"></td>';
+        html += '<td><input class="num" data-lk="knownElev" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(r.knownElev || "") + '" placeholder="Known elev"></td>';
       } else {
         html += '<td><div class="level-computed">' + esc(fmt3(c.elev)) + "</div></td>";
       }
       if (sight) {
-        html += '<td><input class="num" data-lk="bsDist" type="text" inputmode="decimal" value="' + esc(r.bsDist || "") + '"></td>';
-        html += '<td><input class="num" data-lk="fsDist" type="text" inputmode="decimal" value="' + esc(r.fsDist || "") + '"></td>';
+        html += '<td><input class="num" data-lk="bsDist" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(r.bsDist || "") + '"></td>';
+        html += '<td><input class="num" data-lk="fsDist" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(r.fsDist || "") + '"></td>';
       }
       html += '<td><input data-lk="notes" type="text" value="' + esc(r.notes || "") + '"></td>';
       html += '<td><button type="button" class="btn btn-sm" data-ldel>✕</button></td></tr>';
@@ -2596,7 +2788,7 @@
     var start = el.selectionStart, end = el.selectionEnd;
     renderLevel();
     var again = document.querySelector('tr[data-li="' + idx + '"] [data-lk="' + key + '"]');
-    if (again) { again.focus(); try { again.setSelectionRange(start, end); } catch (e) {} }
+    if (again && !lenConverting) { again.focus(); try { again.setSelectionRange(start, end); } catch (e) {} }
   }
 
   function defaultCrewRows() {
@@ -3184,17 +3376,17 @@
         html += "</div>";
       }
       html += '<label class="fld"><span>Point # <span class="hint">(rim / lid shot)</span></span><input data-hf="pointNo" type="text" value="' + esc(hole.pointNo || "") + '" autocomplete="off"></label>';
-      html += '<label class="fld"><span>Rim elevation' + esc(unitLbl) + '</span><div style="display:flex;gap:6px"><input data-hf="rimElev" type="text" inputmode="decimal" value="' + esc(hole.rimElev || "") + '" style="flex:1"><button type="button" class="btn btn-sm" data-rlookup>Look up</button></div>' +
+      html += '<label class="fld"><span>Rim elevation' + esc(unitLbl) + '</span><div style="display:flex;gap:6px"><input data-hf="rimElev" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(hole.rimElev || "") + '" style="flex:1"><button type="button" class="btn btn-sm" data-rlookup>Look up</button></div>' +
         (hole.rimSource ? '<span class="hint">' + esc(hole.rimSource) + "</span>" : "") + "</label></div>";
       html += '<div><label class="fld mh-desc"><span>Description</span><input data-hf="desc1" type="text" value="' + esc(hole.desc1 || "") + '" placeholder="Line 1"><input data-hf="desc2" type="text" value="' + esc(hole.desc2 || "") + '" placeholder="Line 2" style="margin-top:4px"></label>';
       html += '<div style="overflow-x:auto"><table class="mh-pipes"><thead><tr><th>PT#</th><th>DIP' + esc(unitLbl) + "</th><th>IN/OUT</th><th>SIZE/TYPE</th><th>I.E." + esc(unitLbl) + "</th><th>NOTES</th></tr></thead><tbody>";
       hole.pipes.forEach(function (row, ri) {
         html += '<tr data-ri="' + ri + '">';
         html += '<td><input data-pf="pt" type="text" value="' + esc(row.pt || "") + '"></td>';
-        html += '<td><input data-pf="dip" type="text" inputmode="decimal" value="' + esc(row.dip || "") + '"></td>';
+        html += '<td><input data-pf="dip" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(row.dip || "") + '"></td>';
         html += '<td><select data-pf="inout"><option value=""></option><option value="IN"' + (row.inout === "IN" ? " selected" : "") + '>IN</option><option value="OUT"' + (row.inout === "OUT" ? " selected" : "") + ">OUT</option></select></td>";
         html += '<td><input data-pf="sizeType" type="text" value="' + esc(row.sizeType || "") + '"></td>';
-        html += '<td><input data-pf="ie" type="text" inputmode="decimal" value="' + esc(row.ie || "") + '">' + (row.ieComputed ? '<div class="mh-ie-computed">computed (Rim \u2212 Dip)</div>' : "") + "</td>";
+        html += '<td><input data-pf="ie" data-len="3" type="text" autocapitalize="off" spellcheck="false" value="' + esc(row.ie || "") + '">' + (row.ieComputed ? '<div class="mh-ie-computed">computed (Rim \u2212 Dip)</div>' : "") + "</td>";
         html += '<td><input data-pf="notes" type="text" value="' + esc(row.notes || "") + '"></td></tr>';
       });
       html += '</tbody></table></div><div class="actions"><button type="button" class="btn btn-sm" data-addpipe>Add pipe row</button>' +
@@ -3642,7 +3834,7 @@
     if (!ch.tol && profile && profile.tolerances && profile.tolerances.backsightCheckFt != null) {
       ch.tol = String(profile.tolerances.backsightCheckFt);
     }
-    openOverlay("Backsight / check", existing ? "Edit" : "New");
+    openOverlay("Backsight / check", existing && !existing.__quick ? "Edit" : "New");
     var extra = (f.face1HA || f.orientationCorrection)
       ? '<p class="hint">Imported circle data (as recorded): ' +
         [f.face1HA ? "F1 HA " + f.face1HA : "", f.face2HA ? "F2 HA " + f.face2HA : "", f.orientationCorrection ? "orient. " + f.orientationCorrection : ""].filter(Boolean).join(" · ") + "</p>"
@@ -3949,7 +4141,7 @@
   function openSketch(existing) {
     var ev = existing || { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     ev.fields = ev.fields || {};
-    openOverlay("Sketch", existing ? "Edit" : "New");
+    openOverlay("Sketch", existing && !existing.__quick ? "Edit" : "New");
     var toolBtns = [
       ["freehand", "Freehand"],
       ["line", "Line"],
@@ -5064,6 +5256,8 @@
     bindUi();
     bindFiles();
     bindFab();
+    bindQuickBar();
+    bindLengthFields();
     renderMoreLog();
     installHint();
     if ($("productName") && config && config.productName) $("productName").textContent = config.productName;
