@@ -250,7 +250,9 @@
         html += '<div class="fb-grid-body fb-grid-count-' + Math.min(2, (page.items || []).length || 1) + '">';
         (page.items || []).forEach(function (it, i) {
           html += '<figure class="fb-media"><div class="fb-media-frame"><img data-fbimg="' + i + '" alt=""></div>';
-          html += '<figcaption>' + escapeHtml(caps([it.title, it.caption].filter(Boolean).join("  "))) + "</figcaption></figure>";
+          var cap = [it.caption].filter(Boolean).join(" ");
+          if (cap) html += '<figcaption>' + escapeHtml(caps(cap)) + "</figcaption>";
+          html += "</figure>";
         });
         html += "</div>";
       }
@@ -422,7 +424,8 @@
         var slotH = n === 1 ? bodyH : bodyH / 2 - 8 * s;
         var sy0 = bodyTop + ii * (slotH + 16 * s);
         var boxW = W - GEO.pad * 2 * s;
-        var capH = 22 * s;
+        var cap = String((it && it.caption) || "").trim();
+        var capH = cap ? 22 * s : 0;
         var boxH = slotH - capH;
         ctx.strokeStyle = "rgba(30,30,30,0.35)";
         ctx.lineWidth = Math.max(1, 1 * s);
@@ -434,8 +437,10 @@
           var dx = GEO.pad * s + (boxW - dw) / 2, dy = sy0 + (boxH - dh) / 2;
           ctx.drawImage(img, dx, dy, dw, dh);
         }
-        inkFont(14);
-        ctx.fillText(caps([it.title, it.caption].filter(Boolean).join("  ")), GEO.pad * s + 4 * s, sy0 + boxH + 16 * s);
+        if (cap) {
+          inkFont(14);
+          ctx.fillText(caps(cap), GEO.pad * s + 4 * s, sy0 + boxH + 16 * s);
+        }
       });
     }
     if (page.footer) {

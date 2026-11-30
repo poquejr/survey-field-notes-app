@@ -51,8 +51,13 @@
 
   <section id="view-field" class="view hidden">
     <div class="day-topline">
-      <button type="button" class="btn btn-sm btn-primary" id="btnFieldBook">Field Book</button>
-      <button type="button" class="btn btn-sm" id="btnDayTools">Tools &amp; Map Library</button>
+      <button type="button" class="btn btn-fieldbook" id="btnFieldBook">
+        <span class="fb-btn-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M5.5 3.5h12c.8 0 1.5.7 1.5 1.5v14.2c0 .8-.7 1.5-1.5 1.5H7.2A2.7 2.7 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5h-1.5zm1.7 1.6c-.5 0-1 .4-1 1V18c0 .5.4 1 1 1H17.5V5.1H7.2zM9 7.4h6.5v1.6H9V7.4zm0 3.1h6.5v1.6H9v-1.6z"/></svg>
+        </span>
+        <span class="fb-btn-copy"><strong>Field Book</strong><span class="sub">Preview today's sheets</span></span>
+      </button>
+      <button type="button" class="btn btn-day-tools" id="btnDayTools">Tools &amp; Map Library</button>
     </div>
     <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
@@ -264,7 +269,7 @@
       <span class="fb-page-lab" id="fbPageLabel"></span>
       <div class="fb-pop fb-jump-pop hidden" id="fbMonthPop" hidden></div>
       <div class="fb-pop fb-jump-pop hidden" id="fbDayPop" hidden></div>
-      <button type="button" class="btn btn-sm btn-primary" id="fbPdf">Save handwriting PDF</button>
+      <button type="button" class="btn btn-sm btn-primary" id="fbPdf">Save Field Book PDF</button>
       <div class="fb-pop hidden" id="fbSettingsPop" hidden>
         <h3>Handwriting</h3>
         <div class="fb-opts" id="fbFontOpts"></div>
@@ -278,11 +283,11 @@
   <section id="view-reports" class="view hidden">
     <div class="card" id="reportsCard">
       <h2>Reports</h2>
-      <p class="hint">Print opens a page you can save as PDF. Then use Export package to pick what goes in the ZIP.</p>
+      <p class="hint">Field notes saves the Field Book sheets as a PDF (blue and orange paper, handwriting, and the page header). Typed version is the plain typed pages.</p>
       <div class="actions" style="margin-top:0">
         <button type="button" class="btn btn-primary" id="btnEod">Field notes</button>
-        <button type="button" class="btn" id="btnFieldBookHand">Field Book (handwriting)</button>
         <button type="button" class="btn" id="btnFieldBookView">Field Book preview</button>
+        <button type="button" class="btn" id="btnFieldBookTyped">Typed version</button>
         <button type="button" class="btn" id="btnDailyReport">Daily field report</button>
         <button type="button" class="btn" id="btnMhReport">Manhole dips</button>
       </div>
@@ -320,6 +325,7 @@
       <button type="button" data-fab="sketch">Sketch</button>
       <button type="button" data-fab="note">Note</button>
       <p class="fab-group">Also this day</p>
+      <button type="button" data-fab="fieldbook">Field Book preview<span class="sub">Today's sheets</span></button>
       <button type="button" data-fab="level">Level Notes</button>
       <button type="button" data-fab="daily">Daily Report</button>
       <button type="button" data-fab="control">Control</button>

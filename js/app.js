@@ -1013,6 +1013,7 @@
     else if (action === "manhole") showView("manhole");
     else if (action === "bs") openBsCheck();
     else if (action === "tools") openToolsFromDay();
+    else if (action === "fieldbook") openFieldBook("field");
   }
   function bindFab() {
     if ($("btnFab")) $("btnFab").addEventListener("click", function () {
@@ -4192,8 +4193,6 @@
           if (bits.length) body += "<div>Previously saved check: " + esc(bits.join(", ")) + "</div>";
         }
       }
-      if (ev.filename) body += "<div>File " + esc(ev.filename) + "</div>";
-      if (ev.type === "sketch") body += '<div class="muted">The saved PNG includes the full sketch legend (poles, guys, electric, gas, and survey marks). Poles may show Point #, Pole #, and Location #. Other point symbols may show Point #. An X over a symbol means it is to be removed.</div>';
       if (ev.warnOutside || ev.warnDuplicate) body += '<div class="muted">Point-number warning on this entry.</div>';
       if (ev.importedFrom) body += '<div class="muted">Imported from ' + esc(ev.importedFrom) + "</div>";
       body += "</div>";
@@ -5500,6 +5499,7 @@
     ev.fields = ev.fields || {};
     openOverlay("Sketch", existing && !existing.__quick ? "Edit" : "New");
     var toolBtns = [
+      ["select", "Select"],
       ["freehand", "Freehand"],
       ["line", "Line"],
       ["circle", "Circle"],
@@ -5525,6 +5525,11 @@
           '<button type="button" class="btn btn-sm" id="skSizeAll" style="margin-top:8px;width:100%">Apply to all items</button>' +
         "</div></div>" +
       "</div>";
+    toolsHtml += '<div class="sk-mode-row" id="skModeRow">' +
+      '<span class="sk-mode-lab" id="skModeLab">Select</span>' +
+      '<button type="button" class="btn btn-sm sk-tool hidden" id="skDone">Done</button>' +
+      '<label class="sk-keep hidden" id="skKeepPlacingWrap"><input type="checkbox" id="skKeepPlacing"> Keep placing</label>' +
+      "</div>";
     toolsHtml += '<div class="sk-style" id="skStyle">' +
       '<button type="button" class="btn sk-tool" data-skstyle="solid">Solid</button>' +
       '<button type="button" class="btn sk-tool" data-skstyle="dashed">Dashed</button>' +
@@ -5543,12 +5548,16 @@
       }).join("") +
       "</div>" +
       '<div class="sk-syms" id="skSyms"></div></div>';
-    toolsHtml += '<div class="sk-rotate-bar hidden" id="skRotateBar">' +
-      '<span class="sk-rotate-lab">Rotate</span>' +
-      '<button type="button" class="btn sk-tool" id="skRotSnap" title="Hold this on, or long-press the handle, to snap to 45 degrees">45°</button>' +
-      '<button type="button" class="btn sk-tool" id="skRotReset" title="Reset rotation">Reset</button>' +
+    toolsHtml += '<div class="sk-select-bar hidden" id="skSelectBar">' +
+      '<span class="sk-rotate-lab" id="skSelectLab">Selected</span>' +
+      '<button type="button" class="btn sk-tool" id="skSelMove">Move</button>' +
+      '<button type="button" class="btn sk-tool" id="skSelEdit">Edit</button>' +
+      '<button type="button" class="btn sk-tool" id="skSelDelete">Delete</button>' +
+      '<span class="sk-rotate-lab hidden" id="skRotateLab">Rotate</span>' +
+      '<button type="button" class="btn sk-tool hidden" id="skRotSnap" title="Hold this on, or long-press the handle, to snap to 45 degrees">45°</button>' +
+      '<button type="button" class="btn sk-tool hidden" id="skRotReset" title="Reset rotation">Reset</button>' +
       '<button type="button" class="btn sk-tool hidden" id="skRotAlign" title="Align the symbol to a nearby line">Align to line</button>' +
-      '<button type="button" class="btn sk-tool" id="skRotNotes">Notes</button></div>';
+      '<button type="button" class="btn sk-tool hidden" id="skRotNotes">Notes</button></div>';
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("skPt", "Point no.", ev.pointNo || "", { ph: "Optional — used in the file name" }) +
@@ -5569,19 +5578,23 @@
       '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
-      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole and pick Anchor, Head, Arm, or Push brace. To be removed draws an X over the symbol. Tap a symbol to rotate it (drag the handle; 45° snap, Reset, or Align to line). Size scales symbols, lines, and labels. A legend is added when you save or export.</p>';
-    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
+      '<p class="hint">Select is the default. Tap a symbol, line, guy, or label to move, edit, delete, or rotate it. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
+    $("ovFoot").innerHTML = '<label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
     var baseImage = null;
-    var tool = "freehand";
+    var tool = "select";
     var dashed = false;
     var guyStyle = "anchor";
     var markRemoved = false;
     var selected = null;
     var rotDrag = null;
+    var moveDrag = null;
     var selectCandidate = null;
+    var keepPlacing = false;
+    var lastPickId = "";
+    var lastPickAt = 0;
     var snap45 = false;
     var symbolCat = "poles";
     var symbolKind = "";
@@ -5644,6 +5657,11 @@
     function pickSketchItem(id) {
       var it = sketchItemById(id);
       if (!it) return;
+      var now = Date.now();
+      if (lastPickId === id && now - lastPickAt < 500) keepPlacing = true;
+      lastPickId = id;
+      lastPickAt = now;
+      if ($("skKeepPlacing")) $("skKeepPlacing").checked = keepPlacing;
       sketchRemember(id);
       if (it.tool === "guy") {
         guyStyle = it.style || "anchor";
@@ -5653,15 +5671,46 @@
       }
       renderSketchPicker();
     }
+    function sketchToolLabel() {
+      if (tool === "select") return "Select";
+      if (tool === "symbol") {
+        var it = sketchItemById(symbolKind);
+        return "Placing: " + ((it && it.label) || symbolKind || "symbol");
+      }
+      if (tool === "guy") return "Placing: Guy";
+      if (tool === "line") return "Line";
+      if (tool === "circle") return "Circle";
+      if (tool === "freehand") return "Freehand";
+      if (tool === "eraser") return "Eraser";
+      if (tool === "text") return "Text";
+      return tool || "Select";
+    }
+    function syncModeUi() {
+      var lab = $("skModeLab");
+      if (lab) {
+        lab.textContent = sketchToolLabel();
+        lab.setAttribute("data-mode", tool);
+      }
+      if ($("skDone")) $("skDone").classList.toggle("hidden", tool === "select");
+      if ($("skKeepPlacingWrap")) $("skKeepPlacingWrap").classList.toggle("hidden", tool !== "symbol");
+      syncSketchHighlights();
+    }
     function setTool(next, sym) {
       tool = next;
       symbolKind = next === "symbol" ? (sym || symbolKind) : "";
-      syncSketchHighlights();
+      if (tool !== "symbol") {
+        keepPlacing = false;
+        if ($("skKeepPlacing")) $("skKeepPlacing").checked = false;
+      }
       hover = null;
       placing = false;
-      if (tool === "symbol") canvas.style.cursor = "none";
+      drawing = false;
+      current = null;
+      if (tool === "select") canvas.style.cursor = "default";
+      else if (tool === "symbol") canvas.style.cursor = "none";
       else if (tool === "text") canvas.style.cursor = "cell";
       else canvas.style.cursor = "crosshair";
+      syncModeUi();
       if (typeof redraw === "function") redraw();
     }
     function setDashed(on) {
@@ -5699,7 +5748,7 @@
       else if (current) drawSketchObject(ctx, current);
       if (hover) ghost(hover);
       objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
-      if (selected && isPointSymbol(selected) && !(opts && opts.export)) drawRotateChrome(ctx, selected);
+      if (selected && !(opts && opts.export)) drawSelectChrome(ctx, selected);
       ctx.restore();
     }
     function pos(e) {
@@ -5767,25 +5816,129 @@
       var d2 = Math.abs(normalizeDeg(a + 180 - current));
       return normalizeDeg(d2 < d1 ? a + 180 : a);
     }
+    function distToObject(o, p) {
+      if (!o) return 1e9;
+      if (o.type === "symbol" || o.type === "text") return Math.hypot((o.x || 0) - p.x, (o.y || 0) - p.y);
+      if (o.type === "circle") return Math.abs(Math.hypot(p.x - (o.x || 0), p.y - (o.y || 0)) - (o.r || 0));
+      if (o.type === "line" || o.type === "guy") return distPointToSeg(p.x, p.y, o.x1, o.y1, o.x2, o.y2);
+      if (o.type === "stroke" || o.type === "erase") {
+        var best = 1e9, i, pt, pts = o.points || [];
+        for (i = 0; i < pts.length; i++) {
+          pt = pts[i];
+          var d = Math.hypot((pt.x || 0) - p.x, (pt.y || 0) - p.y);
+          if (d < best) best = d;
+        }
+        return best;
+      }
+      return 1e9;
+    }
+    function hitReach(o) {
+      if (o.type === "symbol") return (o.size || 18) + 16;
+      if (o.type === "text") return 22;
+      if (o.type === "circle") return 14;
+      if (o.type === "line" || o.type === "guy") return 14;
+      return 12;
+    }
+    function objectAtPoint(p) {
+      var best = null, bestD = 1e9, i, o, d;
+      for (i = objects.length - 1; i >= 0; i--) {
+        o = objects[i];
+        if (!o || o.type === "erase") continue;
+        d = distToObject(o, p);
+        if (d <= hitReach(o) && d < bestD) { best = o; bestD = d; }
+      }
+      return best;
+    }
+    function translateObject(o, dx, dy) {
+      if (!o) return;
+      if (o.type === "symbol" || o.type === "text" || o.type === "circle") { o.x = (o.x || 0) + dx; o.y = (o.y || 0) + dy; }
+      else if (o.type === "line" || o.type === "guy") { o.x1 += dx; o.y1 += dy; o.x2 += dx; o.y2 += dy; }
+      else if (o.type === "stroke" || o.type === "erase") {
+        (o.points || []).forEach(function (pt) { pt.x += dx; pt.y += dy; });
+      }
+    }
+    function drawSelectChrome(ctx, obj) {
+      if (!obj) return;
+      ctx.save();
+      ctx.strokeStyle = "#1d3b70";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      if (isPointSymbol(obj)) {
+        ctx.beginPath();
+        ctx.arc(obj.x, obj.y, (obj.size || 18) + 10, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawRotateChrome(ctx, obj);
+        return;
+      }
+      if (obj.type === "line" || obj.type === "guy") {
+        ctx.beginPath();
+        ctx.moveTo(obj.x1, obj.y1);
+        ctx.lineTo(obj.x2, obj.y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#1d3b70";
+        [[obj.x1, obj.y1], [obj.x2, obj.y2]].forEach(function (pt) {
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], 4, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (obj.type === "circle") {
+        ctx.beginPath();
+        ctx.arc(obj.x, obj.y, (obj.r || 0) + 6, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (obj.type === "text") {
+        ctx.strokeRect((obj.x || 0) - 8, (obj.y || 0) - 18, 86, 24);
+      }
+      ctx.restore();
+    }
     function selectSymbol(obj) {
-      selected = obj && isPointSymbol(obj) ? obj : null;
+      selected = obj || null;
       syncRotateBar();
       redraw();
     }
     function clearSelection() {
       selected = null;
       rotDrag = null;
+      moveDrag = null;
       selectCandidate = null;
       syncRotateBar();
     }
     function syncRotateBar() {
-      var bar = $("skRotateBar");
+      var bar = $("skSelectBar") || $("skRotateBar");
       if (!bar) return;
-      var on = !!(selected && isPointSymbol(selected));
+      var on = !!selected;
       bar.classList.toggle("hidden", !on);
+      var isSym = !!(selected && isPointSymbol(selected));
+      var canEdit = isSym || (selected && selected.type === "text");
+      if ($("skSelEdit")) $("skSelEdit").classList.toggle("hidden", !canEdit);
+      ["skRotSnap", "skRotReset", "skRotateLab", "skRotNotes"].forEach(function (id) {
+        if ($(id)) $(id).classList.toggle("hidden", !isSym);
+      });
       if ($("skRotSnap")) $("skRotSnap").classList.toggle("on", snap45);
       var align = $("skRotAlign");
-      if (align) align.classList.toggle("hidden", !(on && nearbyLine(selected)));
+      if (align) align.classList.toggle("hidden", !(isSym && nearbyLine(selected)));
+      if ($("skSelectLab")) {
+        var name = "Selected";
+        if (isSym) {
+          var it = sketchItemById(selected.kind);
+          name = (it && it.label) || "Symbol";
+        } else if (selected) {
+          name = selected.type === "guy" ? "Guy" : (selected.type === "line" ? "Line" : (selected.type === "circle" ? "Circle" : (selected.type === "text" ? "Text" : (selected.type === "stroke" ? "Linework" : "Item"))));
+        }
+        $("skSelectLab").textContent = name;
+      }
+    }
+    function deleteSelected() {
+      if (!selected) return;
+      objects = objects.filter(function (o) { return o !== selected; });
+      clearSelection();
+      redraw();
+    }
+    function editSelected() {
+      if (!selected) return;
+      if (isPointSymbol(selected)) askPoleNotes(selected, true);
+      else if (selected.type === "text") askLabel(selected, "Text label", true);
     }
     function setSymbolAngle(obj, deg, doSnap) {
       if (!obj) return;
@@ -5912,7 +6065,12 @@
       var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved, angle: 0 });
       objects.push(s);
       sketchRemember(symbolKind);
-      redraw();
+      if (!keepPlacing) {
+        setTool("select");
+        selectSymbol(s);
+      } else {
+        redraw();
+      }
       askPoleNotes(s, false);
     }
     canvas.addEventListener("pointerdown", function (e) {
@@ -5943,8 +6101,38 @@
         redraw();
         return;
       }
+      if (tool === "select") {
+        var annSel = annotationAtPoint(p, objects, 6);
+        var hit = objectAtPoint(p) || annSel;
+        if (annSel && (!hit || hit === annSel)) hit = annSel;
+        if (hit) {
+          var already = selected === hit;
+          selectSymbol(hit);
+          var anc = annotationAnchor(hit);
+          if (annSel === hit && Math.hypot(p.x - anc.x, p.y - anc.y) > (anc.r || 10)) {
+            if (hit._ann && hit.labelDx == null) {
+              hit.labelDx = hit._ann.x - anc.x;
+              hit.labelDy = hit._ann.y - anc.y;
+            }
+            annDrag = { obj: hit, start: p, last: p, moved: false };
+          } else {
+            moveDrag = { obj: hit, start: p, last: p, moved: false, already: already };
+          }
+          drawing = false;
+          placing = false;
+          current = null;
+          hover = null;
+          redraw();
+          return;
+        }
+        clearSelection();
+        redraw();
+        return;
+      }
       var annHit = annotationAtPoint(p, objects, 6);
-      if (annHit) {
+      if (annHit && tool !== "eraser") {
+        setTool("select");
+        selectSymbol(annHit);
         var anc = annotationAnchor(annHit);
         if (annHit._ann && annHit.labelDx == null) {
           annHit.labelDx = annHit._ann.x - anc.x;
@@ -5959,7 +6147,18 @@
         return;
       }
       if (tool === "symbol" && symbolKind) {
-        if (isPointSymbol({ type: "symbol", kind: symbolKind }) && nearestPointSymbol(p, 28)) editTarget = nearestPointSymbol(p, 28);
+        var exist = nearestPointSymbol(p, 28);
+        if (exist) {
+          setTool("select");
+          selectSymbol(exist);
+          moveDrag = { obj: exist, start: p, last: p, moved: false, already: false };
+          drawing = false;
+          placing = false;
+          current = null;
+          hover = null;
+          redraw();
+          return;
+        }
         placing = true;
         drawing = true;
         current = null;
@@ -5968,7 +6167,7 @@
         return;
       }
       var tapSym = nearestPointSymbol(p, 22);
-      if (tapSym && tool !== "guy") {
+      if (tapSym && tool !== "guy" && tool !== "eraser") {
         selectCandidate = tapSym;
         drawing = false;
         placing = false;
@@ -6007,6 +6206,16 @@
         var next = rotDrag.origin + (now - rotDrag.handle0);
         setSymbolAngle(rotDrag.obj, next, rotDrag.snap);
         canvas.style.cursor = "grabbing";
+        return;
+      }
+      if (moveDrag) {
+        e.preventDefault();
+        var dx = p.x - moveDrag.last.x, dy = p.y - moveDrag.last.y;
+        translateObject(moveDrag.obj, dx, dy);
+        moveDrag.last = p;
+        if (Math.hypot(p.x - moveDrag.start.x, p.y - moveDrag.start.y) > 4) moveDrag.moved = true;
+        canvas.style.cursor = "move";
+        redraw();
         return;
       }
       if (selectCandidate && pressStart) {
@@ -6051,7 +6260,7 @@
           if (hover) { hover = null; redraw(); }
           return;
         }
-        canvas.style.cursor = tool === "symbol" ? "none" : (tool === "text" ? "cell" : "crosshair");
+        canvas.style.cursor = tool === "select" ? "default" : (tool === "symbol" ? "none" : (tool === "text" ? "cell" : "crosshair"));
       }
       if (tool === "symbol" && symbolKind && !pending) {
         e.preventDefault();
@@ -6077,8 +6286,17 @@
       if (rotDrag) {
         if (rotDrag.timer) clearTimeout(rotDrag.timer);
         rotDrag = null;
-        canvas.style.cursor = "crosshair";
+        canvas.style.cursor = tool === "select" ? "default" : "crosshair";
         syncRotateBar();
+        redraw();
+        return;
+      }
+      if (moveDrag) {
+        var drag = moveDrag;
+        moveDrag = null;
+        drawing = false;
+        canvas.style.cursor = "default";
+        if (!drag.moved && drag.already && isPointSymbol(drag.obj)) askPoleNotes(drag.obj, true);
         redraw();
         return;
       }
@@ -6087,7 +6305,8 @@
         selectCandidate = null;
         drawing = false;
         placing = false;
-        if (selected === hit) askPoleNotes(hit, true);
+        setTool("select");
+        if (selected === hit && isPointSymbol(hit)) askPoleNotes(hit, true);
         else selectSymbol(hit);
         return;
       }
@@ -6133,6 +6352,7 @@
     canvas.addEventListener("pointercancel", function (e) {
       if (e) e.preventDefault();
       if (rotDrag) { if (rotDrag.timer) clearTimeout(rotDrag.timer); rotDrag = null; redraw(); return; }
+      if (moveDrag) { moveDrag = null; drawing = false; redraw(); return; }
       if (selectCandidate) { selectCandidate = null; redraw(); return; }
       if (annDrag) { annDrag = null; drawing = false; redraw(); return; }
       if (placing) {
@@ -6216,6 +6436,16 @@
     if ($("skRotNotes")) $("skRotNotes").addEventListener("click", function () {
       if (selected) askPoleNotes(selected, true);
     });
+    if ($("skDone")) $("skDone").addEventListener("click", function () { hidePrompt(); setTool("select"); });
+    if ($("skKeepPlacing")) $("skKeepPlacing").addEventListener("change", function () {
+      keepPlacing = !!$("skKeepPlacing").checked;
+    });
+    if ($("skSelMove")) $("skSelMove").addEventListener("click", function () {
+      if (!selected) return;
+      toast("Drag the selected item to move it");
+    });
+    if ($("skSelEdit")) $("skSelEdit").addEventListener("click", function () { editSelected(); });
+    if ($("skSelDelete")) $("skSelDelete").addEventListener("click", function () { hidePrompt(); deleteSelected(); });
     $("skUndo").onclick = function () {
       hidePrompt();
       hover = null;
@@ -6253,7 +6483,7 @@
       redraw();
     }
     renderSketchPicker();
-    setTool("freehand");
+    setTool("select");
     setDashed(false);
     updateSizeButtons();
     if (window.__fnTest) {
@@ -6262,14 +6492,20 @@
       window.__fnTest.redrawSketch = redraw;
       window.__fnTest.selectSketchObject = function (i) { selectSymbol(objects[i]); };
       window.__fnTest.selectedSketch = function () { return selected; };
+      window.__fnTest.setSketchTool = function (id, sym) { setTool(id, sym); };
       window.__fnTest.setSnap45 = function (on) { snap45 = !!on; syncRotateBar(); };
     }
-    function exportWithLegend() {
+    function exportSketchPng() {
       return new Promise(function (resolve) {
         current = null;
         hover = null;
         placing = false;
+        var includeKey = $("skIncludeKey") && $("skIncludeKey").checked;
         redraw({ export: true });
+        if (!includeKey) {
+          canvas.toBlob(function (b) { resolve(b); }, "image/png");
+          return;
+        }
         var legendH = sketchLegendHeight(canvas.width);
         var out = document.createElement("canvas");
         out.width = canvas.width;
@@ -6293,7 +6529,7 @@
       ev.fields.sketchObjects = objects.map(stripSketchMeta);
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
-      exportWithLegend().then(function (blob) {
+      exportSketchPng().then(function (blob) {
         if (!blob) { toast("Could not save that sketch"); return; }
         return FNIdb.filePut({ id: ev.fileId, kind: "sketch", name: ev.filename, type: "image/png", blob: blob }).then(function () {
           var warn = warnIfPointIssue(ev.pointNo, ev.id);
@@ -6390,7 +6626,8 @@
     if (selected.fieldNotes) {
       var evs = state.events || [];
       addText(folder("fieldNotes") + "field-notes.html", standalone("Field Notes", '<div class="hdr">' + printLogoHtml() + "<div><h1>Field Notes</h1></div></div>" + headerMetaHtml() + (evs.length ? evs.map(function (ev) {
-        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (eventDetails(ev) ? "<div>" + esc(eventDetails(ev)) + "</div>" : "") + (ev.notes ? "<div>" + esc(ev.notes) + "</div>" : "") + "</div>";
+        var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
+        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (det ? "<div>" + esc(det) + "</div>" : "") + (ev.notes ? "<div>" + esc(ev.notes) + "</div>" : "") + "</div>";
       }).join("") : "<p>No entries were logged this day.</p>")), "html");
     }
     if (selected.level) {
@@ -6798,7 +7035,6 @@
       else if (det) parts.push(det);
     } else if (ev.type === "photo") {
       parts.push("PHOTO");
-      if (ev.filename) parts.push(ev.filename);
       if (ev.notes) parts.push(ev.notes);
     } else if (ev.type === "sketch") {
       parts.push("SKETCH");
@@ -6820,10 +7056,10 @@
       var left = fieldBookLeft(ev);
       var right = fieldBookRight(ev);
       if (ev.type === "sketch") {
-        return { kind: ev.fileId ? "sketch" : "line", left: left, right: right || "SKETCH", title: "SKETCH", caption: ev.notes || eventPoint(ev) || "", fileId: ev.fileId || "" };
+        return { kind: ev.fileId ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "" };
       }
       if (ev.type === "photo") {
-        return { kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: ev.filename || "PHOTO", caption: ev.notes || "", fileId: ev.fileId || "" };
+        return { kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: "", caption: ev.notes || "", fileId: ev.fileId || "" };
       }
       return { kind: "line", left: left, right: right };
     });
@@ -7130,15 +7366,23 @@
   function saveFieldBookHandPdf() {
     if (!window.FNFieldBook) { toast("Field Book view is not available"); return; }
     rebuildFieldBookPages();
-    toast("Building handwriting PDF\u2026");
+    toast("Building Field Book PDF\u2026");
     FNFieldBook.exportPdf(fieldbookPages, fieldbookSettings, fieldBookLoadImage).then(function (blob) {
-      if (!blob) { toast("Could not build the handwriting PDF"); return; }
+      if (!blob) { toast("Could not build the Field Book PDF"); return; }
       var name = fieldbookMode === "month" && fieldbookMonth
         ? ("FieldBook-" + fieldbookMonth + ".pdf")
-        : ((finishDayName() || "FieldNotes") + "-FieldBook-Handwriting.pdf");
+        : ((finishDayName() || "FieldNotes") + "-FieldBook.pdf");
       return FNPlatform.saveBlob(blob, name);
-    }).then(function () { toast("Saved handwriting Field Book PDF"); })
-      .catch(function () { toast("Could not build the handwriting PDF"); });
+    }).then(function () { toast("Saved Field Book PDF"); })
+      .catch(function () { toast("Could not build the Field Book PDF"); });
+  }
+  function saveTypedFieldBookPdf() {
+    toast("Building typed Field Book PDF\u2026");
+    Promise.resolve(pdfFieldBook()).then(function (blob) {
+      if (!blob) { toast("Could not build the typed PDF"); return; }
+      return FNPlatform.saveBlob(blob, (finishDayName() || "FieldNotes") + "-FieldBook-Typed.pdf");
+    }).then(function () { toast("Saved typed Field Book PDF"); })
+      .catch(function () { toast("Could not build the typed PDF"); });
   }
   function exportFieldBookHandBlob() {
     if (!window.FNFieldBook) return Promise.resolve(null);
@@ -7148,7 +7392,8 @@
   function bindFieldBook() {
     if ($("btnFieldBook")) $("btnFieldBook").addEventListener("click", function () { openFieldBook("field"); });
     if ($("btnFieldBookView")) $("btnFieldBookView").addEventListener("click", function () { openFieldBook("reports"); });
-    if ($("btnFieldBookHand")) $("btnFieldBookHand").addEventListener("click", saveFieldBookHandPdf);
+    if ($("btnFieldBookTyped")) $("btnFieldBookTyped").addEventListener("click", saveTypedFieldBookPdf);
+    if ($("btnFieldBookHand")) $("btnFieldBookHand").addEventListener("click", saveTypedFieldBookPdf);
     if ($("fbSettings")) $("fbSettings").addEventListener("click", toggleFbSettings);
     if ($("fbPrev")) $("fbPrev").addEventListener("click", function () { fieldBookGo(-1); });
     if ($("fbNext")) $("fbNext").addEventListener("click", function () { fieldBookGo(1); });
@@ -7187,7 +7432,7 @@
   }
   var FINISH_ITEMS = [
     { id: "fieldBook", label: "Field book", path: "FieldBook.pdf" },
-    { id: "fieldBookHand", label: "Field Book (handwriting)", path: "FieldBook-Handwriting.pdf" },
+    { id: "fieldBookTyped", label: "Typed version", path: "FieldBook-Typed.pdf" },
     { id: "daily", label: "Daily field report", path: "DailyFieldReport.pdf" },
     { id: "points", label: "Points CSV", path: "Points.csv" },
     { id: "control", label: "Control CSV", path: "Control.csv" },
@@ -7200,7 +7445,7 @@
   ];
   function finishHas(id) {
     if (id === "fieldBook") return (state.events || []).length > 0 || !!(state.header.jobNo || state.header.projectTitle || state.header.weather);
-    if (id === "fieldBookHand") return finishHas("fieldBook");
+    if (id === "fieldBookTyped") return finishHas("fieldBook");
     if (id === "daily") return pkgHasData("daily");
     if (id === "points") return (state.importedPoints || []).length > 0 || (state.events || []).some(function (e) { return e.type === "point_log" || eventPoint(e); });
     if (id === "control") return (state.controlList || []).length > 0;
@@ -7217,10 +7462,10 @@
     FNIdb.kvGet(key).then(function (saved) {
       var remembered = (saved && saved.items) || {};
       openOverlay("Finish Day", finishDayName() + ".zip");
-      var html = '<p class="hint">One folder for the office. Items with data are already checked. Turn any off before you build.</p><div class="pkg-list">';
+      var html = '<p class="hint">One folder for the office. The Field Book sheets are included first. Items with data are already checked; Typed version stays off unless you turn it on.</p><div class="pkg-list">';
       FINISH_ITEMS.forEach(function (it) {
         var has = finishHas(it.id);
-        var checked = has && remembered[it.id] !== false;
+        var checked = has && (it.id === "fieldBookTyped" ? remembered[it.id] === true : remembered[it.id] !== false);
         html += '<label class="pkg-item' + (has ? "" : " unavailable") + '">' +
           '<input type="checkbox" data-fin="' + it.id + '"' + (checked ? " checked" : "") + (has ? "" : " disabled") + ">" +
           '<span><span class="lab">' + esc(it.label) + "</span>" +
@@ -7278,7 +7523,6 @@
     });
   }
 
-  var SKETCH_LEGEND_LINE = "Legend: Poles — new (open circle), existing (filled), foreign (circle with a slash), stub (square), transmission (circle with two cross-arms), streetlight. Guys — anchor (quarter-circle cap), head (arrowhead), arm / pole-top, push brace. Electric — OH transformer 1-phase (triangle on a pole) and 3-phase (boxed X on a pole); pad-mount 1-phase (square with a diagonal) and 3-phase (square with an X); handhole, manhole, vault/cabinet, meter pedestal, service point. Gas — meter (square with M), valve, riser. Survey — control point, monument found, monument set. Other marks include tree, utility box, SD/SS/WT manholes, and miscellaneous. An X over a symbol means it is to be removed. Open outlines are new; filled marks are existing; dashed marks are underground. Poles may show optional Point #, Pole #, and Location #. Other point symbols may show an optional Point #. Line and Circle may be solid or dashed.";
   function pdfFieldBook() {
     var doc = new FNPdf.Doc("Field Book");
     var h = state.header || {};
@@ -7293,11 +7537,9 @@
       chain = chain.then(function () {
         var line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
         doc.para(line, true);
-        var det = eventDetails(ev);
+        var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
         if (det) doc.para(det);
         if (ev.notes) doc.para(ev.notes);
-        if (ev.filename) doc.para("File " + ev.filename);
-        if (ev.type === "sketch") doc.para(SKETCH_LEGEND_LINE);
         if (ev.type !== "sketch" || !ev.fileId) return;
         return FNIdb.fileGet(ev.fileId).then(function (rec) {
           if (!rec || !rec.blob) return;
@@ -7365,10 +7607,10 @@
     toast("Building " + finishDayName() + ".zip\u2026");
     var chain = Promise.resolve();
     if (selected.fieldBook) {
-      chain = chain.then(function () { return Promise.resolve(pdfFieldBook()); }).then(function (blob) { if (blob) add("FieldBook.pdf", blob); });
+      chain = chain.then(function () { return exportFieldBookHandBlob(); }).then(function (blob) { if (blob) add("FieldBook.pdf", blob); });
     }
-    if (selected.fieldBookHand) {
-      chain = chain.then(function () { return exportFieldBookHandBlob(); }).then(function (blob) { if (blob) add("FieldBook-Handwriting.pdf", blob); });
+    if (selected.fieldBookTyped) {
+      chain = chain.then(function () { return Promise.resolve(pdfFieldBook()); }).then(function (blob) { if (blob) add("FieldBook-Typed.pdf", blob); });
     }
     if (selected.daily) add("DailyFieldReport.pdf", pdfDaily());
     if (selected.points) {
@@ -7495,7 +7737,7 @@
     if ($("btnMonumentPhoto")) $("btnMonumentPhoto").addEventListener("click", function () { openGuidedPhoto("monument"); });
     if ($("btnSketch")) $("btnSketch").addEventListener("click", function () { openSketch(); });
     if ($("ovClose")) $("ovClose").addEventListener("click", closeOverlay);
-    if ($("btnEod")) $("btnEod").addEventListener("click", printFieldNotes);
+    if ($("btnEod")) $("btnEod").addEventListener("click", saveFieldBookHandPdf);
     if ($("btnControlReport")) $("btnControlReport").addEventListener("click", printControl);
     if ($("btnDailyReport")) $("btnDailyReport").addEventListener("click", printDaily);
     if ($("btnMhReport")) $("btnMhReport").addEventListener("click", printManholes);
