@@ -1689,6 +1689,149 @@
     (state.events || []).forEach(function (e) { if (e.filename) used[String(e.filename).toLowerCase()] = true; });
     return used;
   }
+  var PHOTO_MAX_EDGE = 2048;
+  var PHOTO_JPEG_QUALITY = 0.8;
+  var LOOK_POINTS = [
+    { id: "N", short: "N", words: "North" },
+    { id: "NE", short: "NE", words: "Northeast" },
+    { id: "E", short: "E", words: "East" },
+    { id: "SE", short: "SE", words: "Southeast" },
+    { id: "S", short: "S", words: "South" },
+    { id: "SW", short: "SW", words: "Southwest" },
+    { id: "W", short: "W", words: "West" },
+    { id: "NW", short: "NW", words: "Northwest" }
+  ];
+  function lookFromHeading(deg) {
+    if (deg == null || !isFinite(Number(deg))) return null;
+    var d = ((Number(deg) % 360) + 360) % 360;
+    return LOOK_POINTS[Math.round(d / 45) % 8];
+  }
+  function lookById(id) {
+    var found = null;
+    LOOK_POINTS.forEach(function (p) { if (p.id === id) found = p; });
+    return found;
+  }
+  function lookingLine(look) {
+    var p = typeof look === "string" ? lookById(look) : look;
+    return p ? ("Looking " + p.words) : "";
+  }
+  function lastUsedPointNo() {
+    if (state.currentPoint) return String(state.currentPoint);
+    var evs = state.events || [];
+    for (var i = evs.length - 1; i >= 0; i--) {
+      var ev = evs[i];
+      if (ev && ev.pointNo) return String(ev.pointNo);
+      if (ev && ev.type === "sketch" && ev.fields && Array.isArray(ev.fields.sketchObjects)) {
+        var objs = ev.fields.sketchObjects;
+        for (var j = objs.length - 1; j >= 0; j--) {
+          if (objs[j] && objs[j].pointNo) return String(objs[j].pointNo);
+        }
+      }
+    }
+    return "";
+  }
+  var compassPermission = "";
+  function requestCompassPermission() {
+    if (typeof DeviceOrientationEvent === "undefined" || typeof DeviceOrientationEvent.requestPermission !== "function") {
+      return Promise.resolve("granted");
+    }
+    if (compassPermission === "granted" || compassPermission === "denied") return Promise.resolve(compassPermission);
+    return DeviceOrientationEvent.requestPermission().then(function (s) {
+      compassPermission = s || "denied";
+      return compassPermission;
+    }).catch(function () { compassPermission = "denied"; return "denied"; });
+  }
+  function readCompassHeading() {
+    return new Promise(function (resolve) {
+      var finished = false;
+      function done(val) {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener("deviceorientationabsolute", onOri);
+        window.removeEventListener("deviceorientation", onOri);
+        resolve(val || null);
+      }
+      function onOri(e) {
+        if (!e) return;
+        var deg = null;
+        if (e.webkitCompassHeading != null && isFinite(e.webkitCompassHeading)) deg = Number(e.webkitCompassHeading);
+        else if (e.absolute && e.alpha != null && isFinite(e.alpha)) deg = (360 - Number(e.alpha)) % 360;
+        if (deg != null && isFinite(deg)) done({ deg: ((deg % 360) + 360) % 360, source: "compass" });
+      }
+      requestCompassPermission().then(function (perm) {
+        if (perm !== "granted") { done(null); return; }
+        window.addEventListener("deviceorientationabsolute", onOri, true);
+        window.addEventListener("deviceorientation", onOri, true);
+        setTimeout(function () { done(null); }, 1200);
+      });
+    });
+  }
+  function lookChipsHtml(selected, opts) {
+    opts = opts || {};
+    var hint = opts.ask
+      ? "Which way is the photo looking? Tap a direction, or skip — nothing is filled in for you."
+      : "View direction — from the compass when available, or tap to set or correct. Skip leaves it blank.";
+    var html = '<div class="look-row" id="' + (opts.id || "lookRow") + '">';
+    html += '<p class="hint look-hint" style="margin:0 0 6px">' + hint + "</p>";
+    html += '<div class="look-chips">';
+    LOOK_POINTS.forEach(function (p) {
+      html += '<button type="button" class="btn look-chip' + (selected === p.id ? " on" : "") + '" data-look="' + p.id + '">' + p.short + "</button>";
+    });
+    html += '<button type="button" class="btn look-chip look-skip' + (!selected ? " on" : "") + '" data-look="">Skip</button>';
+    html += "</div></div>";
+    return html;
+  }
+  function bindLookChips(rootId, onChange) {
+    var el = typeof rootId === "string" ? $(rootId) : rootId;
+    if (!el) return;
+    el.querySelectorAll("[data-look]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var id = b.getAttribute("data-look") || "";
+        el.querySelectorAll("[data-look]").forEach(function (x) {
+          x.classList.toggle("on", (x.getAttribute("data-look") || "") === id);
+        });
+        onChange(id ? lookById(id) : null, "user");
+      });
+    });
+  }
+  function downscaleImage(img, maxEdge) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    maxEdge = maxEdge || PHOTO_MAX_EDGE;
+    var scale = Math.max(iw, ih) > maxEdge ? maxEdge / Math.max(iw, ih) : 1;
+    var canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(iw * scale));
+    canvas.height = Math.max(1, Math.round(ih * scale));
+    var ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  }
+  function prepareCapturedDataUrl(src) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.onload = function () {
+        canvasToJpeg(downscaleImage(img)).then(resolve);
+      };
+      img.onerror = function () { reject(new Error("image")); };
+      img.src = src;
+    });
+  }
+  function baseUserNotes(notes) {
+    return String(notes || "").split(/\n/).filter(function (line) {
+      var s = line.trim();
+      if (/^Looking /i.test(s)) return false;
+      if (/^Files:/i.test(s)) return false;
+      if (/\.jpe?g: Looking /i.test(s)) return false;
+      return true;
+    }).join("\n").trim();
+  }
+  function notesWithLooking(notes, looking, filesLine) {
+    var parts = [];
+    var base = baseUserNotes(notes);
+    if (base) parts.push(base);
+    if (looking) parts.push(looking);
+    if (filesLine) parts.push(filesLine);
+    return parts.join("\n");
+  }
   function nextPhotoIndex(pointNo, used) {
     var pt = sanitize(pointNo || "pt") || "pt";
     var i = 1, name;
@@ -1731,11 +1874,14 @@
     function want(k) { return opts.force || !fields.length || fields.indexOf(k) >= 0; }
     if (want("jobNo") && meta.jobNo) lines.push("Job " + meta.jobNo);
     if (want("dateTime") && meta.dateTime) lines.push(meta.dateTime);
-    if ((want("pointNo") || opts.annotate) && meta.pointNo) lines.push("Pt " + meta.pointNo);
+    if ((want("pointNo") || opts.annotate) && meta.pointNo) {
+      lines.push(meta.looking ? ("Pt " + meta.pointNo + " · " + meta.looking) : ("Pt " + meta.pointNo));
+    } else if (meta.looking && (want("heading") || opts.annotate)) {
+      lines.push(meta.looking);
+    }
     if ((want("code") || opts.annotate) && meta.code) lines.push(meta.code);
     if ((want("description") || opts.annotate) && meta.description && meta.description !== meta.code) lines.push(meta.description);
     if (want("gps") && meta.gps) lines.push(meta.gps);
-    if (want("heading") && meta.heading) lines.push("Hdg " + meta.heading);
     if (want("crew") && meta.crew) lines.push(meta.crew);
     if ((want("note") || opts.annotate) && meta.note) lines.push(meta.note);
     return lines;
@@ -1764,9 +1910,10 @@
     var fontSize = Math.max(16, Math.round(w * 0.028));
     return (fontSize + 6) * lines.length + pad;
   }
-  function canvasToJpeg(canvas) {
+  function canvasToJpeg(canvas, quality) {
+    var q = quality == null ? PHOTO_JPEG_QUALITY : quality;
     return new Promise(function (resolve) {
-      canvas.toBlob(function (b) { resolve({ blob: b, dataUrl: canvas.toDataURL("image/jpeg", 0.92) }); }, "image/jpeg", 0.92);
+      canvas.toBlob(function (b) { resolve({ blob: b, dataUrl: canvas.toDataURL("image/jpeg", q) }); }, "image/jpeg", q);
     });
   }
   function drawWatermark(img, meta, opts) {
@@ -1797,28 +1944,60 @@
     var sx = (iw - sw) / 2, sy = (ih - sh) / 2;
     ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
   }
+  function cropSource(img, crop) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    if (!crop) return { sx: 0, sy: 0, sw: iw, sh: ih };
+    var sx = Math.max(0, Number(crop.x) || 0) * iw;
+    var sy = Math.max(0, Number(crop.y) || 0) * ih;
+    var sw = Math.max(1, (Number(crop.w) || 1) * iw);
+    var sh = Math.max(1, (Number(crop.h) || 1) * ih);
+    if (sx + sw > iw) sw = iw - sx;
+    if (sy + sh > ih) sh = ih - sy;
+    return { sx: sx, sy: sy, sw: Math.max(1, sw), sh: Math.max(1, sh) };
+  }
+  function insetDestination(w, h, barH, spec, img, crop) {
+    var margin = Math.max(12, Math.round(w * 0.018));
+    var border = Math.max(3, Math.round(w * 0.0035));
+    var src = cropSource(img, crop);
+    var aspect = src.sw / src.sh;
+    var cw, ch;
+    if (spec && spec.widthFrac) {
+      cw = Math.round(w * spec.widthFrac);
+      ch = Math.round(cw / aspect);
+    } else if (spec && spec.area) {
+      var area = w * h * spec.area;
+      cw = Math.round(Math.sqrt(area * aspect));
+      ch = Math.round(cw / aspect);
+    } else {
+      cw = Math.round(Math.min(w * 0.22, h * 0.28 * aspect));
+      ch = Math.round(cw / aspect);
+    }
+    var maxH = Math.round(h * 0.42);
+    if (ch > maxH) { ch = maxH; cw = Math.round(ch * aspect); }
+    var x, y;
+    if (spec && spec.anchor === "br") {
+      x = w - margin - border * 2 - cw;
+      y = h - (barH || 0) - margin - border * 2 - ch;
+      if (y < margin) y = margin;
+    } else {
+      x = margin;
+      y = margin;
+    }
+    return { x: x, y: y, w: cw, h: ch, border: border };
+  }
+  function drawInsetImage(ctx, img, dest, crop) {
+    if (!img || !dest) return;
+    var b = dest.border || 3;
+    var src = cropSource(img, crop);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(dest.x, dest.y, dest.w + b * 2, dest.h + b * 2);
+    ctx.drawImage(img, src.sx, src.sy, src.sw, src.sh, dest.x + b, dest.y + b, dest.w, dest.h);
+  }
   function drawInsetRect(ctx, img, w, h, shape) {
     if (!img) return;
-    var margin = Math.max(12, Math.round(w * 0.02));
-    var insetW, insetH;
-    if (shape === "portrait") {
-      insetW = Math.round(Math.min(w * 0.28, h * 0.36 * 0.75));
-      insetH = Math.round(insetW / 0.75);
-    } else {
-      insetW = Math.round(Math.min(w * 0.3, h * 0.34));
-      insetH = Math.round(insetW * 0.85);
-    }
-    if (insetH > h * 0.42) {
-      insetH = Math.round(h * 0.42);
-      insetW = Math.round(shape === "portrait" ? insetH * 0.75 : insetH / 0.85);
-    }
-    var x = margin, y = margin;
-    var border = Math.max(4, Math.round(w * 0.006));
-    ctx.fillStyle = "#111";
-    ctx.fillRect(x - 2, y - 2, insetW + border * 2 + 4, insetH + border * 2 + 4);
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(x, y, insetW + border * 2, insetH + border * 2);
-    drawCoverImage(ctx, img, x + border, y + border, insetW, insetH);
+    var spec = { anchor: "tl", widthFrac: shape === "portrait" ? 0.22 : 0.25 };
+    var dest = insetDestination(w, h, 0, spec, img, null);
+    drawInsetImage(ctx, img, dest, null);
   }
   function drawCommentBox(ctx, w, h, comment, barH) {
     var text = String(comment || "").trim();
@@ -1847,17 +2026,44 @@
       ctx.fillText(line, x + pad, y + pad + lineH * i, boxW - pad * 2);
     });
   }
-  function composeGuidedPhoto(baseImg, insetImg, meta, comment, insetShape, opts) {
+  function composeSetPhoto(baseImg, insets, meta, comment, opts) {
     var canvas = document.createElement("canvas");
     canvas.width = baseImg.naturalWidth || baseImg.width;
     canvas.height = baseImg.naturalHeight || baseImg.height;
     var ctx = canvas.getContext("2d");
     ctx.drawImage(baseImg, 0, 0);
-    if (insetImg) drawInsetRect(ctx, insetImg, canvas.width, canvas.height, insetShape || "portrait");
     var barH = watermarkBarHeight(canvas.width, meta, opts);
+    (insets || []).forEach(function (item) {
+      if (!item || !item.img) return;
+      var dest = insetDestination(canvas.width, canvas.height, barH, item, item.img, item.crop);
+      drawInsetImage(ctx, item.img, dest, item.crop);
+    });
     drawCommentBox(ctx, canvas.width, canvas.height, comment, barH);
     stampWatermark(ctx, canvas.width, canvas.height, meta, opts);
     return canvasToJpeg(canvas);
+  }
+  function composeGuidedPhoto(baseImg, insetImg, meta, comment, insetShape, opts) {
+    var insets = insetImg ? [{ img: insetImg, anchor: "tl", widthFrac: insetShape === "portrait" ? 0.22 : 0.25 }] : [];
+    return composeSetPhoto(baseImg, insets, meta, comment, opts);
+  }
+  function photoStampMeta(src, when, lookId) {
+    var gps = "";
+    if (src.lat && src.lon) {
+      gps = src.lat + ", " + src.lon;
+      if (src.gpsAccuracy) gps += " ±" + src.gpsAccuracy + " m";
+    }
+    return {
+      jobNo: state.header.jobNo || "",
+      pointNo: src.pointNo || "",
+      dateTime: (when || new Date()).toLocaleString(),
+      crew: [state.header.partyChief, state.header.crew].filter(Boolean).join(" · "),
+      gps: gps,
+      heading: src.heading ? String(src.heading) + (String(src.heading).indexOf("°") >= 0 ? "" : "°") : "",
+      looking: lookingLine(lookId || src.lookId),
+      code: src.description || src.code || "",
+      description: src.description || src.code || "",
+      note: baseUserNotes(src.notes || src.note || "")
+    };
   }
   function loadImage(src) {
     return new Promise(function (resolve, reject) {
@@ -1889,20 +2095,40 @@
     pole: {
       title: "Pole photo",
       type: "pole",
+      letters: ["a", "b", "c", "d"],
       steps: [
-        { id: "tag", title: "Pole TAG close-up", hint: "Fill the frame with the tag so the number is readable.", required: true },
-        { id: "bottom", title: "Pole BOTTOM", hint: "Photograph the bottom of the pole.", required: true },
-        { id: "overall", title: "WHOLE pole (overall)", hint: "Photograph the whole pole. The tag close-up is inset on this picture.", required: true, composite: true, insetFrom: "tag", insetShape: "portrait" }
-      ]
+        { id: "tag", letter: "a", title: "Pole TAG close-up", hint: "Fill the frame with the tag so the number is readable. You can drag a box to clip the tag for the combined photo; the full close-up is still saved.", required: true, crop: true },
+        { id: "bottom", letter: "b", title: "Pole BOTTOM", hint: "Photograph the bottom of the pole.", required: true },
+        { id: "overall", letter: "c", title: "Complete pole", hint: "Photograph the whole pole.", required: true }
+      ],
+      composite: {
+        id: "combo",
+        letter: "d",
+        title: "Combined photo",
+        base: "overall",
+        insets: [
+          { from: "tag", anchor: "tl", size: "small", useCrop: true },
+          { from: "bottom", anchor: "br", area: 1 / 8 }
+        ]
+      }
     },
     monument: {
       title: "Monument photo",
       type: "monument",
+      letters: ["a", "b", "c"],
       steps: [
-        { id: "close", title: "CLOSE-UP", hint: "Fill the frame with the monument so marks are readable.", required: true },
-        { id: "distance", title: "FROM DISTANCE", hint: "Photograph the monument from a distance. The close-up is inset on this picture.", required: true, composite: true, insetFrom: "close", insetShape: "rect" },
-        { id: "extra", title: "Extra photo (optional)", hint: "Add one more photo, or skip.", required: false }
-      ]
+        { id: "close", letter: "a", title: "CLOSE-UP", hint: "Fill the frame with the monument so marks are readable.", required: true },
+        { id: "overall", letter: "b", title: "Overall, about 10 ft away", hint: "Photograph the monument from about 10 ft away.", required: true }
+      ],
+      composite: {
+        id: "combo",
+        letter: "c",
+        title: "Combined photo",
+        base: "overall",
+        insets: [
+          { from: "close", anchor: "tl", widthFrac: 0.25 }
+        ]
+      }
     }
   };
   var guidedDraft = null;
@@ -1910,32 +2136,48 @@
     var f = (ev && ev.fields) || {};
     if (ev && ev.type === "photo" && (f.photoMode === "pole" || f.photoMode === "monument")) {
       var mode = f.photoMode === "pole" ? "Pole photo" : "Monument photo";
-      var part = f.part ? " \u2014 " + f.part : "";
+      var part = ev.filename ? " \u2014 " + ev.filename : (f.part ? " \u2014 " + f.part : "");
       return mode + part;
     }
     return typeLabel(ev && ev.type);
   }
-  function guidedNames(pointNo, mode, used) {
+  function guidedLetterNames(pointNo, letters, used) {
     used = used || usedPhotoNames();
     var pt = sanitize(pointNo || "pt") || "pt";
-    var steps = GUIDED_PHOTO[mode].steps;
     var n = 1, names, clash;
     do {
       var suffix = n === 1 ? "" : "_" + n;
       names = {};
       clash = false;
-      steps.forEach(function (s) {
-        names[s.id] = pt + "_" + s.id + suffix + ".jpg";
-        if (used[names[s.id].toLowerCase()]) clash = true;
+      (letters || []).forEach(function (letter) {
+        names[letter] = pt + letter + suffix + ".jpg";
+        if (used[names[letter].toLowerCase()]) clash = true;
       });
       n++;
     } while (clash && n < 200);
     return names;
   }
+  function guidedNames(pointNo, mode, used) {
+    var cfg = GUIDED_PHOTO[mode];
+    return guidedLetterNames(pointNo, cfg && cfg.letters, used);
+  }
   function collectGuidedSet(setId) {
     return (state.events || []).filter(function (e) {
       return e.type === "photo" && e.fields && e.fields.setId === setId;
     });
+  }
+  function normalizeGuidedPart(cfg, ev) {
+    var f = (ev && ev.fields) || {};
+    var shot = f.shot;
+    var part = f.part;
+    if (part === "distance") return "overall";
+    if (shot) return shot;
+    if (cfg.composite && (part === cfg.composite.letter || part === cfg.composite.id)) return cfg.composite.id;
+    var found = "";
+    (cfg.steps || []).forEach(function (s) {
+      if (s.id === part || s.letter === part) found = s.id;
+    });
+    return found || part || "";
   }
   function openGuidedPhoto(mode, existingSetId) {
     var cfg = GUIDED_PHOTO[mode];
@@ -1951,12 +2193,15 @@
       ts: new Date().toISOString(),
       stepIndex: -1,
       shots: {},
-      events: {}
+      events: {},
+      retaken: {},
+      legacyComposite: false,
+      captureFromCam: false
     };
     if (existingSetId) {
       var evs = collectGuidedSet(existingSetId);
       evs.forEach(function (ev) {
-        var part = ev.fields && ev.fields.part;
+        var part = normalizeGuidedPart(cfg, ev);
         if (!part) return;
         draft.events[part] = ev;
         draft.pointNo = draft.pointNo || ev.pointNo || "";
@@ -1966,18 +2211,25 @@
         draft.lat = draft.lat || ev.lat;
         draft.lon = draft.lon || ev.lon;
         draft.gpsAccuracy = draft.gpsAccuracy || ev.gpsAccuracy;
-        draft.heading = draft.heading || ev.heading;
         draft.time = ev.time || draft.time;
+        if (ev.fields && ev.fields.layout !== "v2" && (part === "overall" || part === "combo")) draft.legacyComposite = true;
       });
       var loads = evs.map(function (ev) {
-        var part = ev.fields.part;
+        var part = normalizeGuidedPart(cfg, ev);
         if (!ev.fileId) return Promise.resolve();
         return FNIdb.fileGet(ev.fileId).then(function (rec) {
           if (!rec || !rec.blob) return;
           return new Promise(function (resolve) {
             var r = new FileReader();
             r.onload = function () {
-              draft.shots[part] = { dataUrl: r.result, filename: ev.filename };
+              draft.shots[part] = {
+                dataUrl: r.result,
+                filename: ev.filename,
+                lookId: (ev.fields && ev.fields.lookId) || "",
+                lookSource: (ev.fields && ev.fields.lookSource) || "",
+                headingDeg: ev.heading || (ev.fields && ev.fields.headingDeg) || "",
+                stamped: ev.fields && ev.fields.layout === "v2" ? false : true
+              };
               resolve();
             };
             r.readAsDataURL(rec.blob);
@@ -1986,14 +2238,12 @@
       });
       Promise.all(loads).then(function () {
         guidedDraft = draft;
-        var firstMissing = 0;
-        cfg.steps.forEach(function (s, i) { if (!draft.shots[s.id] && firstMissing === 0 && i) firstMissing = i; });
         draft.stepIndex = -1;
         renderGuidedPhoto();
       });
       return;
     }
-    draft.pointNo = state.currentPoint || "";
+    draft.pointNo = lastUsedPointNo();
     guidedDraft = draft;
     renderGuidedPhoto();
   }
@@ -2001,17 +2251,84 @@
     var cfg = GUIDED_PHOTO[guidedDraft.mode];
     return cfg.steps[guidedDraft.stepIndex] || null;
   }
+  function guidedNamePreview(draft) {
+    var cfg = GUIDED_PHOTO[draft.mode];
+    var used = usedPhotoNames();
+    Object.keys(draft.events).forEach(function (part) {
+      var ev = draft.events[part];
+      if (ev && ev.filename) delete used[String(ev.filename).toLowerCase()];
+    });
+    return guidedLetterNames(draft.pointNo, cfg.letters, used);
+  }
+  function bindTagCrop(shot) {
+    var wrap = $("gCropWrap");
+    var box = $("gCropBox");
+    var img = $("gCropImg");
+    if (!wrap || !box || !img || !shot) return;
+    if (!shot.crop) shot.crop = { x: 0.08, y: 0.08, w: 0.84, h: 0.84 };
+    function apply() {
+      var c = shot.crop;
+      box.style.left = (c.x * 100) + "%";
+      box.style.top = (c.y * 100) + "%";
+      box.style.width = (c.w * 100) + "%";
+      box.style.height = (c.h * 100) + "%";
+    }
+    apply();
+    var drag = null;
+    function evPos(e) {
+      var r = wrap.getBoundingClientRect();
+      var t = (e.touches && e.touches[0]) || e;
+      return { x: (t.clientX - r.left) / r.width, y: (t.clientY - r.top) / r.height };
+    }
+    function onMove(e) {
+      if (!drag) return;
+      e.preventDefault();
+      var p = evPos(e);
+      var dx = p.x - drag.x, dy = p.y - drag.y;
+      var c = { x: drag.crop.x, y: drag.crop.y, w: drag.crop.w, h: drag.crop.h };
+      if (drag.handle === "move") { c.x += dx; c.y += dy; }
+      else {
+        if (drag.handle.indexOf("w") >= 0) { c.x += dx; c.w -= dx; }
+        if (drag.handle.indexOf("e") >= 0) { c.w += dx; }
+        if (drag.handle.indexOf("n") >= 0) { c.y += dy; c.h -= dy; }
+        if (drag.handle.indexOf("s") >= 0) { c.h += dy; }
+      }
+      c.w = Math.max(0.12, Math.min(1, c.w));
+      c.h = Math.max(0.12, Math.min(1, c.h));
+      c.x = Math.max(0, Math.min(1 - c.w, c.x));
+      c.y = Math.max(0, Math.min(1 - c.h, c.y));
+      shot.crop = c;
+      apply();
+    }
+    function onUp() {
+      drag = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    }
+    box.addEventListener("pointerdown", function (e) {
+      var handle = e.target && e.target.getAttribute && e.target.getAttribute("data-h");
+      drag = { handle: handle || "move", x: evPos(e).x, y: evPos(e).y, crop: { x: shot.crop.x, y: shot.crop.y, w: shot.crop.w, h: shot.crop.h } };
+      e.preventDefault();
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+    if ($("gCropReset")) $("gCropReset").onclick = function () {
+      shot.crop = { x: 0.08, y: 0.08, w: 0.84, h: 0.84 };
+      apply();
+    };
+  }
   function renderGuidedPhoto() {
     if (!guidedDraft) return;
     var cfg = GUIDED_PHOTO[guidedDraft.mode];
     var draft = guidedDraft;
     if (draft.stepIndex < 0) {
       openOverlay(cfg.title, "Start");
-      $("ovBody").innerHTML = '<p class="guided-lead">Enter the point number first. Description and notes are optional and are stamped on every photo \u2014 nothing is invented.</p>' +
+      var nameHint = cfg.letters.map(function (l) { return "70000" + l + ".jpg"; }).join(", ");
+      $("ovBody").innerHTML = '<p class="guided-lead">Enter the point number first. Description and notes are optional and are stamped on every photo \u2014 nothing is invented. Files are named from the point number (for example ' + esc(nameHint) + ").</p>" +
         '<div class="grid g2">' +
         fieldHtml("gPt", "Point number", draft.pointNo, { ph: "Required for the file name", list: "ctrlList", span: true }) +
         fieldHtml("gDesc", "Description", draft.description, { ph: "Optional", span: true }) +
-        fieldHtml("gNotes", "Notes", draft.notes, { ph: "Optional", span: true, type: "textarea" }) +
+        fieldHtml("gNotes", "Notes", baseUserNotes(draft.notes), { ph: "Optional", span: true, type: "textarea" }) +
         "</div>";
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="gStart">Continue</button>';
       if ($("gPt")) { $("gPt").focus(); $("gPt").select && $("gPt").select(); }
@@ -2027,101 +2344,206 @@
       };
       return;
     }
+    if (draft.stepIndex >= cfg.steps.length) {
+      renderGuidedReview();
+      return;
+    }
     var step = cfg.steps[draft.stepIndex];
     var total = cfg.steps.length;
     var n = draft.stepIndex + 1;
     var shot = draft.shots[step.id];
-    var showComment = !!(step.composite && shot);
     openOverlay(cfg.title, "Step " + n + " of " + total);
-    var html = '<p class="guided-step">Step ' + n + " of " + total + "</p>";
+    var html = '<p class="guided-step">Step ' + n + " of " + total + " \u2014 " + esc(step.letter) + "</p>";
     html += '<h2 class="guided-title">' + esc(step.title) + "</h2>";
     html += '<p class="guided-hint">' + esc(step.hint) + "</p>";
     html += '<div class="guided-preview" id="gPrev"></div>';
+    if (shot && step.crop) {
+      html += '<p class="hint">Optional: drag or resize the box to clip the tag for the combined photo. The full close-up is still saved.</p>';
+      html += '<button type="button" class="btn btn-sm" id="gCropReset">Reset clip</button>';
+    }
     html += '<div class="actions guided-actions">';
     html += '<button type="button" class="btn btn-primary" id="gCam">' + (shot ? "Retake" : "Take photo") + "</button>";
     html += '<button type="button" class="btn" id="gLib">Choose from library</button>';
     html += "</div>";
-    if (showComment) {
-      html += fieldHtml("gComment", "Comment (optional)", draft.comment, { ph: "Stamped at the bottom right of the inset photo only if you enter one", span: true, type: "textarea" });
+    if (shot) {
+      html += lookChipsHtml(shot.lookId, { id: "lookRow", ask: !shot.lookId });
     }
     $("ovBody").innerHTML = html;
     var foot = "";
     if (draft.stepIndex > 0) foot += '<button type="button" class="btn" id="gBack">Back</button>';
-    if (!step.required) foot += '<button type="button" class="btn" id="gSkip">Skip</button>';
-    var canNext = draft.stepIndex < cfg.steps.length - 1 && (shot || !step.required);
-    var requiredDone = cfg.steps.every(function (s) { return !s.required || draft.shots[s.id]; });
-    if (canNext) foot += '<button type="button" class="btn btn-primary" id="gNext">Next</button>';
-    if (requiredDone && (step.composite || draft.stepIndex === cfg.steps.length - 1 || !step.required)) {
-      foot += '<button type="button" class="btn btn-primary" id="gSave">Save photos</button>';
-    }
+    var canNext = !!shot;
+    if (canNext && draft.stepIndex < cfg.steps.length - 1) foot += '<button type="button" class="btn btn-primary" id="gNext">Next</button>';
+    if (canNext && draft.stepIndex === cfg.steps.length - 1) foot += '<button type="button" class="btn btn-primary" id="gNext">Review</button>';
     $("ovFoot").innerHTML = foot || "";
     function showPreview(url) {
-      if ($("gPrev")) $("gPrev").innerHTML = url ? '<img alt="Preview" src="' + url + '">' : "";
+      if (!$("gPrev")) return;
+      if (shot && step.crop && url) {
+        $("gPrev").innerHTML = '<div class="g-crop-wrap" id="gCropWrap"><img id="gCropImg" alt="Preview" src="' + url + '">' +
+          '<div class="g-crop-box" id="gCropBox">' +
+          '<span class="g-crop-handle" data-h="nw"></span><span class="g-crop-handle" data-h="ne"></span>' +
+          '<span class="g-crop-handle" data-h="sw"></span><span class="g-crop-handle" data-h="se"></span></div></div>';
+        bindTagCrop(shot);
+      } else {
+        $("gPrev").innerHTML = url ? '<img alt="Preview" src="' + url + '">' : "";
+      }
     }
     function applyGps(pos) {
       if (!pos || pos.lat == null || pos.lon == null) return;
       draft.lat = Number(pos.lat).toFixed(6);
       draft.lon = Number(pos.lon).toFixed(6);
       draft.gpsAccuracy = (pos.accuracy != null && isFinite(pos.accuracy)) ? String(Math.round(pos.accuracy * 10) / 10) : "";
-      draft.heading = (pos.heading != null && isFinite(pos.heading)) ? String(Math.round(pos.heading)) : "";
     }
     function capture(kind) {
+      draft.captureFromCam = kind === "cam";
       FNPlatform.getLocation().then(applyGps).catch(function () {});
+      if (kind === "cam") requestCompassPermission();
       if (kind === "lib") $("libraryInput").click();
       else $("cameraInput").click();
     }
     if ($("gCam")) $("gCam").onclick = function () { capture("cam"); };
     if ($("gLib")) $("gLib").onclick = function () { capture("lib"); };
     if ($("gBack")) $("gBack").onclick = function () {
-      if ($("gComment")) draft.comment = $("gComment").value;
       draft.stepIndex -= 1;
       renderGuidedPhoto();
     };
     if ($("gNext")) $("gNext").onclick = function () {
-      if (step.required && !draft.shots[step.id]) { toast("Take this photo first, or go back"); return; }
-      if ($("gComment")) draft.comment = $("gComment").value;
+      if (!draft.shots[step.id]) { toast("Take this photo first, or go back"); return; }
       draft.stepIndex += 1;
       renderGuidedPhoto();
     };
-    if ($("gSkip")) $("gSkip").onclick = function () {
+    bindLookChips("lookRow", function (look) {
+      if (!shot) return;
+      shot.lookId = look ? look.id : "";
+      shot.lookSource = look ? "user" : "";
+      if (!look) shot.headingDeg = "";
+      shot.dirty = true;
+    });
+    if (shot && shot.dataUrl) showPreview(shot.dataUrl);
+  }
+  function renderGuidedReview() {
+    var draft = guidedDraft;
+    var cfg = GUIDED_PHOTO[draft.mode];
+    var names = guidedNamePreview(draft);
+    var fileList = cfg.letters.map(function (l) { return names[l]; }).join(", ");
+    openOverlay(cfg.title, "Review");
+    var html = '<p class="guided-step">Review</p>';
+    html += '<h2 class="guided-title">' + esc(cfg.composite.title) + "</h2>";
+    html += '<p class="guided-hint">The combined photo is created automatically. Retake any shot before you save. The stamp, including the point number and view direction, is applied to each source photo and once on the combined photo.</p>';
+    html += '<div class="guided-preview" id="gPrev"></div>';
+    html += '<p class="hint" id="gFiles">Files: ' + esc(fileList) + "</p>";
+    html += '<div class="guided-thumbs">';
+    cfg.steps.forEach(function (s, i) {
+      var sh = draft.shots[s.id];
+      html += '<button type="button" class="guided-thumb" data-retake="' + s.id + '">';
+      if (sh && sh.dataUrl) html += '<img alt="" src="' + sh.dataUrl + '">';
+      html += '<span>' + esc(s.letter + " \u2014 " + s.title) + (sh && sh.lookId ? " \u00b7 " + esc(lookingLine(sh.lookId)) : "") + "</span></button>";
+    });
+    html += "</div>";
+    html += fieldHtml("gComment", "Comment (optional)", draft.comment, { ph: "Stamped on the combined photo only if you enter one", span: true, type: "textarea" });
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = '<button type="button" class="btn" id="gBack">Back</button><button type="button" class="btn btn-primary" id="gSave">Save photos</button>';
+    if ($("gBack")) $("gBack").onclick = function () {
       if ($("gComment")) draft.comment = $("gComment").value;
-      delete draft.shots[step.id];
-      if (draft.stepIndex < cfg.steps.length - 1) {
-        draft.stepIndex += 1;
-        renderGuidedPhoto();
-      } else {
-        saveGuidedPhotos();
-      }
+      draft.stepIndex = cfg.steps.length - 1;
+      renderGuidedPhoto();
     };
     if ($("gSave")) $("gSave").onclick = function () { saveGuidedPhotos(); };
-    if (shot && step.composite && step.insetFrom && draft.shots[step.insetFrom]) {
-      Promise.all([loadImage(shot.dataUrl), loadImage(draft.shots[step.insetFrom].dataUrl)]).then(function (imgs) {
-        return composeGuidedPhoto(imgs[0], imgs[1], photoMetaFromGuided(draft, new Date()), ($("gComment") && $("gComment").value) || draft.comment, step.insetShape, { annotate: true });
-      }).then(function (out) { showPreview(out.dataUrl); }).catch(function () { showPreview(shot.dataUrl); });
-    } else if (shot) {
-      showPreview(shot.dataUrl);
+    document.querySelectorAll("[data-retake]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        if ($("gComment")) draft.comment = $("gComment").value;
+        var id = b.getAttribute("data-retake");
+        cfg.steps.forEach(function (s, i) { if (s.id === id) draft.stepIndex = i; });
+        renderGuidedPhoto();
+      });
+    });
+    previewGuidedComposite();
+  }
+  function previewGuidedComposite() {
+    var draft = guidedDraft;
+    if (!draft) return;
+    var cfg = GUIDED_PHOTO[draft.mode];
+    var baseShot = draft.shots[cfg.composite.base];
+    if (!baseShot || !baseShot.dataUrl) {
+      if ($("gPrev")) $("gPrev").innerHTML = "";
+      return;
     }
-    if ($("gComment")) {
-      $("gComment").addEventListener("change", function () { draft.comment = $("gComment").value; });
+    var comment = ($("gComment") && $("gComment").value) || draft.comment || "";
+    loadGuidedInsets(draft, cfg).then(function (pack) {
+      var lookId = (baseShot && baseShot.lookId) || "";
+      var meta = photoStampMeta({
+        pointNo: draft.pointNo,
+        lat: draft.lat,
+        lon: draft.lon,
+        gpsAccuracy: draft.gpsAccuracy,
+        description: draft.description,
+        notes: draft.notes,
+        lookId: lookId
+      }, new Date(), lookId);
+      return composeSetPhoto(pack.baseImg, pack.insets, meta, comment, { annotate: true });
+    }).then(function (out) {
+      if ($("gPrev") && out && out.dataUrl) $("gPrev").innerHTML = '<img alt="Combined preview" src="' + out.dataUrl + '">';
+    }).catch(function () {
+      if ($("gPrev") && baseShot) $("gPrev").innerHTML = '<img alt="Preview" src="' + baseShot.dataUrl + '">';
+    });
+    if ($("gComment") && !$("gComment")._bound) {
+      $("gComment")._bound = true;
       $("gComment").addEventListener("blur", function () {
         draft.comment = $("gComment").value;
-        if (shot && step.composite && step.insetFrom && draft.shots[step.insetFrom]) {
-          Promise.all([loadImage(shot.dataUrl), loadImage(draft.shots[step.insetFrom].dataUrl)]).then(function (imgs) {
-            return composeGuidedPhoto(imgs[0], imgs[1], photoMetaFromGuided(draft, new Date()), draft.comment, step.insetShape, { annotate: true });
-          }).then(function (out) { showPreview(out.dataUrl); });
-        }
+        previewGuidedComposite();
       });
     }
+  }
+  function loadGuidedInsets(draft, cfg) {
+    var baseShot = draft.shots[cfg.composite.base];
+    return loadImage(baseShot.dataUrl).then(function (baseImg) {
+      var chain = Promise.resolve();
+      var insets = [];
+      (cfg.composite.insets || []).forEach(function (spec, i) {
+        chain = chain.then(function () {
+          var src = draft.shots[spec.from];
+          if (!src || !src.dataUrl) return;
+          return loadImage(src.dataUrl).then(function (img) {
+            insets[i] = {
+              img: img,
+              crop: spec.useCrop ? src.crop : null,
+              anchor: spec.anchor || "tl",
+              widthFrac: spec.widthFrac,
+              area: spec.area,
+              size: spec.size
+            };
+          });
+        });
+      });
+      return chain.then(function () { return { baseImg: baseImg, insets: insets.filter(Boolean) }; });
+    });
   }
   function handleGuidedPhotoFile(file) {
     if (!file || !guidedDraft) return;
     var draft = guidedDraft;
     var step = guidedStep();
     if (!step) return;
+    var fromCam = !!draft.captureFromCam;
+    draft.captureFromCam = false;
     var reader = new FileReader();
     reader.onload = function () {
-      draft.shots[step.id] = { dataUrl: reader.result };
-      renderGuidedPhoto();
+      prepareCapturedDataUrl(reader.result).then(function (raw) {
+        var prev = draft.shots[step.id] || {};
+        var shot = { dataUrl: raw.dataUrl, crop: step.crop ? (prev.crop || { x: 0.08, y: 0.08, w: 0.84, h: 0.84 }) : null, lookId: "", lookSource: "", headingDeg: "" };
+        draft.shots[step.id] = shot;
+        draft.retaken[step.id] = true;
+        var wait = fromCam ? readCompassHeading() : Promise.resolve(null);
+        return wait.then(function (compass) {
+          if (fromCam && compass && compass.deg != null) {
+            var look = lookFromHeading(compass.deg);
+            if (look) {
+              shot.lookId = look.id;
+              shot.lookSource = "compass";
+              shot.headingDeg = String(Math.round(compass.deg));
+            }
+          }
+          renderGuidedPhoto();
+        });
+      }).catch(function () { toast("Could not read that photo"); });
     };
     reader.readAsDataURL(file);
   }
@@ -2136,57 +2558,65 @@
     if (!pt) { toast("Enter a point number for the file name"); return; }
     draft.pointNo = pt;
     var when = new Date();
-    var meta = photoMetaFromGuided(draft, when);
     var used = usedPhotoNames();
     Object.keys(draft.events).forEach(function (part) {
       var ev = draft.events[part];
       if (ev && ev.filename) delete used[String(ev.filename).toLowerCase()];
     });
-    var names = {};
-    Object.keys(draft.events).forEach(function (part) {
-      if (draft.events[part] && draft.events[part].filename && draft.shots[part]) names[part] = draft.events[part].filename;
-    });
-    var fresh = guidedNames(pt, draft.mode, used);
-    cfg.steps.forEach(function (s) { if (!names[s.id] && draft.shots[s.id]) names[s.id] = fresh[s.id]; });
+    var names = guidedLetterNames(pt, cfg.letters, used);
+    var fileList = "Files: " + cfg.letters.map(function (l) { return names[l]; }).join(", ");
     var warn = warnIfPointIssue(pt);
+    var skipNewComposite = draft.legacyComposite && !draft.retaken[cfg.composite.base];
     var chain = Promise.resolve();
     var saved = 0;
-    cfg.steps.forEach(function (s) {
-      if (!draft.shots[s.id]) {
-        if (draft.events[s.id] && !s.required) {
-          /* skipped optional extra on a new take: leave an existing extra alone when editing, remove only if they skipped a new one */
-        }
-        return;
-      }
-      chain = chain.then(function () { return loadImage(draft.shots[s.id].dataUrl); }).then(function (baseImg) {
-        var work = Promise.resolve(null);
-        if (s.composite && s.insetFrom && draft.shots[s.insetFrom]) {
-          work = loadImage(draft.shots[s.insetFrom].dataUrl).then(function (insetImg) {
-            return composeGuidedPhoto(baseImg, insetImg, meta, s.composite ? draft.comment : "", s.insetShape, { annotate: true });
-          });
-        } else {
-          work = drawWatermark(baseImg, meta, { annotate: true });
-        }
+    function putShot(partId, letter, dataUrl, lookId, headingDeg, isComposite) {
+      return loadImage(dataUrl).then(function (img) {
+        var meta = photoStampMeta({
+          pointNo: pt,
+          lat: draft.lat,
+          lon: draft.lon,
+          gpsAccuracy: draft.gpsAccuracy,
+          description: draft.description,
+          notes: draft.notes,
+          lookId: lookId,
+          heading: headingDeg
+        }, when, lookId);
+        var looking = lookingLine(lookId);
+        var work = isComposite ? Promise.resolve({ dataUrl: dataUrl, blob: null }) : drawWatermark(img, meta, { annotate: true });
         return work.then(function (out) {
+          if (isComposite) {
+            return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (b) {
+              out.blob = b;
+              return out;
+            });
+          }
+          return out;
+        }).then(function (out) {
           if (!out || !out.blob) throw new Error("encode");
-          var ev = draft.events[s.id] || { id: uid(), type: "photo", ts: when.toISOString() };
+          var ev = draft.events[partId] || { id: uid(), type: "photo", ts: when.toISOString() };
           ev.time = draft.time || nowTime();
           ev.ts = ev.ts || when.toISOString();
           ev.pointNo = pt;
           ev.code = draft.description || "";
-          ev.notes = draft.notes || "";
+          ev.notes = notesWithLooking(draft.notes, looking, fileList);
           ev.lat = draft.lat || ev.lat || "";
           ev.lon = draft.lon || ev.lon || "";
           ev.gpsAccuracy = draft.gpsAccuracy || ev.gpsAccuracy || "";
-          ev.heading = draft.heading || ev.heading || "";
+          ev.heading = headingDeg || ev.heading || "";
           ev.fields = ev.fields || {};
           ev.fields.photoMode = draft.mode;
-          ev.fields.part = s.id;
+          ev.fields.part = letter;
+          ev.fields.shot = partId;
           ev.fields.setId = draft.setId;
           ev.fields.description = draft.description || "";
           ev.fields.type = cfg.type;
-          if (s.composite) ev.fields.comment = (draft.comment || "").trim();
-          ev.filename = names[s.id];
+          ev.fields.layout = "v2";
+          ev.fields.lookId = lookId || "";
+          ev.fields.lookSource = (draft.shots[partId] && draft.shots[partId].lookSource) || (isComposite && draft.shots[cfg.composite.base] && draft.shots[cfg.composite.base].lookSource) || "";
+          ev.fields.headingDeg = headingDeg || "";
+          ev.fields.looking = looking;
+          if (isComposite) ev.fields.comment = (draft.comment || "").trim();
+          ev.filename = names[letter];
           ev.fileId = ev.fileId || ("photo-" + ev.id);
           ev.type = "photo";
           ev.warnOutside = warn.outside;
@@ -2197,15 +2627,57 @@
           });
         });
       });
+    }
+    cfg.steps.forEach(function (s) {
+      if (!draft.shots[s.id] || !draft.shots[s.id].dataUrl) return;
+      var ev0 = draft.events[s.id];
+      var rewrite = draft.retaken[s.id] || !ev0;
+      if (!rewrite) {
+        ev0.notes = notesWithLooking(draft.notes, lookingLine(draft.shots[s.id].lookId), fileList);
+        ev0.pointNo = pt;
+        ev0.filename = ev0.filename || names[s.letter];
+        upsertEvent(ev0);
+        saved++;
+        return;
+      }
+      chain = chain.then(function () {
+        return putShot(s.id, s.letter, draft.shots[s.id].dataUrl, draft.shots[s.id].lookId, draft.shots[s.id].headingDeg, false);
+      });
     });
+    var anyRetake = cfg.steps.some(function (s) { return draft.retaken[s.id]; });
+    var hasCombo = !!draft.events[cfg.composite.id];
+    if (!skipNewComposite && (anyRetake || !hasCombo)) {
+      chain = chain.then(function () {
+        return loadGuidedInsets(draft, cfg).then(function (pack) {
+          var baseShot = draft.shots[cfg.composite.base] || {};
+          var lookId = baseShot.lookId || "";
+          var meta = photoStampMeta({
+            pointNo: pt,
+            lat: draft.lat,
+            lon: draft.lon,
+            gpsAccuracy: draft.gpsAccuracy,
+            description: draft.description,
+            notes: draft.notes,
+            lookId: lookId,
+            heading: baseShot.headingDeg
+          }, when, lookId);
+          return composeSetPhoto(pack.baseImg, pack.insets, meta, draft.comment || "", { annotate: true }).then(function (out) {
+            if (!out || !out.dataUrl) throw new Error("encode");
+            return putShot(cfg.composite.id, cfg.composite.letter, out.dataUrl, lookId, baseShot.headingDeg, true);
+          });
+        });
+      });
+    }
     chain.then(function () {
       setCurrentPoint(pt);
       guidedDraft = null;
       closeOverlay();
       toast("Saved " + saved + " " + cfg.title.toLowerCase() + (saved === 1 ? "" : "s"));
-    }).catch(function () { toast("Could not save those photos"); });
+    }).catch(function (err) {
+      console.error(err);
+      toast("Could not save those photos");
+    });
   }
-
 
   function openPhoto(existing) {
     if (existing && existing.fields && (existing.fields.photoMode === "pole" || existing.fields.photoMode === "monument")) {
@@ -2214,8 +2686,8 @@
     }
     if (!existing) {
       openOverlay("Photo", "Point number");
-      var last = state.currentPoint || "";
-      $("ovBody").innerHTML = '<p class="hint">Enter the point number first. The photo is named from it (1045_1.jpg, 1045_2.jpg, \u2026). The last point used is filled in when there is one \u2014 nothing is invented.</p>' +
+      var last = lastUsedPointNo();
+      $("ovBody").innerHTML = '<p class="hint">Enter the point number first. The photo is named from it (1045_1.jpg, 1045_2.jpg, …). The last point used is filled in when there is one — nothing is invented.</p>' +
         fieldHtml("pPromptPt", "Point number", last, { ph: "e.g. 1045", list: "ctrlList", span: true });
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="pPromptGo">Continue</button>';
       if ($("pPromptPt")) { $("pPromptPt").focus(); $("pPromptPt").select && $("pPromptPt").select(); }
@@ -2233,18 +2705,21 @@
   function openPhotoForm(ev, isEdit) {
     photoDraft = ev;
     openOverlay("Photo", isEdit ? "Edit" : "New");
-    var gpsLine = ev.lat && ev.lon ? (ev.lat + ", " + ev.lon + (ev.gpsAccuracy ? " \u00b1" + ev.gpsAccuracy + " m" : "") + (ev.heading ? "  Hdg " + ev.heading : "")) : "";
+    ev.fields = ev.fields || {};
+    var gpsLine = ev.lat && ev.lon ? (ev.lat + ", " + ev.lon + (ev.gpsAccuracy ? " ±" + ev.gpsAccuracy + " m" : "")) : "";
+    var lookId = ev.fields.lookId || "";
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("pTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("pPt", "Point no.", ev.pointNo, { ph: "File name uses this, e.g. 1045_1.jpg", list: "ctrlList" }) +
       fieldHtml("pCode", "Code / description", ev.code || (ev.fields && ev.fields.code) || "", { ph: "Feature code or short description" }) +
-      fieldHtml("pNote", "Short note", ev.notes, { span: true }) +
+      fieldHtml("pNote", "Short note", baseUserNotes(ev.notes), { span: true }) +
       '</div><div class="photo-preview" id="pPrev"></div>' +
+      lookChipsHtml(lookId, { id: "lookRow", ask: !lookId }) +
       '<div class="actions"><button type="button" class="btn btn-primary" id="pCam">Take photo</button>' +
       '<button type="button" class="btn" id="pLib">Choose from library</button>' +
       '<button type="button" class="btn" id="pGps">Add GPS</button></div>' +
       '<p class="hint" id="pGpsLine">' + esc(gpsLine) + "</p>" +
-      '<p class="hint">The file is named from the point (1045_1.jpg, 1045_2.jpg, \u2026). The stamp includes job, date/time, point, code, GPS, heading, crew, and note when those are known \u2014 never invented.</p>';
+      '<p class="hint">The file is named from the point (1045_1.jpg, 1045_2.jpg, …). The stamp includes job, date/time, point number, view direction (for example Looking North), code, GPS, crew, and note when those are known — never invented.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="pSave">Save photo</button>';
     function showPrev(url) {
       $("pPrev").innerHTML = url ? '<img alt="Photo preview" src="' + url + '">' : "";
@@ -2259,23 +2734,67 @@
       ev.lat = Number(pos.lat).toFixed(6);
       ev.lon = Number(pos.lon).toFixed(6);
       ev.gpsAccuracy = (pos.accuracy != null && isFinite(pos.accuracy)) ? String(Math.round(pos.accuracy * 10) / 10) : "";
-      ev.heading = (pos.heading != null && isFinite(pos.heading)) ? String(Math.round(pos.heading)) : "";
       var line = ev.lat + ", " + ev.lon;
-      if (ev.gpsAccuracy) line += " \u00b1" + ev.gpsAccuracy + " m";
-      if (ev.heading) line += "  Hdg " + ev.heading + "\u00b0";
+      if (ev.gpsAccuracy) line += " ±" + ev.gpsAccuracy + " m";
       if ($("pGpsLine")) $("pGpsLine").textContent = line;
     }
+    function restampPhotoDraft() {
+      if (!ev._rawDataUrl) return Promise.resolve();
+      ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
+      ev.code = $("pCode") ? $("pCode").value : ev.code;
+      ev.notes = $("pNote") ? $("pNote").value : ev.notes;
+      ev.fields = ev.fields || {};
+      var looking = lookingLine(ev.fields.lookId);
+      var meta = photoStampMeta({
+        pointNo: ev.pointNo,
+        lat: ev.lat,
+        lon: ev.lon,
+        gpsAccuracy: ev.gpsAccuracy,
+        code: ev.code,
+        description: ev.code,
+        notes: ev.notes,
+        lookId: ev.fields.lookId,
+        heading: ev.fields.headingDeg
+      }, ev._when || new Date(), ev.fields.lookId);
+      return loadImage(ev._rawDataUrl).then(function (img) {
+        return drawWatermark(img, meta, { annotate: true });
+      }).then(function (out) {
+        if (!out || !out.blob) throw new Error("encode");
+        ev._when = ev._when || new Date();
+        var name = ev.filename || buildPhotoName(ev.pointNo, ev._when);
+        ev.filename = name;
+        ev.fileId = ev.fileId || ("photo-" + ev.id);
+        ev.ts = ev.ts || ev._when.toISOString();
+        ev.fields.looking = looking;
+        return FNIdb.filePut({ id: ev.fileId, kind: "photo", name: name, type: "image/jpeg", blob: out.blob }).then(function () {
+          if ($("pPrev")) $("pPrev").innerHTML = '<img alt="Watermarked preview" src="' + out.dataUrl + '">';
+        });
+      }).catch(function () { toast("Could not watermark that photo"); });
+    }
+    ev._fromCam = false;
     $("pCam").onclick = function () {
       ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
       if (!String(ev.pointNo || "").trim()) { toast("Enter a point number first"); return; }
+      ev._fromCam = true;
+      requestCompassPermission();
       FNPlatform.getLocation().then(applyFix).catch(function () {});
       $("cameraInput").click();
     };
     $("pLib").onclick = function () {
       ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
       if (!String(ev.pointNo || "").trim()) { toast("Enter a point number first"); return; }
+      ev._fromCam = false;
       $("libraryInput").click();
     };
+    bindLookChips("lookRow", function (look) {
+      ev.fields = ev.fields || {};
+      ev.fields.lookId = look ? look.id : "";
+      ev.fields.lookSource = look ? "user" : "";
+      if (!look) ev.fields.headingDeg = "";
+      ev.heading = ev.fields.headingDeg || ev.heading || "";
+      restampPhotoDraft();
+    });
+    ev._restamp = restampPhotoDraft;
     $("pGps").onclick = function () {
       FNPlatform.getLocation().then(applyFix).catch(function () { toast("Location unavailable"); });
     };
@@ -2283,9 +2802,10 @@
       ev.time = $("pTime").value;
       ev.pointNo = $("pPt").value;
       ev.code = $("pCode") ? $("pCode").value : ev.code;
-      ev.notes = $("pNote") ? $("pNote").value : ev.notes;
       ev.fields = ev.fields || {};
+      ev.notes = notesWithLooking($("pNote") ? $("pNote").value : ev.notes, lookingLine(ev.fields.lookId));
       ev.fields.code = ev.code || "";
+      ev.heading = ev.fields.headingDeg || ev.heading || "";
       ev.type = "photo";
       if (!String(ev.pointNo || "").trim()) { toast("Enter a point number for the photo name"); return; }
       if (!ev.fileId) { toast("Take or choose a photo first"); return; }
@@ -2300,47 +2820,44 @@
     if (guidedDraft) { handleGuidedPhotoFile(file); return; }
     if (!file || !photoDraft) return;
     var ev = photoDraft;
+    var fromCam = !!ev._fromCam;
+    ev._fromCam = false;
     var reader = new FileReader();
     reader.onload = function () {
-      var img = new Image();
-      img.onload = function () {
-        var when = new Date();
-        ev.time = $("pTime") ? $("pTime").value || nowTime() : nowTime();
-        ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
-        if (!String(ev.pointNo || "").trim()) { toast("Enter a point number for the photo name"); return; }
-        ev.code = $("pCode") ? $("pCode").value : ev.code;
-        ev.notes = $("pNote") ? $("pNote").value : ev.notes;
-        ev.fields = ev.fields || {};
-        ev.fields.code = ev.code || "";
-        var gps = "";
-        if (ev.lat && ev.lon) {
-          gps = ev.lat + ", " + ev.lon;
-          if (ev.gpsAccuracy) gps += " \u00b1" + ev.gpsAccuracy + " m";
-        }
-        var meta = {
-          jobNo: state.header.jobNo || "",
-          pointNo: ev.pointNo || "",
-          dateTime: when.toLocaleString(),
-          crew: [state.header.partyChief, state.header.crew].filter(Boolean).join(" \u00b7 "),
-          gps: gps,
-          heading: ev.heading ? ev.heading + "\u00b0" : "",
-          code: ev.code || "",
-          note: ev.notes || "",
-          description: ev.code || ev.notes || ""
-        };
-        drawWatermark(img, meta).then(function (out) {
-          var name = buildPhotoName(ev.pointNo, when);
-          ev.filename = name;
-          ev.fileId = ev.fileId || ("photo-" + ev.id);
-          ev.ts = when.toISOString();
-          return FNIdb.filePut({ id: ev.fileId, kind: "photo", name: name, type: "image/jpeg", blob: out.blob }).then(function () {
-            var prev = $("pPrev");
-            if (prev) prev.innerHTML = '<img alt="Watermarked preview" src="' + out.dataUrl + '">';
-            toast("Watermarked as " + name);
-          });
-        }).catch(function () { toast("Could not watermark that photo"); });
-      };
-      img.src = reader.result;
+      ev.time = $("pTime") ? $("pTime").value || nowTime() : nowTime();
+      ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
+      if (!String(ev.pointNo || "").trim()) { toast("Enter a point number for the photo name"); return; }
+      ev.code = $("pCode") ? $("pCode").value : ev.code;
+      ev.notes = $("pNote") ? $("pNote").value : ev.notes;
+      ev.fields = ev.fields || {};
+      ev.fields.code = ev.code || "";
+      ev._when = new Date();
+      prepareCapturedDataUrl(reader.result).then(function (raw) {
+        ev._rawDataUrl = raw.dataUrl;
+        var wait = fromCam ? readCompassHeading() : Promise.resolve(null);
+        return wait.then(function (compass) {
+          if (fromCam && compass && compass.deg != null) {
+            var look = lookFromHeading(compass.deg);
+            if (look && ev.fields.lookSource !== "user") {
+              ev.fields.lookId = look.id;
+              ev.fields.lookSource = "compass";
+              ev.fields.headingDeg = String(Math.round(compass.deg));
+              ev.heading = ev.fields.headingDeg;
+            }
+          }
+          if ($("lookRow")) {
+            var selected = ev.fields.lookId || "";
+            $("lookRow").querySelectorAll("[data-look]").forEach(function (x) {
+              x.classList.toggle("on", (x.getAttribute("data-look") || "") === selected);
+            });
+            var hint = $("lookRow").querySelector(".look-hint");
+            if (hint && !selected) hint.textContent = "Which way is the photo looking? Tap a direction, or skip — nothing is filled in for you.";
+          }
+          if (typeof ev._restamp === "function") return ev._restamp();
+        });
+      }).then(function () {
+        if (ev.filename) toast("Watermarked as " + ev.filename);
+      }).catch(function () { toast("Could not watermark that photo"); });
     };
     reader.readAsDataURL(file);
   }
@@ -3556,7 +4073,7 @@
         }
       }
       if (ev.filename) body += "<div>File " + esc(ev.filename) + "</div>";
-      if (ev.type === "sketch") body += '<div class="muted">Legend: Control point; Monument found; Monument set; Existing pole; New pole; Tree; Utility box / vault; SD manhole; SS manhole; WT manhole; Miscellaneous; Guy anchor; Line and Circle (solid or dashed). Poles may show Point #, Pole #, and Location #. The saved PNG includes this legend.</div>';
+      if (ev.type === "sketch") body += '<div class="muted">The saved PNG includes the full sketch legend (poles, guys, electric, gas, and survey marks). Point symbols may show Point #, Pole #, and Location #. An X over a symbol means it is to be removed.</div>';
       if (ev.warnOutside || ev.warnDuplicate) body += '<div class="muted">Point-number warning on this entry.</div>';
       if (ev.importedFrom) body += '<div class="muted">Imported from ' + esc(ev.importedFrom) + "</div>";
       body += "</div>";
@@ -3886,19 +4403,83 @@
       upsertEvent(ev); closeOverlay();
     };
   }
-  var SKETCH_SYMBOLS = [
-    { id: "control", label: "Control point" },
-    { id: "monFound", label: "Monument found" },
-    { id: "monSet", label: "Monument set" },
-    { id: "poleExist", label: "Existing pole" },
-    { id: "poleNew", label: "New pole" },
-    { id: "tree", label: "Tree" },
-    { id: "vault", label: "Utility box / vault" },
-    { id: "mhSD", label: "SD manhole" },
-    { id: "mhSS", label: "SS manhole" },
-    { id: "mhWT", label: "WT manhole" },
-    { id: "misc", label: "Miscellaneous" }
+  var SKETCH_POLE_KINDS = { poleExist: 1, poleNew: 1, poleForeign: 1, poleStub: 1, poleTrans: 1, poleLight: 1 };
+  var SKETCH_GUY_STYLES = [
+    { id: "anchor", label: "Anchor guy" },
+    { id: "head", label: "Head guy" },
+    { id: "arm", label: "Arm / pole-top guy" },
+    { id: "brace", label: "Push brace" }
   ];
+  var SKETCH_SYMBOL_CATS = [
+    { id: "poles", label: "Poles", items: [
+      { id: "poleNew", label: "New pole" },
+      { id: "poleExist", label: "Existing pole" },
+      { id: "poleForeign", label: "Foreign pole" },
+      { id: "poleStub", label: "Stub pole" },
+      { id: "poleTrans", label: "Transmission pole" },
+      { id: "poleLight", label: "Streetlight" }
+    ]},
+    { id: "guys", label: "Guys", items: [
+      { id: "guy:anchor", label: "Anchor guy", tool: "guy", style: "anchor" },
+      { id: "guy:head", label: "Head guy", tool: "guy", style: "head" },
+      { id: "guy:arm", label: "Arm / pole-top guy", tool: "guy", style: "arm" },
+      { id: "guy:brace", label: "Push brace", tool: "guy", style: "brace" }
+    ]},
+    { id: "electric", label: "Electric", items: [
+      { id: "xfmrOh1", label: "OH transformer, 1-phase" },
+      { id: "xfmrOh3", label: "OH transformer, 3-phase" },
+      { id: "xfmrPad1", label: "Pad transformer, 1-phase" },
+      { id: "xfmrPad3", label: "Pad transformer, 3-phase" },
+      { id: "handhole", label: "Handhole" },
+      { id: "manhole", label: "Manhole" },
+      { id: "ugVault", label: "Vault / cabinet" },
+      { id: "pedestal", label: "Meter pedestal" },
+      { id: "servicePt", label: "Service point" }
+    ]},
+    { id: "gas", label: "Gas", items: [
+      { id: "gasMeter", label: "Gas meter" },
+      { id: "gasValve", label: "Gas valve" },
+      { id: "gasRiser", label: "Gas riser" }
+    ]},
+    { id: "survey", label: "Survey", items: [
+      { id: "control", label: "Control point" },
+      { id: "monFound", label: "Monument found" },
+      { id: "monSet", label: "Monument set" }
+    ]},
+    { id: "other", label: "Other", items: [
+      { id: "tree", label: "Tree" },
+      { id: "vault", label: "Utility box / vault" },
+      { id: "mhSD", label: "SD manhole" },
+      { id: "mhSS", label: "SS manhole" },
+      { id: "mhWT", label: "WT manhole" },
+      { id: "misc", label: "Miscellaneous" }
+    ]}
+  ];
+  var SKETCH_SYMBOLS = [];
+  SKETCH_SYMBOL_CATS.forEach(function (cat) {
+    cat.items.forEach(function (it) {
+      if (!it.tool) SKETCH_SYMBOLS.push({ id: it.id, label: it.label, cat: cat.id });
+    });
+  });
+  var SKETCH_RECENT_KEY = "fn-sketch-recent-v1";
+  function sketchRecentIds() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(SKETCH_RECENT_KEY) || "[]");
+      return Array.isArray(raw) ? raw.filter(function (id) { return typeof id === "string"; }).slice(0, 8) : [];
+    } catch (e) { return []; }
+  }
+  function sketchRemember(id) {
+    if (!id) return;
+    var next = [id].concat(sketchRecentIds().filter(function (x) { return x !== id; })).slice(0, 8);
+    try { localStorage.setItem(SKETCH_RECENT_KEY, JSON.stringify(next)); } catch (e) {}
+  }
+  function sketchItemById(id) {
+    var found = null;
+    SKETCH_SYMBOL_CATS.forEach(function (cat) {
+      cat.items.forEach(function (it) { if (it.id === id) found = it; });
+    });
+    return found;
+  }
   function sketchSetStroke(ctx, dashed, width) {
     ctx.strokeStyle = "#111";
     ctx.fillStyle = "#111";
@@ -3996,6 +4577,118 @@
     } else if (kind === "vault") {
       ctx.strokeRect(-s * 0.95, -s * 0.7, s * 1.9, s * 1.4);
       ctx.strokeRect(-s * 0.65, -s * 0.4, s * 1.3, s * 0.8);
+    } else if (kind === "poleForeign") {
+      circ(false, s * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.62, -s * 0.62);
+      ctx.lineTo(s * 0.62, s * 0.62);
+      ctx.stroke();
+    } else if (kind === "poleStub") {
+      var stub = s * 0.75;
+      ctx.strokeRect(-stub, -stub, stub * 2, stub * 2);
+    } else if (kind === "poleTrans") {
+      circ(false, s * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(-s * 1.05, -s * 0.28);
+      ctx.lineTo(s * 1.05, -s * 0.28);
+      ctx.moveTo(-s * 1.05, s * 0.28);
+      ctx.lineTo(s * 1.05, s * 0.28);
+      ctx.stroke();
+    } else if (kind === "poleLight") {
+      circ(false, s * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.7, -s * 0.15);
+      ctx.lineTo(s * 1.25, -s * 0.55);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(s * 1.42, -s * 0.68, s * 0.28, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (kind === "xfmrOh1") {
+      circ(false, s * 0.38);
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.15);
+      ctx.lineTo(s * 0.72, -s * 0.05);
+      ctx.lineTo(-s * 0.72, -s * 0.05);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (kind === "xfmrOh3") {
+      circ(false, s * 0.32);
+      var bx = s * 0.7;
+      ctx.strokeRect(-bx, -s * 1.15, bx * 2, s * 0.95);
+      ctx.beginPath();
+      ctx.moveTo(-bx, -s * 1.15);
+      ctx.lineTo(bx, -s * 0.2);
+      ctx.moveTo(bx, -s * 1.15);
+      ctx.lineTo(-bx, -s * 0.2);
+      ctx.stroke();
+    } else if (kind === "xfmrPad1" || kind === "xfmrPad3") {
+      var p = s * 0.85;
+      ctx.strokeRect(-p, -p, p * 2, p * 2);
+      ctx.beginPath();
+      ctx.moveTo(-p, -p);
+      ctx.lineTo(p, p);
+      if (kind === "xfmrPad3") { ctx.moveTo(p, -p); ctx.lineTo(-p, p); }
+      ctx.stroke();
+    } else if (kind === "handhole") {
+      var hh = s * 0.75;
+      ctx.setLineDash([Math.max(2, s * 0.28), Math.max(1.5, s * 0.18)]);
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(-hh, -hh, hh * 2, hh * 2, s * 0.2);
+      else ctx.rect(-hh, -hh, hh * 2, hh * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (kind === "manhole") {
+      ctx.setLineDash([Math.max(2, s * 0.3), Math.max(1.5, s * 0.2)]);
+      circ(false, s);
+      ctx.setLineDash([]);
+      circ(false, s * 0.45);
+    } else if (kind === "ugVault") {
+      ctx.setLineDash([Math.max(2, s * 0.3), Math.max(1.5, s * 0.2)]);
+      var vw = s * 1.15, vh = s * 0.75;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(-vw, -vh, vw * 2, vh * 2, s * 0.18);
+      else ctx.rect(-vw, -vh, vw * 2, vh * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (kind === "pedestal") {
+      ctx.strokeRect(-s * 0.45, -s * 0.15, s * 0.9, s * 1.05);
+      ctx.strokeRect(-s * 0.55, -s * 0.85, s * 1.1, s * 0.7);
+    } else if (kind === "servicePt") {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.9);
+      ctx.lineTo(s * 0.85, 0);
+      ctx.lineTo(0, s * 0.9);
+      ctx.lineTo(-s * 0.85, 0);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (kind === "gasMeter") {
+      var gm = s * 0.8;
+      ctx.strokeRect(-gm, -gm, gm * 2, gm * 2);
+      ctx.font = "bold " + Math.max(8, Math.round(s * 0.95)) + "px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("M", 0, s * 0.05);
+    } else if (kind === "gasValve") {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.95, -s * 0.55);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(-s * 0.95, s * 0.55);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(s * 0.95, -s * 0.55);
+      ctx.lineTo(0, 0);
+      ctx.lineTo(s * 0.95, s * 0.55);
+      ctx.closePath();
+      ctx.stroke();
+    } else if (kind === "gasRiser") {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, s * 0.85);
+      ctx.lineTo(s * 0.55, s * 0.85);
+      ctx.moveTo(0, s * 0.85);
+      ctx.lineTo(0, -s * 0.25);
+      ctx.stroke();
+      circ(false, s * 0.38);
     } else if (kind === "guyAnchor") {
       var r = s * 0.55;
       ctx.beginPath();
@@ -4047,11 +4740,14 @@
     return lines;
   }
   function isPoleSymbol(obj) {
-    return obj && obj.type === "symbol" && (obj.kind === "poleExist" || obj.kind === "poleNew");
+    return obj && obj.type === "symbol" && !!SKETCH_POLE_KINDS[obj.kind];
+  }
+  function isPointSymbol(obj) {
+    return obj && obj.type === "symbol" && obj.kind;
   }
   function annotationKind(obj) {
     if (!obj) return "";
-    if (isPoleSymbol(obj) && poleNoteLines(obj).length) return "pole";
+    if (isPointSymbol(obj) && poleNoteLines(obj).length) return "pole";
     if (obj.type === "symbol" && String(obj.label || "").trim()) return "symbol";
     if (obj.type === "text" && String(obj.text || "").trim()) return "text";
     return "";
@@ -4343,11 +5039,65 @@
     for (k in obj) if (Object.prototype.hasOwnProperty.call(obj, k) && k.charAt(0) !== "_") c[k] = obj[k];
     return c;
   }
-  function drawGuyAnchorAt(ctx, x, y, size, angle) {
+  function drawGuyEnd(ctx, x, y, size, angle, style) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle || 0);
-    drawSketchSymbol(ctx, "guyAnchor", 0, 0, size || 12, "");
+    var s = size || 14;
+    ctx.strokeStyle = "#111";
+    ctx.fillStyle = "#111";
+    ctx.lineWidth = Math.max(1.1, s * 0.1);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash([]);
+    if (style === "head") {
+      ctx.beginPath();
+      ctx.moveTo(s * 0.95, 0);
+      ctx.lineTo(-s * 0.4, -s * 0.72);
+      ctx.lineTo(-s * 0.4, s * 0.72);
+      ctx.closePath();
+      ctx.fill();
+    } else if (style === "arm") {
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.9);
+      ctx.lineTo(0, s * 0.9);
+      ctx.moveTo(-s * 0.1, -s * 0.9);
+      ctx.lineTo(s * 0.65, -s * 0.9);
+      ctx.moveTo(-s * 0.1, s * 0.9);
+      ctx.lineTo(s * 0.65, s * 0.9);
+      ctx.stroke();
+    } else if (style === "brace") {
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.15, -s * 0.9);
+      ctx.lineTo(s * 0.95, 0);
+      ctx.lineTo(-s * 0.15, s * 0.9);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.15, -s * 0.9);
+      ctx.lineTo(-s * 0.15, s * 0.9);
+      ctx.stroke();
+    } else {
+      /* Original hook for an anchor guy — not a vendor mark. */
+      ctx.beginPath();
+      ctx.arc(s * 0.05, s * 0.08, s * 0.52, -Math.PI * 0.9, Math.PI * 0.7, false);
+      ctx.quadraticCurveTo(-s * 0.05, s * 1.15, -s * 0.55, s * 0.7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function drawRemovedMark(ctx, x, y, s) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = "#111";
+    ctx.lineWidth = Math.max(1.3, (s || 18) * 0.14);
+    ctx.lineCap = "round";
+    ctx.setLineDash([]);
+    var a = (s || 18) * 1.15;
+    ctx.beginPath();
+    ctx.moveTo(-a, -a); ctx.lineTo(a, a);
+    ctx.moveTo(a, -a); ctx.lineTo(-a, a);
+    ctx.stroke();
     ctx.restore();
   }
   var SKETCH_SIZE_SCALE = { s: 0.7, m: 1, l: 1.45 };
@@ -4388,7 +5138,7 @@
       var ex = obj.x2, ey = obj.y2;
       if (obj.type === "guy") {
         lw = obj.width || Math.max(1.4, asize * 0.1);
-        var rad = asize * 0.55;
+        var rad = asize * ((obj.guyStyle === "head" || obj.guyStyle === "brace") ? 0.45 : 0.55);
         ex = obj.x2 - Math.cos(ang) * rad;
         ey = obj.y2 - Math.sin(ang) * rad;
       }
@@ -4398,7 +5148,7 @@
       ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (obj.type === "guy") drawGuyAnchorAt(ctx, obj.x2, obj.y2, asize, ang);
+      if (obj.type === "guy") drawGuyEnd(ctx, obj.x2, obj.y2, asize, ang, obj.guyStyle || "anchor");
       return;
     }
     if (obj.type === "circle") {
@@ -4415,7 +5165,25 @@
     }
     if (obj.type === "symbol") {
       drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "");
+      if (obj.removed) drawRemovedMark(ctx, obj.x, obj.y, obj.size || 18);
     }
+  }
+  function sketchLegendItems() {
+    var items = SKETCH_SYMBOLS.map(function (s) { return { kind: s.id, label: s.label, type: "symbol" }; });
+    SKETCH_GUY_STYLES.forEach(function (g) {
+      items.push({ kind: "guy:" + g.id, label: g.label, type: "guy", style: g.id });
+    });
+    items.push({ kind: "removed", label: "To be removed", type: "removed" });
+    items.push({ kind: "lineSolid", label: "Line (solid)", type: "line", dashed: false });
+    items.push({ kind: "lineDash", label: "Line (dashed)", type: "line", dashed: true });
+    items.push({ kind: "circSolid", label: "Circle (solid)", type: "circ", dashed: false });
+    items.push({ kind: "circDash", label: "Circle (dashed)", type: "circ", dashed: true });
+    return items;
+  }
+  function sketchLegendHeight(w) {
+    var n = sketchLegendItems().length;
+    var cols = w >= 760 ? 6 : (w >= 560 ? 5 : 4);
+    return 30 + Math.ceil(n / cols) * 26 + 20;
   }
   function drawSketchLegend(ctx, x, y, w, h) {
     ctx.save();
@@ -4433,53 +5201,59 @@
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillText("Legend", x + 8, y + 6);
-    var items = SKETCH_SYMBOLS.slice();
-    var styles = [
-      { kind: "guy", label: "Guy anchor" },
-      { kind: "lineSolid", label: "Line (solid)" },
-      { kind: "lineDash", label: "Line (dashed)" },
-      { kind: "circSolid", label: "Circle (solid)" },
-      { kind: "circDash", label: "Circle (dashed)" }
-    ];
-    var all = items.concat(styles);
-    var cols = 5;
+    var all = sketchLegendItems();
+    var cols = w >= 760 ? 6 : (w >= 560 ? 5 : 4);
     var cellW = (w - 16) / cols;
     var top = y + 24;
-    var rowH = (h - 32) / Math.ceil(all.length / cols);
+    var rowH = 26;
     all.forEach(function (it, i) {
       var c = i % cols, r = Math.floor(i / cols);
       var cx = x + 8 + c * cellW + 12;
       var cy = top + r * rowH + 10;
-      if (it.kind === "guy") {
-        sketchSetStroke(ctx, false, 1.3);
+      if (it.type === "guy") {
+        sketchSetStroke(ctx, false, 1.2);
         ctx.beginPath();
         ctx.moveTo(cx - 14, cy);
-        ctx.lineTo(cx + 2, cy);
+        ctx.lineTo(cx + 1, cy);
         ctx.stroke();
         ctx.setLineDash([]);
-        drawGuyAnchorAt(ctx, cx + 6, cy, 8, 0);
-      } else if (it.kind === "lineSolid" || it.kind === "lineDash") {
-        sketchSetStroke(ctx, it.kind === "lineDash", 1.2);
+        drawGuyEnd(ctx, cx + 7, cy, 8, 0, it.style);
+      } else if (it.type === "removed") {
+        drawSketchSymbol(ctx, "poleExist", cx, cy, 8, "");
+        drawRemovedMark(ctx, cx, cy, 8);
+      } else if (it.type === "line") {
+        sketchSetStroke(ctx, !!it.dashed, 1.2);
         ctx.beginPath();
         ctx.moveTo(cx - 10, cy);
         ctx.lineTo(cx + 10, cy);
         ctx.stroke();
         ctx.setLineDash([]);
-      } else if (it.kind === "circSolid" || it.kind === "circDash") {
-        sketchSetStroke(ctx, it.kind === "circDash", 1.2);
+      } else if (it.type === "circ") {
+        sketchSetStroke(ctx, !!it.dashed, 1.2);
         ctx.beginPath();
         ctx.arc(cx, cy, 7, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
       } else {
-        drawSketchSymbol(ctx, it.id, cx, cy, 8, "");
+        drawSketchSymbol(ctx, it.kind, cx, cy, 8, "");
       }
       ctx.fillStyle = "#111";
       ctx.font = "10px sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(it.label, cx + 16, cy);
+      var lab = it.label;
+      var maxW = cellW - 30;
+      if (ctx.measureText(lab).width > maxW) {
+        while (lab.length > 4 && ctx.measureText(lab + "…").width > maxW) lab = lab.slice(0, -1);
+        lab += "…";
+      }
+      ctx.fillText(lab, cx + 16, cy);
     });
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = "#333";
+    ctx.fillText("Open outline = new. Filled = existing. Dashed = underground. An X over a symbol means it is to be removed.", x + 8, y + h - 8);
     ctx.restore();
   }
   function renderSketchIcon(kind, size) {
@@ -4488,7 +5262,22 @@
     var g = c.getContext("2d");
     g.fillStyle = "#fff";
     g.fillRect(0, 0, size, size);
-    drawSketchSymbol(g, kind, size / 2, size / 2, size * 0.32, "");
+    if (kind && kind.indexOf("guy:") === 0) {
+      g.strokeStyle = "#111";
+      g.lineWidth = Math.max(1.2, size * 0.04);
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(size * 0.12, size * 0.5);
+      g.lineTo(size * 0.52, size * 0.5);
+      g.stroke();
+      drawGuyEnd(g, size * 0.62, size * 0.5, size * 0.26, 0, kind.slice(4));
+    } else {
+      var scale = size * 0.32;
+      var ox = 0, oy = 0;
+      if (kind === "poleLight") { scale = size * 0.24; ox = -size * 0.1; }
+      else if (kind === "xfmrOh1" || kind === "xfmrOh3" || kind === "pedestal") { scale = size * 0.26; oy = size * 0.04; }
+      drawSketchSymbol(g, kind, size / 2 + ox, size / 2 + oy, scale, "");
+    }
     return c;
   }
   function openSketch(existing) {
@@ -4524,13 +5313,21 @@
     toolsHtml += '<div class="sk-style" id="skStyle">' +
       '<button type="button" class="btn sk-tool" data-skstyle="solid">Solid</button>' +
       '<button type="button" class="btn sk-tool" data-skstyle="dashed">Dashed</button>' +
-      '<span class="hint" style="margin:0">Applies to Line and Circle</span></div>';
-    toolsHtml += '<div class="sk-syms" id="skSyms">';
-    SKETCH_SYMBOLS.forEach(function (s) {
-      toolsHtml += '<button type="button" class="btn sk-sym" data-sksym="' + s.id + '" title="' + esc(s.label) + '">' +
-        '<span class="sk-ico" data-skico="' + s.id + '"></span><span class="sk-lab">' + esc(s.label) + "</span></button>";
-    });
-    toolsHtml += "</div>";
+      '<span class="hint" style="margin:0">Applies to Line and Circle</span>' +
+      '<button type="button" class="btn sk-tool" id="skRemoved" title="Mark the next point symbol to be removed">To be removed</button></div>';
+    toolsHtml += '<div class="sk-style sk-guy-styles hidden" id="skGuyBar">' +
+      SKETCH_GUY_STYLES.map(function (g) {
+        return '<button type="button" class="btn sk-tool" data-guystyle="' + g.id + '">' + esc(g.label) + "</button>";
+      }).join("") +
+      '<span class="hint" style="margin:0">Drag from a pole</span></div>';
+    toolsHtml += '<div class="sk-picker" id="skPicker">' +
+      '<div class="sk-recent-wrap hidden" id="skRecentWrap"><span class="sk-cat-lab">Recent</span><div class="sk-recent" id="skRecent"></div></div>' +
+      '<div class="sk-cats" id="skCats">' +
+      SKETCH_SYMBOL_CATS.map(function (cat) {
+        return '<button type="button" class="btn sk-cat" data-skcat="' + cat.id + '">' + esc(cat.label) + "</button>";
+      }).join("") +
+      "</div>" +
+      '<div class="sk-syms" id="skSyms"></div></div>';
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("skPt", "Point no.", ev.pointNo || "", { ph: "Optional — used in the file name" }) +
@@ -4541,16 +5338,17 @@
       '<label class="fld" style="flex:1;margin:0"><span id="skPromptLab">Point # (optional)</span>' +
       '<input id="skPromptIn" type="text" placeholder="Optional label" autocomplete="off"></label></div>' +
       '<div id="skPromptPole" class="sk-prompt-pole hidden">' +
-      '<p class="hint" style="margin:0 0 6px">Optional notes for this pole. Only the fields you fill are drawn next to the symbol. Tap the pole later to edit them.</p>' +
+      '<p class="hint" style="margin:0 0 6px">Optional notes for this symbol. Only the fields you fill are drawn next to it. Tap the symbol later to edit them.</p>' +
       '<div class="grid g2">' +
       '<label class="fld"><span>Point #</span><input id="skPolePt" type="text" placeholder="Optional" autocomplete="off"></label>' +
       '<label class="fld"><span>Pole #</span><input id="skPoleNo" type="text" placeholder="Optional" autocomplete="off"></label>' +
-      '<label class="fld span-row"><span>Location #</span><input id="skPoleLoc" type="text" placeholder="Optional" autocomplete="off"></label></div></div>' +
+      '<label class="fld span-row"><span>Location #</span><input id="skPoleLoc" type="text" placeholder="Optional" autocomplete="off"></label></div>' +
+      '<label class="sk-removed-check"><input type="checkbox" id="skPoleRemoved"> To be removed (X overlay)</label></div>' +
       '<div class="sk-prompt-actions">' +
       '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
-      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Existing and new poles can have optional Point #, Pole #, and Location #. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole; an anchor is placed at the end. Size (in Size) scales symbols, lines, and labels. A legend is added when you save or export.</p>';
+      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Point symbols can have optional Point #, Pole #, and Location #. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole and pick Anchor, Head, Arm, or Push brace. To be removed draws an X over the symbol. Size scales symbols, lines, and labels. A legend is added when you save or export.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
@@ -4558,6 +5356,9 @@
     var baseImage = null;
     var tool = "freehand";
     var dashed = false;
+    var guyStyle = "anchor";
+    var markRemoved = false;
+    var symbolCat = "poles";
     var symbolKind = "";
     var drawing = false;
     var placing = false;
@@ -4567,18 +5368,70 @@
     var sizeKey = ev.fields.sketchSize === "s" || ev.fields.sketchSize === "l" ? ev.fields.sketchSize : "m";
     var pressStart = null;
     var editTarget = null;
-    document.querySelectorAll("[data-skico]").forEach(function (el) {
-      el.appendChild(renderSketchIcon(el.getAttribute("data-skico"), 64));
-    });
-    function setTool(next, sym) {
-      tool = next;
-      symbolKind = next === "symbol" ? (sym || symbolKind) : "";
+    function sketchButtonHtml(it) {
+      return '<button type="button" class="btn sk-sym" data-sksym="' + it.id + '" title="' + esc(it.label) + '">' +
+        '<span class="sk-ico" data-skico="' + it.id + '"></span><span class="sk-lab">' + esc(it.label) + "</span></button>";
+    }
+    function fillSketchIcons(root) {
+      if (!root) return;
+      root.querySelectorAll("[data-skico]").forEach(function (el) {
+        el.innerHTML = "";
+        el.appendChild(renderSketchIcon(el.getAttribute("data-skico"), 64));
+      });
+    }
+    function syncSketchHighlights() {
       document.querySelectorAll("[data-sktool]").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-sktool") === tool);
       });
       document.querySelectorAll("[data-sksym]").forEach(function (b) {
-        b.classList.toggle("on", tool === "symbol" && b.getAttribute("data-sksym") === symbolKind);
+        var id = b.getAttribute("data-sksym");
+        var on = (tool === "symbol" && id === symbolKind) || (tool === "guy" && id === "guy:" + guyStyle);
+        b.classList.toggle("on", on);
       });
+      document.querySelectorAll("[data-guystyle]").forEach(function (b) {
+        b.classList.toggle("on", tool === "guy" && b.getAttribute("data-guystyle") === guyStyle);
+      });
+      document.querySelectorAll("[data-skcat]").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-skcat") === symbolCat);
+      });
+      if ($("skGuyBar")) $("skGuyBar").classList.toggle("hidden", tool !== "guy");
+      if ($("skRemoved")) $("skRemoved").classList.toggle("on", markRemoved);
+    }
+    function renderSketchPicker() {
+      var recent = sketchRecentIds().map(sketchItemById).filter(Boolean);
+      var recentEl = $("skRecent");
+      var wrap = $("skRecentWrap");
+      if (recentEl) {
+        recentEl.innerHTML = recent.map(sketchButtonHtml).join("");
+        fillSketchIcons(recentEl);
+      }
+      if (wrap) wrap.classList.toggle("hidden", !recent.length);
+      var cat = null;
+      SKETCH_SYMBOL_CATS.forEach(function (c) { if (c.id === symbolCat) cat = c; });
+      cat = cat || SKETCH_SYMBOL_CATS[0];
+      var syms = $("skSyms");
+      if (syms) {
+        syms.innerHTML = cat.items.map(sketchButtonHtml).join("");
+        fillSketchIcons(syms);
+      }
+      syncSketchHighlights();
+    }
+    function pickSketchItem(id) {
+      var it = sketchItemById(id);
+      if (!it) return;
+      sketchRemember(id);
+      if (it.tool === "guy") {
+        guyStyle = it.style || "anchor";
+        setTool("guy");
+      } else {
+        setTool("symbol", it.id);
+      }
+      renderSketchPicker();
+    }
+    function setTool(next, sym) {
+      tool = next;
+      symbolKind = next === "symbol" ? (sym || symbolKind) : "";
+      syncSketchHighlights();
       hover = null;
       placing = false;
       if (tool === "symbol") canvas.style.cursor = "none";
@@ -4669,6 +5522,7 @@
       $("skPolePt").value = obj.pointNo || (!obj.poleNo && !obj.locNo ? (obj.label || "") : "") || "";
       $("skPoleNo").value = obj.poleNo || "";
       $("skPoleLoc").value = obj.locNo || "";
+      if ($("skPoleRemoved")) $("skPoleRemoved").checked = !!obj.removed;
       $("skPromptOk").textContent = editing ? "Save" : "Add";
       $("skPromptSkip").textContent = editing ? "Cancel" : "Skip";
       $("skPrompt").classList.remove("hidden");
@@ -4681,6 +5535,7 @@
         pending.obj.poleNo = ($("skPoleNo").value || "").trim();
         pending.obj.locNo = ($("skPoleLoc").value || "").trim();
         pending.obj.label = pending.obj.pointNo || pending.obj.label || "";
+        if ($("skPoleRemoved")) pending.obj.removed = !!$("skPoleRemoved").checked;
         hidePrompt();
         redraw();
         return;
@@ -4703,41 +5558,44 @@
       redraw();
     };
     function symbolGhostAt(p) {
-      return sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" });
+      return sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved });
     }
-    function nearestPole(p, reach) {
+    function nearestOf(p, reach, pred) {
       var best = null, bestD = reach || 28;
       objects.forEach(function (o) {
-        if (!isPoleSymbol(o)) return;
+        if (!pred(o)) return;
         var d = Math.hypot((o.x || 0) - p.x, (o.y || 0) - p.y);
         var max = Math.max(bestD, (o.size || 18) + 14);
         if (d <= max && (!best || d < Math.hypot(best.x - p.x, best.y - p.y))) best = o;
       });
       return best;
     }
+    function nearestPole(p, reach) { return nearestOf(p, reach, isPoleSymbol); }
+    function nearestPointSymbol(p, reach) { return nearestOf(p, reach, isPointSymbol); }
     function placeSymbolAt(p) {
       placing = false;
       drawing = false;
       hover = null;
       current = null;
       if (!p || !symbolKind) { redraw(); return; }
-      if ((symbolKind === "poleExist" || symbolKind === "poleNew") && editTarget) {
+      if (isPointSymbol({ type: "symbol", kind: symbolKind }) && editTarget) {
         var moved = pressStart ? Math.hypot(p.x - pressStart.x, p.y - pressStart.y) : 0;
         if (moved < 8) {
+          var hit = nearestPointSymbol(p, 36) || objects[objects.length - 1];
           editTarget = null;
           pressStart = null;
           redraw();
-          askPoleNotes(nearestPole(p, 36) || objects[objects.length - 1], true);
+          if (isPointSymbol(hit)) askPoleNotes(hit, true);
           return;
         }
       }
       editTarget = null;
       pressStart = null;
-      var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "" });
+      var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved });
       objects.push(s);
+      sketchRemember(symbolKind);
       redraw();
-      if (s.kind === "poleExist" || s.kind === "poleNew") askPoleNotes(s, false);
-      else askLabel(s, "Point # (optional)", false);
+      askPoleNotes(s, false);
     }
     canvas.addEventListener("pointerdown", function (e) {
       if (e.button != null && e.button !== 0) return;
@@ -4763,7 +5621,7 @@
         return;
       }
       if (tool === "symbol" && symbolKind) {
-        if ((symbolKind === "poleExist" || symbolKind === "poleNew") && nearestPole(p, 28)) editTarget = nearestPole(p, 28);
+        if (isPointSymbol({ type: "symbol", kind: symbolKind }) && nearestPointSymbol(p, 28)) editTarget = nearestPointSymbol(p, 28);
         placing = true;
         drawing = true;
         current = null;
@@ -4781,14 +5639,14 @@
       else if (tool === "guy") {
         var snap = nearestPole(p, 36);
         var start = snap ? { x: snap.x, y: snap.y } : p;
-        current = sized({ type: "guy", x1: start.x, y1: start.y, x2: p.x, y2: p.y, size: 18 });
+        current = sized({ type: "guy", x1: start.x, y1: start.y, x2: p.x, y2: p.y, size: 18, guyStyle: guyStyle });
       }
       else if (tool === "circle") current = sized({ type: "circle", x: p.x, y: p.y, r: 0, dashed: dashed });
       else if (tool === "text") {
         drawing = false;
         current = null;
-        var poleHit = nearestPole(p, 24);
-        if (poleHit) { askPoleNotes(poleHit, true); return; }
+        var pointHit = nearestPointSymbol(p, 24);
+        if (pointHit) { askPoleNotes(pointHit, true); return; }
         var txt = sized({ type: "text", x: p.x, y: p.y, text: "" });
         objects.push(txt);
         askLabel(txt, "Text label", true);
@@ -4849,9 +5707,8 @@
         drawing = false;
         placing = false;
         if (!drag.moved) {
-          if (isPoleSymbol(drag.obj)) askPoleNotes(drag.obj, true);
+          if (isPointSymbol(drag.obj)) askPoleNotes(drag.obj, true);
           else if (drag.obj.type === "text") askLabel(drag.obj, "Text label", true);
-          else if (drag.obj.type === "symbol") askLabel(drag.obj, "Point # (optional)", false);
         }
         redraw();
         return;
@@ -4873,7 +5730,10 @@
       } else if ((current.type === "stroke" || current.type === "erase") && (!current.points || current.points.length < 1)) {
         keep = false;
       }
-      if (keep) objects.push(current);
+      if (keep) {
+        objects.push(current);
+        if (current.type === "guy") sketchRemember("guy:" + (current.guyStyle || "anchor"));
+      }
       current = null;
       hover = null;
       redraw();
@@ -4927,8 +5787,23 @@
       if (e.target && (e.target.id === "skSizeBtn" || (e.target.closest && e.target.closest("#skSizePop, #skSizeBtn")))) return;
       setSizePop(false);
     });
-    document.querySelectorAll("[data-sksym]").forEach(function (b) {
-      b.addEventListener("click", function () { hidePrompt(); setTool("symbol", b.getAttribute("data-sksym")); });
+    if ($("skPicker")) $("skPicker").addEventListener("click", function (e) {
+      var catBtn = e.target.closest("[data-skcat]");
+      if (catBtn) { symbolCat = catBtn.getAttribute("data-skcat") || "poles"; renderSketchPicker(); return; }
+      var symBtn = e.target.closest("[data-sksym]");
+      if (symBtn) { hidePrompt(); pickSketchItem(symBtn.getAttribute("data-sksym")); }
+    });
+    if ($("skGuyBar")) $("skGuyBar").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-guystyle]");
+      if (!b) return;
+      guyStyle = b.getAttribute("data-guystyle") || "anchor";
+      sketchRemember("guy:" + guyStyle);
+      setTool("guy");
+      renderSketchPicker();
+    });
+    if ($("skRemoved")) $("skRemoved").addEventListener("click", function () {
+      markRemoved = !markRemoved;
+      if ($("skRemoved")) $("skRemoved").classList.toggle("on", markRemoved);
     });
     $("skUndo").onclick = function () {
       hidePrompt();
@@ -4964,6 +5839,7 @@
     } else {
       redraw();
     }
+    renderSketchPicker();
     setTool("freehand");
     setDashed(false);
     updateSizeButtons();
@@ -4978,7 +5854,7 @@
         hover = null;
         placing = false;
         redraw();
-        var legendH = 168;
+        var legendH = sketchLegendHeight(canvas.width);
         var out = document.createElement("canvas");
         out.width = canvas.width;
         out.height = canvas.height + legendH;
@@ -5548,7 +6424,7 @@
     });
   }
 
-  var SKETCH_LEGEND_LINE = "Legend: Control point; Monument found (circle with a dot); Monument set (filled circle with a cross); Existing pole (filled circle); New pole (open circle); Tree; Utility box / vault; SD manhole (storm drain); SS manhole (sewer); WT manhole (water); Miscellaneous; Guy anchor (line ending in a circle with an arrow); Line and Circle (solid or dashed). Existing and new poles may show optional Point #, Pole #, and Location #.";
+  var SKETCH_LEGEND_LINE = "Legend: Poles — new (open circle), existing (filled), foreign (circle with a slash), stub (square), transmission (circle with two cross-arms), streetlight. Guys — anchor (hook), head (arrowhead), arm / pole-top, push brace. Electric — OH transformer 1-phase (triangle on a pole) and 3-phase (boxed X on a pole); pad-mount 1-phase (square with a diagonal) and 3-phase (square with an X); handhole, manhole, vault/cabinet, meter pedestal, service point. Gas — meter (square with M), valve, riser. Survey — control point, monument found, monument set. Other marks include tree, utility box, SD/SS/WT manholes, and miscellaneous. An X over a symbol means it is to be removed. Open outlines are new; filled marks are existing; dashed marks are underground. Point symbols may show optional Point #, Pole #, and Location #. Line and Circle may be solid or dashed.";
   function pdfFieldBook() {
     var doc = new FNPdf.Doc("Field Book");
     var h = state.header || {};
@@ -5811,7 +6687,28 @@
     renderJobs();
     showView("menu");
     if (/[?&]test=1(?:&|$)/.test(location.search)) {
-      window.__fnTest = { pdfFieldBook: pdfFieldBook, activeJob: function () { return activeJobId; } };
+      window.__fnTest = {
+        pdfFieldBook: pdfFieldBook,
+        activeJob: function () { return activeJobId; },
+        openGuidedPhoto: openGuidedPhoto,
+        guidedDraft: function () { return guidedDraft; },
+        renderGuidedPhoto: renderGuidedPhoto,
+        saveGuidedPhotos: saveGuidedPhotos,
+        lastUsedPointNo: lastUsedPointNo,
+        lookingLine: lookingLine,
+        setGuidedShot: function (id, dataUrl, extra) {
+          if (!guidedDraft) return;
+          extra = extra || {};
+          guidedDraft.shots[id] = Object.assign({ dataUrl: dataUrl, lookId: "", lookSource: "", headingDeg: "" }, extra);
+          guidedDraft.retaken[id] = true;
+          renderGuidedPhoto();
+        },
+        gotoGuidedStep: function (i) {
+          if (!guidedDraft) return;
+          guidedDraft.stepIndex = i;
+          renderGuidedPhoto();
+        }
+      };
     }
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
