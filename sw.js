@@ -1,7 +1,7 @@
 /* Field Notes service worker — PWA app-shell cache. Not used by a later Capacitor native shell. */
-const CACHE = "field-notes-shell-v23";
+const CACHE = "field-notes-shell-v24";
 const TILE_CACHE = "field-notes-tiles-v1";
-const MAP_CACHE = "field-notes-maps-v2";
+const MAP_CACHE = "field-notes-maps-v3";
 const ASSETS = [
   "./",
   "./index.html",

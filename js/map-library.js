@@ -3,7 +3,7 @@
 (function (global) {
   "use strict";
 
-  var CACHE = "field-notes-maps-v2";
+  var CACHE = "field-notes-maps-v3";
   var homeEl = null;
   var api = {};
   var catalog = null;

@@ -60,6 +60,12 @@
       "url": "https://geodesy.noaa.gov/datasheets/ngs_map/",
       "license": "U.S. government work, public domain",
       "note": "Official interactive map. NGS Data Explorer was retired in 2023."
+    },
+    {
+      "id": "census-state",
+      "name": "Census 2025 cartographic boundary states, 1:500,000 (shoreline clip for SPCS zones)",
+      "url": "https://www2.census.gov/geo/tiger/GENZ2025/shp/cb_2025_us_state_500k.zip",
+      "license": "U.S. Census Bureau, public domain"
     }
   ],
   "services": {
@@ -71,7 +77,7 @@
   "nationwide": [
     {
       "file": "maps/US/spcs83-zones-overview.kmz",
-      "bytes": 96532,
+      "bytes": 247143,
       "id": "spcs-overview",
       "name": "SPCS 83 zones overview",
       "count": 124
@@ -89,7 +95,7 @@
       "layers": [
         {
           "file": "maps/AK/ak-spcs83-zones.kmz",
-          "bytes": 14132,
+          "bytes": 855551,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 10
@@ -167,7 +173,7 @@
       "layers": [
         {
           "file": "maps/AL/al-spcs83-zones.kmz",
-          "bytes": 3242,
+          "bytes": 14002,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -213,7 +219,7 @@
       "layers": [
         {
           "file": "maps/AR/ar-spcs83-zones.kmz",
-          "bytes": 4448,
+          "bytes": 11059,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -275,7 +281,7 @@
       "layers": [
         {
           "file": "maps/AZ/az-spcs83-zones.kmz",
-          "bytes": 4669,
+          "bytes": 9848,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -321,7 +327,7 @@
       "layers": [
         {
           "file": "maps/CA/ca-spcs83-zones.kmz",
-          "bytes": 7380,
+          "bytes": 44666,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 6
@@ -367,7 +373,7 @@
       "layers": [
         {
           "file": "maps/CO/co-spcs83-zones.kmz",
-          "bytes": 2265,
+          "bytes": 4645,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -413,7 +419,7 @@
       "layers": [
         {
           "file": "maps/CT/ct-spcs83-zones.kmz",
-          "bytes": 1169,
+          "bytes": 7876,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -459,7 +465,7 @@
       "layers": [
         {
           "file": "maps/DE/de-spcs83-zones.kmz",
-          "bytes": 1158,
+          "bytes": 4232,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -489,7 +495,7 @@
       "layers": [
         {
           "file": "maps/FL/fl-spcs83-zones.kmz",
-          "bytes": 4278,
+          "bytes": 64383,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -535,7 +541,7 @@
       "layers": [
         {
           "file": "maps/GA/ga-spcs83-zones.kmz",
-          "bytes": 4906,
+          "bytes": 19656,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -565,7 +571,7 @@
       "layers": [
         {
           "file": "maps/GU/gu-spcs83-zones.kmz",
-          "bytes": 1412,
+          "bytes": 5406,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -588,7 +594,7 @@
       "layers": [
         {
           "file": "maps/HI/hi-spcs83-zones.kmz",
-          "bytes": 6417,
+          "bytes": 23776,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 5
@@ -618,7 +624,7 @@
       "layers": [
         {
           "file": "maps/IA/ia-spcs83-zones.kmz",
-          "bytes": 2977,
+          "bytes": 14318,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -664,7 +670,7 @@
       "layers": [
         {
           "file": "maps/ID/id-spcs83-zones.kmz",
-          "bytes": 5648,
+          "bytes": 15583,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -710,7 +716,7 @@
       "layers": [
         {
           "file": "maps/IL/il-spcs83-zones.kmz",
-          "bytes": 4312,
+          "bytes": 18298,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -756,7 +762,7 @@
       "layers": [
         {
           "file": "maps/IN/in-spcs83-zones.kmz",
-          "bytes": 3596,
+          "bytes": 15660,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -802,7 +808,7 @@
       "layers": [
         {
           "file": "maps/KS/ks-spcs83-zones.kmz",
-          "bytes": 1720,
+          "bytes": 6184,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -848,7 +854,7 @@
       "layers": [
         {
           "file": "maps/KY/ky-spcs83-zones.kmz",
-          "bytes": 6480,
+          "bytes": 27435,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -871,7 +877,7 @@
       "layers": [
         {
           "file": "maps/LA/la-spcs83-zones.kmz",
-          "bytes": 4986,
+          "bytes": 37860,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -917,7 +923,7 @@
       "layers": [
         {
           "file": "maps/MA/ma-spcs83-zones.kmz",
-          "bytes": 2087,
+          "bytes": 21677,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -947,7 +953,7 @@
       "layers": [
         {
           "file": "maps/MD/md-spcs83-zones.kmz",
-          "bytes": 2567,
+          "bytes": 45562,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -970,7 +976,7 @@
       "layers": [
         {
           "file": "maps/ME/me-spcs83-zones.kmz",
-          "bytes": 3172,
+          "bytes": 58887,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1000,7 +1006,7 @@
       "layers": [
         {
           "file": "maps/MI/mi-spcs83-zones.kmz",
-          "bytes": 3778,
+          "bytes": 98132,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1046,7 +1052,7 @@
       "layers": [
         {
           "file": "maps/MN/mn-spcs83-zones.kmz",
-          "bytes": 4187,
+          "bytes": 36606,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1092,7 +1098,7 @@
       "layers": [
         {
           "file": "maps/MO/mo-spcs83-zones.kmz",
-          "bytes": 4294,
+          "bytes": 18010,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1154,7 +1160,7 @@
       "layers": [
         {
           "file": "maps/MS/ms-spcs83-zones.kmz",
-          "bytes": 5050,
+          "bytes": 17239,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1200,7 +1206,7 @@
       "layers": [
         {
           "file": "maps/MT/mt-spcs83-zones.kmz",
-          "bytes": 3284,
+          "bytes": 18817,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1246,7 +1252,7 @@
       "layers": [
         {
           "file": "maps/NC/nc-spcs83-zones.kmz",
-          "bytes": 2509,
+          "bytes": 38885,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1276,7 +1282,7 @@
       "layers": [
         {
           "file": "maps/ND/nd-spcs83-zones.kmz",
-          "bytes": 2866,
+          "bytes": 21881,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1322,7 +1328,7 @@
       "layers": [
         {
           "file": "maps/NE/ne-spcs83-zones.kmz",
-          "bytes": 2295,
+          "bytes": 11477,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1368,7 +1374,7 @@
       "layers": [
         {
           "file": "maps/NH/nh-spcs83-zones.kmz",
-          "bytes": 2008,
+          "bytes": 10942,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1391,7 +1397,7 @@
       "layers": [
         {
           "file": "maps/NJ/nj-spcs83-zones.kmz",
-          "bytes": 1973,
+          "bytes": 11361,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1421,7 +1427,7 @@
       "layers": [
         {
           "file": "maps/NM/nm-spcs83-zones.kmz",
-          "bytes": 2488,
+          "bytes": 5666,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1467,7 +1473,7 @@
       "layers": [
         {
           "file": "maps/NV/nv-spcs83-zones.kmz",
-          "bytes": 2121,
+          "bytes": 5939,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1513,7 +1519,7 @@
       "layers": [
         {
           "file": "maps/NY/ny-spcs83-zones.kmz",
-          "bytes": 3927,
+          "bytes": 31839,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 4
@@ -1543,7 +1549,7 @@
       "layers": [
         {
           "file": "maps/OH/oh-spcs83-zones.kmz",
-          "bytes": 2973,
+          "bytes": 20975,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1582,7 +1588,7 @@
       "layers": [
         {
           "file": "maps/OK/ok-spcs83-zones.kmz",
-          "bytes": 4254,
+          "bytes": 16309,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1628,7 +1634,7 @@
       "layers": [
         {
           "file": "maps/OR/or-spcs83-zones.kmz",
-          "bytes": 3741,
+          "bytes": 15627,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1674,7 +1680,7 @@
       "layers": [
         {
           "file": "maps/PA/pa-spcs83-zones.kmz",
-          "bytes": 3263,
+          "bytes": 11983,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1697,7 +1703,7 @@
       "layers": [
         {
           "file": "maps/PR/pr-spcs83-zones.kmz",
-          "bytes": 1953,
+          "bytes": 35092,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1720,7 +1726,7 @@
       "layers": [
         {
           "file": "maps/RI/ri-spcs83-zones.kmz",
-          "bytes": 1123,
+          "bytes": 9854,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1750,7 +1756,7 @@
       "layers": [
         {
           "file": "maps/SC/sc-spcs83-zones.kmz",
-          "bytes": 2775,
+          "bytes": 17242,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1780,7 +1786,7 @@
       "layers": [
         {
           "file": "maps/SD/sd-spcs83-zones.kmz",
-          "bytes": 2931,
+          "bytes": 9433,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1826,7 +1832,7 @@
       "layers": [
         {
           "file": "maps/TN/tn-spcs83-zones.kmz",
-          "bytes": 2680,
+          "bytes": 12676,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1856,7 +1862,7 @@
       "layers": [
         {
           "file": "maps/TX/tx-spcs83-zones.kmz",
-          "bytes": 9572,
+          "bytes": 100365,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 5
@@ -1886,7 +1892,7 @@
       "layers": [
         {
           "file": "maps/UT/ut-spcs83-zones.kmz",
-          "bytes": 2282,
+          "bytes": 4147,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -1932,7 +1938,7 @@
       "layers": [
         {
           "file": "maps/VA/va-spcs83-zones.kmz",
-          "bytes": 5127,
+          "bytes": 39935,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -1962,7 +1968,7 @@
       "layers": [
         {
           "file": "maps/VI/vi-spcs83-zones.kmz",
-          "bytes": 1956,
+          "bytes": 35096,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -1985,7 +1991,7 @@
       "layers": [
         {
           "file": "maps/VT/vt-spcs83-zones.kmz",
-          "bytes": 2178,
+          "bytes": 10096,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
@@ -2008,7 +2014,7 @@
       "layers": [
         {
           "file": "maps/WA/wa-spcs83-zones.kmz",
-          "bytes": 3477,
+          "bytes": 56541,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -2054,7 +2060,7 @@
       "layers": [
         {
           "file": "maps/WI/wi-spcs83-zones.kmz",
-          "bytes": 3563,
+          "bytes": 39629,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
@@ -2100,7 +2106,7 @@
       "layers": [
         {
           "file": "maps/WV/wv-spcs83-zones.kmz",
-          "bytes": 5113,
+          "bytes": 23560,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
@@ -2123,7 +2129,7 @@
       "layers": [
         {
           "file": "maps/WY/wy-spcs83-zones.kmz",
-          "bytes": 2537,
+          "bytes": 4441,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 4
@@ -2173,7 +2179,7 @@
     "PLSS is only present in the 30 public-land states published by BLM CadNSDI. Sections are always on demand.",
     "BLM SMA and FEMA flood zones are fetched for a job area because a nationwide or even some statewide files are too large to bundle.",
     "Zone boundaries and land-status layers are for field reference, not a legal determination.",
-    "SPCS 83 zone KMZs use contrasting colors: the nationwide overview is a 6-color map so adjacent states differ; each state's file gives every zone its own color.",
+    "SPCS 83 zone polygons are clipped to Census 2025 cartographic-boundary state outlines (the land shoreline; Great Lakes follow the state line). Adjacent zones, including across state lines, are graph-colored with a 6-color palette so neighbors contrast; the nationwide, per-state, and single-zone files use the same colors.",
     "County outlines are bright yellow and slightly thicker so they read over satellite imagery.",
     "PLSS township outlines are bright magenta; section lines are bright cyan and thinner, offered as an optional download (not included in Download all). Alaska sections are split by principal meridian because a single statewide file would be over 20 MB.",
     "Louisiana Offshore (1703) is in the state-plane converter and the zone dropdown; the USACE zone layer has no offshore polygon, so there is no outline KMZ for that zone."
@@ -2181,747 +2187,873 @@
   "zoneOutlines": {
     "5001": {
       "file": "maps/zones/spc-5001.kmz",
-      "bytes": 2428,
+      "bytes": 252113,
       "state": "AK",
       "label": "Alaska Zone 1 (5001)"
     },
     "5002": {
       "file": "maps/zones/spc-5002.kmz",
-      "bytes": 4783,
+      "bytes": 11004,
       "state": "AK",
       "label": "Alaska Zone 2 (5002)"
     },
     "5003": {
       "file": "maps/zones/spc-5003.kmz",
-      "bytes": 1481,
+      "bytes": 67753,
       "state": "AK",
       "label": "Alaska Zone 3 (5003)"
     },
     "5004": {
       "file": "maps/zones/spc-5004.kmz",
-      "bytes": 1597,
+      "bytes": 94011,
       "state": "AK",
       "label": "Alaska Zone 4 (5004)"
     },
     "5005": {
       "file": "maps/zones/spc-5005.kmz",
-      "bytes": 2028,
+      "bytes": 86229,
       "state": "AK",
       "label": "Alaska Zone 5 (5005)"
     },
     "5006": {
       "file": "maps/zones/spc-5006.kmz",
-      "bytes": 2190,
+      "bytes": 68526,
       "state": "AK",
       "label": "Alaska Zone 6 (5006)"
     },
     "5007": {
       "file": "maps/zones/spc-5007.kmz",
-      "bytes": 2267,
+      "bytes": 116414,
       "state": "AK",
       "label": "Alaska Zone 7 (5007)"
     },
     "5008": {
       "file": "maps/zones/spc-5008.kmz",
-      "bytes": 2145,
+      "bytes": 47668,
       "state": "AK",
       "label": "Alaska Zone 8 (5008)"
     },
     "5009": {
       "file": "maps/zones/spc-5009.kmz",
-      "bytes": 1931,
+      "bytes": 14223,
       "state": "AK",
       "label": "Alaska Zone 9 (5009)"
     },
     "5010": {
       "file": "maps/zones/spc-5010.kmz",
-      "bytes": 1885,
+      "bytes": 104329,
       "state": "AK",
       "label": "Alaska Zone 10 (5010)"
     },
     "0101": {
       "file": "maps/zones/spc-0101.kmz",
-      "bytes": 2366,
+      "bytes": 6851,
       "state": "AL",
       "label": "Alabama East (0101)"
     },
     "0102": {
       "file": "maps/zones/spc-0102.kmz",
-      "bytes": 2187,
+      "bytes": 8395,
       "state": "AL",
       "label": "Alabama West (0102)"
     },
     "0301": {
       "file": "maps/zones/spc-0301.kmz",
-      "bytes": 2432,
+      "bytes": 5666,
       "state": "AR",
       "label": "Arkansas North (0301)"
     },
     "0302": {
       "file": "maps/zones/spc-0302.kmz",
-      "bytes": 3092,
+      "bytes": 6457,
       "state": "AR",
       "label": "Arkansas South (0302)"
     },
     "0201": {
       "file": "maps/zones/spc-0201.kmz",
-      "bytes": 1969,
+      "bytes": 2346,
       "state": "AZ",
       "label": "Arizona East (0201)"
     },
     "0202": {
       "file": "maps/zones/spc-0202.kmz",
-      "bytes": 2573,
+      "bytes": 3007,
       "state": "AZ",
       "label": "Arizona Central (0202)"
     },
     "0203": {
       "file": "maps/zones/spc-0203.kmz",
-      "bytes": 2663,
+      "bytes": 7052,
       "state": "AZ",
       "label": "Arizona West (0203)"
     },
     "0401": {
       "file": "maps/zones/spc-0401.kmz",
-      "bytes": 2047,
+      "bytes": 5089,
       "state": "CA",
       "label": "California Zone 1 (0401)"
     },
     "0402": {
       "file": "maps/zones/spc-0402.kmz",
-      "bytes": 2621,
+      "bytes": 7442,
       "state": "CA",
       "label": "California Zone 2 (0402)"
     },
     "0403": {
       "file": "maps/zones/spc-0403.kmz",
-      "bytes": 2658,
+      "bytes": 10548,
       "state": "CA",
       "label": "California Zone 3 (0403)"
     },
     "0404": {
       "file": "maps/zones/spc-0404.kmz",
-      "bytes": 2072,
+      "bytes": 5257,
       "state": "CA",
       "label": "California Zone 4 (0404)"
     },
     "0405": {
       "file": "maps/zones/spc-0405.kmz",
-      "bytes": 1965,
+      "bytes": 15167,
       "state": "CA",
       "label": "California Zone 5 (0405)"
     },
     "0406": {
       "file": "maps/zones/spc-0406.kmz",
-      "bytes": 1853,
+      "bytes": 6629,
       "state": "CA",
       "label": "California Zone 6 (0406)"
     },
     "0501": {
       "file": "maps/zones/spc-0501.kmz",
-      "bytes": 1469,
+      "bytes": 2206,
       "state": "CO",
       "label": "Colorado North (0501)"
     },
     "0502": {
       "file": "maps/zones/spc-0502.kmz",
-      "bytes": 1618,
+      "bytes": 1867,
       "state": "CO",
       "label": "Colorado Central (0502)"
     },
     "0503": {
       "file": "maps/zones/spc-0503.kmz",
-      "bytes": 1117,
+      "bytes": 2633,
       "state": "CO",
       "label": "Colorado South (0503)"
     },
     "0600": {
       "file": "maps/zones/spc-0600.kmz",
-      "bytes": 1149,
+      "bytes": 7791,
       "state": "CT",
       "label": "Connecticut (0600)"
     },
     "0700": {
       "file": "maps/zones/spc-0700.kmz",
-      "bytes": 1137,
+      "bytes": 4152,
       "state": "DE",
       "label": "Delaware (0700)"
     },
     "0901": {
       "file": "maps/zones/spc-0901.kmz",
-      "bytes": 2657,
+      "bytes": 35254,
       "state": "FL",
       "label": "Florida East (0901)"
     },
     "0902": {
       "file": "maps/zones/spc-0902.kmz",
-      "bytes": 2014,
+      "bytes": 16886,
       "state": "FL",
       "label": "Florida West (0902)"
     },
     "0903": {
       "file": "maps/zones/spc-0903.kmz",
-      "bytes": 1680,
+      "bytes": 13410,
       "state": "FL",
       "label": "Florida North (0903)"
     },
     "1001": {
       "file": "maps/zones/spc-1001.kmz",
-      "bytes": 3463,
+      "bytes": 13477,
       "state": "GA",
       "label": "Georgia East (1001)"
     },
     "1002": {
       "file": "maps/zones/spc-1002.kmz",
-      "bytes": 2788,
+      "bytes": 7249,
       "state": "GA",
       "label": "Georgia West (1002)"
     },
     "5101": {
       "file": "maps/zones/spc-5101.kmz",
-      "bytes": 2957,
+      "bytes": 6871,
       "state": "HI",
       "label": "Hawaii Zone 1 (5101)"
     },
     "5102": {
       "file": "maps/zones/spc-5102.kmz",
-      "bytes": 1255,
+      "bytes": 8323,
       "state": "HI",
       "label": "Hawaii Zone 2 (5102)"
     },
     "5103": {
       "file": "maps/zones/spc-5103.kmz",
-      "bytes": 1191,
+      "bytes": 4836,
       "state": "HI",
       "label": "Hawaii Zone 3 (5103)"
     },
     "5104": {
       "file": "maps/zones/spc-5104.kmz",
-      "bytes": 1217,
+      "bytes": 3451,
       "state": "HI",
       "label": "Hawaii Zone 4 (5104)"
     },
     "5105": {
       "file": "maps/zones/spc-5105.kmz",
-      "bytes": 2910,
+      "bytes": 3264,
       "state": "HI",
       "label": "Hawaii Zone 5 (5105)"
     },
     "1401": {
       "file": "maps/zones/spc-1401.kmz",
-      "bytes": 1785,
+      "bytes": 8477,
       "state": "IA",
       "label": "Iowa North (1401)"
     },
     "1402": {
       "file": "maps/zones/spc-1402.kmz",
-      "bytes": 1892,
+      "bytes": 6460,
       "state": "IA",
       "label": "Iowa South (1402)"
     },
     "1101": {
       "file": "maps/zones/spc-1101.kmz",
-      "bytes": 1668,
+      "bytes": 2957,
       "state": "ID",
       "label": "Idaho East (1101)"
     },
     "1102": {
       "file": "maps/zones/spc-1102.kmz",
-      "bytes": 2625,
+      "bytes": 4108,
       "state": "ID",
       "label": "Idaho Central (1102)"
     },
     "1103": {
       "file": "maps/zones/spc-1103.kmz",
-      "bytes": 3412,
+      "bytes": 10610,
       "state": "ID",
       "label": "Idaho West (1103)"
     },
     "1201": {
       "file": "maps/zones/spc-1201.kmz",
-      "bytes": 2381,
+      "bytes": 7298,
       "state": "IL",
       "label": "Illinois East (1201)"
     },
     "1202": {
       "file": "maps/zones/spc-1202.kmz",
-      "bytes": 2884,
+      "bytes": 11615,
       "state": "IL",
       "label": "Illinois West (1202)"
     },
     "1301": {
       "file": "maps/zones/spc-1301.kmz",
-      "bytes": 1786,
+      "bytes": 5562,
       "state": "IN",
       "label": "Indiana East (1301)"
     },
     "1302": {
       "file": "maps/zones/spc-1302.kmz",
-      "bytes": 2795,
+      "bytes": 11023,
       "state": "IN",
       "label": "Indiana West (1302)"
     },
     "1501": {
       "file": "maps/zones/spc-1501.kmz",
-      "bytes": 1437,
+      "bytes": 3642,
       "state": "KS",
       "label": "Kansas North (1501)"
     },
     "1502": {
       "file": "maps/zones/spc-1502.kmz",
-      "bytes": 1048,
+      "bytes": 3280,
       "state": "KS",
       "label": "Kansas South (1502)"
     },
     "1600": {
       "file": "maps/zones/spc-1600.kmz",
-      "bytes": 3670,
+      "bytes": 15288,
       "state": "KY",
       "label": "Kentucky Single Zone (1600)"
     },
     "1601": {
       "file": "maps/zones/spc-1601.kmz",
-      "bytes": 3124,
+      "bytes": 6350,
       "state": "KY",
       "label": "Kentucky North (1601)"
     },
     "1602": {
       "file": "maps/zones/spc-1602.kmz",
-      "bytes": 3839,
+      "bytes": 12389,
       "state": "KY",
       "label": "Kentucky South (1602)"
     },
     "1701": {
       "file": "maps/zones/spc-1701.kmz",
-      "bytes": 3235,
+      "bytes": 8288,
       "state": "LA",
       "label": "Louisiana North (1701)"
     },
     "1702": {
       "file": "maps/zones/spc-1702.kmz",
-      "bytes": 2642,
+      "bytes": 30570,
       "state": "LA",
       "label": "Louisiana South (1702)"
     },
     "2001": {
       "file": "maps/zones/spc-2001.kmz",
-      "bytes": 1574,
+      "bytes": 17960,
       "state": "MA",
       "label": "Massachusetts Mainland (2001)"
     },
     "2002": {
       "file": "maps/zones/spc-2002.kmz",
-      "bytes": 1293,
+      "bytes": 4214,
       "state": "MA",
       "label": "Massachusetts Island (2002)"
     },
     "1900": {
       "file": "maps/zones/spc-1900.kmz",
-      "bytes": 2546,
+      "bytes": 45465,
       "state": "MD",
       "label": "Maryland (1900)"
     },
     "1801": {
       "file": "maps/zones/spc-1801.kmz",
-      "bytes": 2453,
+      "bytes": 41060,
       "state": "ME",
       "label": "Maine East (1801)"
     },
     "1802": {
       "file": "maps/zones/spc-1802.kmz",
-      "bytes": 1913,
+      "bytes": 18350,
       "state": "ME",
       "label": "Maine West (1802)"
     },
     "2111": {
       "file": "maps/zones/spc-2111.kmz",
-      "bytes": 2661,
+      "bytes": 55553,
       "state": "MI",
       "label": "Michigan North (2111)"
     },
     "2112": {
       "file": "maps/zones/spc-2112.kmz",
-      "bytes": 1373,
+      "bytes": 26486,
       "state": "MI",
       "label": "Michigan Central (2112)"
     },
     "2113": {
       "file": "maps/zones/spc-2113.kmz",
-      "bytes": 1445,
+      "bytes": 17453,
       "state": "MI",
       "label": "Michigan South (2113)"
     },
     "2201": {
       "file": "maps/zones/spc-2201.kmz",
-      "bytes": 2488,
+      "bytes": 22325,
       "state": "MN",
       "label": "Minnesota North (2201)"
     },
     "2202": {
       "file": "maps/zones/spc-2202.kmz",
-      "bytes": 1906,
+      "bytes": 8929,
       "state": "MN",
       "label": "Minnesota Central (2202)"
     },
     "2203": {
       "file": "maps/zones/spc-2203.kmz",
-      "bytes": 1474,
+      "bytes": 6987,
       "state": "MN",
       "label": "Minnesota South (2203)"
     },
     "2401": {
       "file": "maps/zones/spc-2401.kmz",
-      "bytes": 2819,
+      "bytes": 8516,
       "state": "MO",
       "label": "Missouri East (2401)"
     },
     "2402": {
       "file": "maps/zones/spc-2402.kmz",
-      "bytes": 1387,
+      "bytes": 2971,
       "state": "MO",
       "label": "Missouri Central (2402)"
     },
     "2403": {
       "file": "maps/zones/spc-2403.kmz",
-      "bytes": 1846,
+      "bytes": 8272,
       "state": "MO",
       "label": "Missouri West (2403)"
     },
     "2301": {
       "file": "maps/zones/spc-2301.kmz",
-      "bytes": 2021,
+      "bytes": 7804,
       "state": "MS",
       "label": "Mississippi East (2301)"
     },
     "2302": {
       "file": "maps/zones/spc-2302.kmz",
-      "bytes": 4035,
+      "bytes": 10087,
       "state": "MS",
       "label": "Mississippi West (2302)"
     },
     "2500": {
       "file": "maps/zones/spc-2500.kmz",
-      "bytes": 3265,
+      "bytes": 18728,
       "state": "MT",
       "label": "Montana (2500)"
     },
     "3200": {
       "file": "maps/zones/spc-3200.kmz",
-      "bytes": 2489,
+      "bytes": 38795,
       "state": "NC",
       "label": "North Carolina (3200)"
     },
     "3301": {
       "file": "maps/zones/spc-3301.kmz",
-      "bytes": 2167,
+      "bytes": 11984,
       "state": "ND",
       "label": "North Dakota North (3301)"
     },
     "3302": {
       "file": "maps/zones/spc-3302.kmz",
-      "bytes": 1692,
+      "bytes": 10392,
       "state": "ND",
       "label": "North Dakota South (3302)"
     },
     "2600": {
       "file": "maps/zones/spc-2600.kmz",
-      "bytes": 2275,
+      "bytes": 11389,
       "state": "NE",
       "label": "Nebraska (2600)"
     },
     "2800": {
       "file": "maps/zones/spc-2800.kmz",
-      "bytes": 1988,
+      "bytes": 10853,
       "state": "NH",
       "label": "New Hampshire (2800)"
     },
     "2900": {
       "file": "maps/zones/spc-2900.kmz",
-      "bytes": 1953,
+      "bytes": 11275,
       "state": "NJ",
       "label": "New Jersey (2900)"
     },
     "3001": {
       "file": "maps/zones/spc-3001.kmz",
-      "bytes": 1415,
+      "bytes": 2953,
       "state": "NM",
       "label": "New Mexico East (3001)"
     },
     "3002": {
       "file": "maps/zones/spc-3002.kmz",
-      "bytes": 1794,
+      "bytes": 2151,
       "state": "NM",
       "label": "New Mexico Central (3002)"
     },
     "3003": {
       "file": "maps/zones/spc-3003.kmz",
-      "bytes": 1200,
+      "bytes": 2572,
       "state": "NM",
       "label": "New Mexico West (3003)"
     },
     "2701": {
       "file": "maps/zones/spc-2701.kmz",
-      "bytes": 1322,
+      "bytes": 3977,
       "state": "NV",
       "label": "Nevada East (2701)"
     },
     "2702": {
       "file": "maps/zones/spc-2702.kmz",
-      "bytes": 1238,
+      "bytes": 1505,
       "state": "NV",
       "label": "Nevada Central (2702)"
     },
     "2703": {
       "file": "maps/zones/spc-2703.kmz",
-      "bytes": 1237,
+      "bytes": 2228,
       "state": "NV",
       "label": "Nevada West (2703)"
     },
     "3101": {
       "file": "maps/zones/spc-3101.kmz",
-      "bytes": 2360,
+      "bytes": 9599,
       "state": "NY",
       "label": "New York East (3101)"
     },
     "3102": {
       "file": "maps/zones/spc-3102.kmz",
-      "bytes": 1470,
+      "bytes": 7553,
       "state": "NY",
       "label": "New York Central (3102)"
     },
     "3103": {
       "file": "maps/zones/spc-3103.kmz",
-      "bytes": 1262,
+      "bytes": 5739,
       "state": "NY",
       "label": "New York West (3103)"
     },
     "3104": {
       "file": "maps/zones/spc-3104.kmz",
-      "bytes": 1335,
+      "bytes": 11532,
       "state": "NY",
       "label": "New York Long Island (3104)"
     },
     "3401": {
       "file": "maps/zones/spc-3401.kmz",
-      "bytes": 1400,
+      "bytes": 13261,
       "state": "OH",
       "label": "Ohio North (3401)"
     },
     "3402": {
       "file": "maps/zones/spc-3402.kmz",
-      "bytes": 2361,
+      "bytes": 8296,
       "state": "OH",
       "label": "Ohio South (3402)"
     },
     "3501": {
       "file": "maps/zones/spc-3501.kmz",
-      "bytes": 1657,
+      "bytes": 4220,
       "state": "OK",
       "label": "Oklahoma North (3501)"
     },
     "3502": {
       "file": "maps/zones/spc-3502.kmz",
-      "bytes": 3675,
+      "bytes": 13093,
       "state": "OK",
       "label": "Oklahoma South (3502)"
     },
     "3601": {
       "file": "maps/zones/spc-3601.kmz",
-      "bytes": 2816,
+      "bytes": 9097,
       "state": "OR",
       "label": "Oregon North (3601)"
     },
     "3602": {
       "file": "maps/zones/spc-3602.kmz",
-      "bytes": 2109,
+      "bytes": 7611,
       "state": "OR",
       "label": "Oregon South (3602)"
     },
     "3701": {
       "file": "maps/zones/spc-3701.kmz",
-      "bytes": 2289,
+      "bytes": 7582,
       "state": "PA",
       "label": "Pennsylvania North (3701)"
     },
     "3702": {
       "file": "maps/zones/spc-3702.kmz",
-      "bytes": 2221,
+      "bytes": 5569,
       "state": "PA",
       "label": "Pennsylvania South (3702)"
     },
     "3800": {
       "file": "maps/zones/spc-3800.kmz",
-      "bytes": 1104,
+      "bytes": 9766,
       "state": "RI",
       "label": "Rhode Island (3800)"
     },
     "3900": {
       "file": "maps/zones/spc-3900.kmz",
-      "bytes": 2755,
+      "bytes": 17155,
       "state": "SC",
       "label": "South Carolina (3900)"
     },
     "4001": {
       "file": "maps/zones/spc-4001.kmz",
-      "bytes": 1696,
+      "bytes": 2928,
       "state": "SD",
       "label": "South Dakota North (4001)"
     },
     "4002": {
       "file": "maps/zones/spc-4002.kmz",
-      "bytes": 2346,
+      "bytes": 7614,
       "state": "SD",
       "label": "South Dakota South (4002)"
     },
     "4100": {
       "file": "maps/zones/spc-4100.kmz",
-      "bytes": 2660,
+      "bytes": 12590,
       "state": "TN",
       "label": "Tennessee (4100)"
     },
     "4201": {
       "file": "maps/zones/spc-4201.kmz",
-      "bytes": 931,
+      "bytes": 1166,
       "state": "TX",
       "label": "Texas North (4201)"
     },
     "4202": {
       "file": "maps/zones/spc-4202.kmz",
-      "bytes": 3940,
+      "bytes": 14054,
       "state": "TX",
       "label": "Texas North Central (4202)"
     },
     "4203": {
       "file": "maps/zones/spc-4203.kmz",
-      "bytes": 4176,
+      "bytes": 18456,
       "state": "TX",
       "label": "Texas Central (4203)"
     },
     "4204": {
       "file": "maps/zones/spc-4204.kmz",
-      "bytes": 3129,
+      "bytes": 41370,
       "state": "TX",
       "label": "Texas South Central (4204)"
     },
     "4205": {
       "file": "maps/zones/spc-4205.kmz",
-      "bytes": 1855,
+      "bytes": 28647,
       "state": "TX",
       "label": "Texas South (4205)"
     },
     "4301": {
       "file": "maps/zones/spc-4301.kmz",
-      "bytes": 1593,
+      "bytes": 2271,
       "state": "UT",
       "label": "Utah North (4301)"
     },
     "4302": {
       "file": "maps/zones/spc-4302.kmz",
-      "bytes": 1681,
+      "bytes": 1954,
       "state": "UT",
       "label": "Utah Central (4302)"
     },
     "4303": {
       "file": "maps/zones/spc-4303.kmz",
-      "bytes": 956,
+      "bytes": 1972,
       "state": "UT",
       "label": "Utah South (4303)"
     },
     "4501": {
       "file": "maps/zones/spc-4501.kmz",
-      "bytes": 2966,
+      "bytes": 10754,
       "state": "VA",
       "label": "Virginia North (4501)"
     },
     "4502": {
       "file": "maps/zones/spc-4502.kmz",
-      "bytes": 3508,
+      "bytes": 30636,
       "state": "VA",
       "label": "Virginia South (4502)"
     },
     "4400": {
       "file": "maps/zones/spc-4400.kmz",
-      "bytes": 2159,
+      "bytes": 10008,
       "state": "VT",
       "label": "Vermont (4400)"
     },
     "4601": {
       "file": "maps/zones/spc-4601.kmz",
-      "bytes": 2076,
+      "bytes": 39190,
       "state": "WA",
       "label": "Washington North (4601)"
     },
     "4602": {
       "file": "maps/zones/spc-4602.kmz",
-      "bytes": 2653,
+      "bytes": 17935,
       "state": "WA",
       "label": "Washington South (4602)"
     },
     "4801": {
       "file": "maps/zones/spc-4801.kmz",
-      "bytes": 1645,
+      "bytes": 16325,
       "state": "WI",
       "label": "Wisconsin North (4801)"
     },
     "4802": {
       "file": "maps/zones/spc-4802.kmz",
-      "bytes": 2094,
+      "bytes": 16499,
       "state": "WI",
       "label": "Wisconsin Central (4802)"
     },
     "4803": {
       "file": "maps/zones/spc-4803.kmz",
-      "bytes": 1461,
+      "bytes": 7992,
       "state": "WI",
       "label": "Wisconsin South (4803)"
     },
     "4701": {
       "file": "maps/zones/spc-4701.kmz",
-      "bytes": 3113,
+      "bytes": 11807,
       "state": "WV",
       "label": "West Virginia North (4701)"
     },
     "4702": {
       "file": "maps/zones/spc-4702.kmz",
-      "bytes": 2993,
+      "bytes": 12799,
       "state": "WV",
       "label": "West Virginia South (4702)"
     },
     "4901": {
       "file": "maps/zones/spc-4901.kmz",
-      "bytes": 977,
+      "bytes": 1445,
       "state": "WY",
       "label": "Wyoming East (4901)"
     },
     "4902": {
       "file": "maps/zones/spc-4902.kmz",
-      "bytes": 1297,
+      "bytes": 1684,
       "state": "WY",
       "label": "Wyoming East Central (4902)"
     },
     "4903": {
       "file": "maps/zones/spc-4903.kmz",
-      "bytes": 1722,
+      "bytes": 2053,
       "state": "WY",
       "label": "Wyoming West Central (4903)"
     },
     "4904": {
       "file": "maps/zones/spc-4904.kmz",
-      "bytes": 1300,
+      "bytes": 2245,
       "state": "WY",
       "label": "Wyoming West (4904)"
     },
     "5200": {
       "file": "maps/zones/spc-5200.kmz",
-      "bytes": 1934,
+      "bytes": 35002,
       "state": "VI",
       "label": "Puerto Rico and U.S. Virgin Islands (5200)"
     },
     "5400": {
       "file": "maps/zones/spc-5400.kmz",
-      "bytes": 1395,
+      "bytes": 5324,
       "state": "GU",
       "label": "Guam (5400)"
     }
+  },
+  "zoneColors": {
+    "0101": 3,
+    "0102": 4,
+    "0201": 1,
+    "0202": 3,
+    "0203": 2,
+    "0301": 0,
+    "0302": 3,
+    "0401": 2,
+    "0402": 0,
+    "0403": 4,
+    "0404": 5,
+    "0405": 0,
+    "0406": 1,
+    "0501": 1,
+    "0502": 2,
+    "0503": 5,
+    "0600": 5,
+    "0700": 0,
+    "0901": 1,
+    "0902": 2,
+    "0903": 0,
+    "1001": 2,
+    "1002": 4,
+    "1101": 4,
+    "1102": 0,
+    "1103": 2,
+    "1201": 5,
+    "1202": 4,
+    "1301": 5,
+    "1302": 1,
+    "1401": 0,
+    "1402": 3,
+    "1501": 3,
+    "1502": 0,
+    "1600": 0,
+    "1601": 4,
+    "1602": 2,
+    "1701": 2,
+    "1702": 3,
+    "1801": 3,
+    "1802": 0,
+    "1900": 5,
+    "2001": 1,
+    "2002": 4,
+    "2111": 2,
+    "2112": 3,
+    "2113": 0,
+    "2201": 5,
+    "2202": 2,
+    "2203": 4,
+    "2301": 2,
+    "2302": 5,
+    "2401": 5,
+    "2402": 4,
+    "2403": 1,
+    "2500": 3,
+    "2600": 2,
+    "2701": 4,
+    "2702": 5,
+    "2703": 3,
+    "2800": 3,
+    "2900": 2,
+    "3001": 0,
+    "3002": 3,
+    "3003": 2,
+    "3101": 3,
+    "3102": 4,
+    "3103": 0,
+    "3104": 4,
+    "3200": 5,
+    "3301": 0,
+    "3302": 1,
+    "3401": 4,
+    "3402": 2,
+    "3501": 4,
+    "3502": 1,
+    "3601": 5,
+    "3602": 0,
+    "3701": 1,
+    "3702": 3,
+    "3800": 2,
+    "3900": 1,
+    "4001": 5,
+    "4002": 1,
+    "4100": 1,
+    "4201": 3,
+    "4202": 4,
+    "4203": 1,
+    "4204": 2,
+    "4205": 5,
+    "4301": 5,
+    "4302": 3,
+    "4303": 0,
+    "4400": 4,
+    "4501": 4,
+    "4502": 3,
+    "4601": 1,
+    "4602": 3,
+    "4701": 0,
+    "4702": 1,
+    "4801": 1,
+    "4802": 5,
+    "4803": 2,
+    "4901": 4,
+    "4902": 5,
+    "4903": 0,
+    "4904": 1,
+    "5001": 0,
+    "5002": 3,
+    "5003": 4,
+    "5004": 5,
+    "5005": 0,
+    "5006": 1,
+    "5007": 5,
+    "5008": 2,
+    "5009": 1,
+    "5010": 2,
+    "5101": 3,
+    "5102": 4,
+    "5103": 5,
+    "5104": 0,
+    "5105": 1,
+    "5200": 2,
+    "5400": 3
   }
 }
