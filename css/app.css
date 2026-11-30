@@ -476,3 +476,70 @@ input::placeholder { color: #8a887e; opacity: 1; }
 .map-hits li { margin: 4px 0; }
 #view-maps .card h3 { margin-top: 0; }
 #view-maps a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+.map-zone-info { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.map-zone-info p { margin: 0 0 6px; }
+.map-zone-info .actions { margin-top: 6px; }
+.map-hits .actions { margin-top: 4px; }
+.map-optional { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; font-style: italic; }
+#mapZonePick { width: 100%; }
+
+/* Jobs, days, and Field Action */
+.tile-tools-home { width: 100%; margin: 14px 0 8px; text-align: left; }
+.jobs-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 16px; }
+.job-row {
+  display: block; width: 100%; text-align: left;
+  background: var(--paper-2); border: 1px solid var(--rule); border-radius: var(--radius);
+  padding: 12px 14px; box-shadow: var(--shadow);
+}
+.job-row strong { display: block; font-size: 16px; font-weight: 700; }
+.job-row .sub { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.job-row .job-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.jobs-empty { color: var(--muted); padding: 12px 4px; }
+#jobScreenTitle { margin: 0 0 6px; font-size: 20px; font-weight: 750; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.collection-bar {
+  background: var(--paper-2); border: 1px solid var(--accent-2); border-radius: var(--radius);
+  padding: 10px 12px; margin-bottom: 12px;
+}
+.collection-bar .actions { margin-top: 8px; }
+.fab {
+  position: fixed; right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 35;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 56px; padding: 0 18px 0 14px;
+  border: 0; border-radius: 999px;
+  background: var(--accent); color: #f4f1ea;
+  font-size: 15px; font-weight: 750; letter-spacing: .02em;
+  box-shadow: 0 6px 20px rgba(28,31,29,.28);
+}
+.fab-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: rgba(244,241,234,.16); font-size: 22px; line-height: 1; font-weight: 500;
+}
+.fab-sheet {
+  position: fixed; inset: 0; z-index: 36;
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.fab-backdrop { position: absolute; inset: 0; border: 0; background: rgba(28,31,29,.45); padding: 0; }
+.fab-menu {
+  position: relative; width: 100%; max-width: 520px; max-height: min(86dvh, 720px);
+  overflow: auto; -webkit-overflow-scrolling: touch;
+  background: var(--paper-2); border-radius: 16px 16px 0 0;
+  padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 28px rgba(28,31,29,.2);
+}
+.fab-group {
+  margin: 10px 4px 6px; font-size: 11px; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+}
+.fab-menu > button[data-fab] {
+  display: block; width: 100%; text-align: left;
+  background: var(--paper); border: 1px solid var(--rule); border-radius: 10px;
+  padding: 11px 12px; margin: 0 0 6px; font-weight: 700; font-size: 15px;
+}
+.fab-menu > button[data-fab] .sub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.fab-menu > #fabClose { width: 100%; margin-top: 8px; }
+body.has-fab { padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+#view-field, #view-level, #view-daily, #view-control, #view-manhole, #view-reports { padding-bottom: 24px; }

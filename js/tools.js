@@ -178,9 +178,15 @@
       '<div class="tools-grid">' + TOOLS.map(function (t) {
         return '<button type="button" class="tile tile-tool" data-tool="' + t.id + '">' + esc(t.label) +
           '<span class="sub">' + esc(t.sub) + "</span></button>";
-      }).join("") + "</div>";
+      }).join("") +
+      '<button type="button" class="tile tile-tool" id="toolsMapLibrary">Map Library<span class="sub">State KMZ files for Google Earth</span></button>' +
+      "</div>";
     homeEl.querySelectorAll("[data-tool]").forEach(function (btn) {
       btn.addEventListener("click", function () { openTool(btn.getAttribute("data-tool")); });
+    });
+    var mapBtn = homeEl.querySelector("#toolsMapLibrary");
+    if (mapBtn) mapBtn.addEventListener("click", function () {
+      if (api && api.openMaps) api.openMaps();
     });
   }
 

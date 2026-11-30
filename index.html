@@ -24,28 +24,29 @@
 
   <main>
   <section id="view-menu" class="view">
-    <p class="menu-job" id="menuJobLine">New day</p>
-    <div class="menu-grid">
-      <button type="button" class="tile" id="tileField" data-view="field">Field Notes<span class="sub">Setups, photos, today’s log</span></button>
-      <button type="button" class="tile" id="tileLevel" data-view="level">Level Notes<span class="sub">BS / HI / FS and closure</span></button>
-      <button type="button" class="tile" id="tileDaily" data-view="daily">Daily Report<span class="sub">Hours, work, sign-off</span></button>
-      <button type="button" class="tile" id="tileControl" data-view="control">Control<span class="sub">Import list, mark used, Google Earth</span></button>
-      <button type="button" class="tile" id="tileTools" data-view="tools">Tools<span class="sub">Calculators and OPUS report</span></button>
-      <button type="button" class="tile" id="tileMaps" data-view="maps">Map Library<span class="sub">State KMZ files for Google Earth</span></button>
-    </div>
-    <div class="menu-secondary">
-      <button type="button" class="btn" id="tileManhole" data-view="manhole">Manhole Dips</button>
-      <button type="button" class="btn" id="tileReports" data-view="reports">Reports &amp; package</button>
-      <button type="button" class="btn" id="btnSettings">Settings</button>
-      <button type="button" class="btn" id="btnNew">New day</button>
-    </div>
-    <button type="button" class="hero eod" id="btnFinishDay">Finish Day<span class="sub">Build today’s package — field book, report, photos, KMZ</span></button>
-    <p class="menu-more"><button type="button" class="btn-link" id="tileScan" data-view="scan">Scanning Notes — coming in V2</button></p>
+    <p class="menu-job" id="menuJobLine">Jobs on this device</p>
+    <button type="button" class="hero" id="btnNewJob">New job<span class="sub">Job number and name, then today’s field book</span></button>
+    <div id="jobsList" class="jobs-list"></div>
+    <button type="button" class="tile tile-tools-home" id="tileTools" data-view="tools">Tools<span class="sub">Calculators, OPUS, and Map Library</span></button>
+    <p class="menu-more">
+      <button type="button" class="btn-link" id="btnSettings">Settings</button>
+      <button type="button" class="btn-link" id="tileScan" data-view="scan">Scanning Notes — coming in V2</button>
+    </p>
     <p class="install-hint" id="installHint"></p>
   </section>
 
+  <section id="view-job" class="view hidden">
+    <div class="card" id="jobMetaCard">
+      <h2>Job</h2>
+      <h3 id="jobScreenTitle">Untitled job</h3>
+      <p class="hint" id="jobScreenHint">Days stay on this phone. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
+    </div>
+    <button type="button" class="hero" id="btnNewDay">New day<span class="sub">Start a field book for a new date</span></button>
+    <div id="jobDays" class="jobs-list"></div>
+  </section>
+
   <section id="view-field" class="view hidden">
-    <div class="card">
+    <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
         <label class="fld span-row"><span>Project title</span><input id="projectTitle" type="text" placeholder="Project title"></label>
         <label class="fld"><span>Date</span><input id="date" type="date"></label>
@@ -150,25 +151,10 @@
       </div>
     </div>
 
-    <div class="hero-actions">
-      <div class="hero-row">
-        <button type="button" class="hero secondary" id="btnGnss">Base setup (GNSS)<span class="sub">Height, antenna / receiver, session</span></button>
-        <button type="button" class="hero secondary" id="btnTs">Total station setup<span class="sub">HI, HR, residuals</span></button>
-      </div>
-      <div class="hero-row">
-        <button type="button" class="hero photo" id="btnPhoto">Photo<span class="sub">Capture, watermark, name by point</span></button>
-        <button type="button" class="hero photo" id="btnPolePhoto">Pole photo<span class="sub">Tag, bottom, whole pole</span></button>
-      </div>
-      <div class="hero-row">
-        <button type="button" class="hero photo" id="btnMonumentPhoto">Monument photo<span class="sub">Close-up, distance, optional extra</span></button>
-        <button type="button" class="hero secondary" id="btnSketch">Sketch<span class="sub">Plan view, saved with the day</span></button>
-      </div>
-    </div>
+    <div id="collectionBar" class="collection-bar hidden"></div>
+    <p class="hint" id="fieldActionHint">Use Field Action for setups, collection, stakeout, photos, level notes, and the rest of today’s work.</p>
 
-    <p class="hint" style="margin:0 0 8px">Log something else</p>
-    <div class="more-log" id="moreLog"></div>
-
-    <div class="card flat">
+    <div class="card flat" id="logCard">
       <h2>Today’s log</h2>
       <div class="timeline" id="timeline"></div>
     </div>
@@ -184,6 +170,7 @@
       </div>
       <div id="importSummary" class="hint" style="margin-top:8px"></div>
     </div>
+    <button type="button" class="hero eod" id="btnFinishDay">Finish Day<span class="sub">Build today’s package — field book, report, photos, KMZ</span></button>
     <datalist id="ctrlList"></datalist>
 
   </section>
@@ -255,6 +242,35 @@
   </section>
   </main>
 
+
+  <button type="button" class="fab hidden" id="btnFab" aria-haspopup="dialog" aria-expanded="false">
+    <span class="fab-mark" aria-hidden="true">+</span>
+    Field Action
+  </button>
+  <div id="fabSheet" class="fab-sheet hidden" hidden>
+    <button type="button" class="fab-backdrop" id="fabBackdrop" tabindex="-1" aria-label="Close"></button>
+    <div class="fab-menu" role="dialog" aria-label="Field actions">
+      <p class="fab-group">Setups and collection</p>
+      <button type="button" data-fab="base">Set Base<span class="sub">GNSS base setup</span></button>
+      <button type="button" data-fab="ts">Set Total Station<span class="sub">HI, HR, residuals</span></button>
+      <button type="button" data-fab="collect">Field Collection<span class="sub">GNSS or TS session, then log points</span></button>
+      <button type="button" data-fab="stake">Stake Points<span class="sub">Cut/fill and offsets as you enter them</span></button>
+      <p class="fab-group">Capture</p>
+      <button type="button" data-fab="photo">Photo</button>
+      <button type="button" data-fab="pole">Pole photo</button>
+      <button type="button" data-fab="monument">Monument photo</button>
+      <button type="button" data-fab="sketch">Sketch</button>
+      <button type="button" data-fab="note">Note</button>
+      <p class="fab-group">Also this day</p>
+      <button type="button" data-fab="level">Level Notes</button>
+      <button type="button" data-fab="daily">Daily Report</button>
+      <button type="button" data-fab="control">Control</button>
+      <button type="button" data-fab="manhole">Manhole Dips</button>
+      <button type="button" data-fab="bs">Backsight / check</button>
+      <button type="button" data-fab="tools">Tools</button>
+      <button type="button" class="btn" id="fabClose">Close</button>
+    </div>
+  </div>
   <div class="overlay hidden" id="overlay" role="dialog" aria-modal="true">
     <div class="ov-bar">
       <button type="button" class="btn btn-sm" id="ovClose">Close</button>

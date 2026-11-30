@@ -27,6 +27,14 @@
   var currentView = "menu";
   var saveTimer = null;
   var photoDraft = null;
+  var JOBS_KEY = "jobs-v1";
+  var ACTIVE_JOB_KEY = "active-job-v1";
+  var ACTIVE_DAY_KEY = "active-day-v1";
+  var jobsList = [];
+  var daysByJob = {};
+  var activeJobId = "";
+  var activeDayId = "";
+  var toolsFrom = "menu";
 
   function $(id) { return document.getElementById(id); }
   function toast(msg) {
@@ -106,7 +114,7 @@
   }
   function emptyJsa() { return { task: "", location: "", comments: "", hospitalId: "", hospitalOther: "", hazards: {}, ppe: {}, ppeCustom: {}, signers: [] }; }
   function emptyState() {
-    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [] };
+    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
   }
   function emptyCheck() {
     return { pt: "", hdObs: "", hdRec: "", elevObs: "", elevRec: "", nObs: "", nRec: "", eObs: "", eRec: "", tol: "" };
@@ -136,32 +144,619 @@
     saveTimer = setTimeout(saveNow, 250);
   }
   function saveNow() {
-    readHeader();
-    return FNIdb.kvSet(DAY_KEY, state).catch(function () { toast("Could not save on this device"); });
+    if (activeJobId && activeDayId && state) {
+      if ($("projectTitle")) readHeader();
+      state.jobId = activeJobId;
+      state.dayId = activeDayId;
+      syncActiveMeta();
+      var writes = [
+        FNIdb.kvSet(jobDayRecordKey(activeJobId, activeDayId), state),
+        FNIdb.kvSet(DAY_KEY, state),
+        persistJobs(),
+        persistDays(activeJobId),
+        FNIdb.kvSet(ACTIVE_JOB_KEY, activeJobId),
+        FNIdb.kvSet(ACTIVE_DAY_KEY, activeDayId)
+      ];
+      return Promise.all(writes).catch(function () { toast("Could not save on this device"); });
+    }
+    return Promise.resolve();
   }
-  function loadDay() {
-    return FNIdb.kvGet(DAY_KEY).then(function (saved) {
-      var base = emptyState();
-      if (saved && typeof saved === "object") {
-        Object.keys(base).forEach(function (k) { if (saved[k] !== undefined) base[k] = saved[k]; });
-        if (!base.header) base.header = emptyHeader();
-        var eh = emptyHeader();
-        Object.keys(eh).forEach(function (k) { if (base.header[k] === undefined) base.header[k] = eh[k]; });
-        if (!base.header.date) base.header.date = todayISO();
-        if (!base.level || !Array.isArray(base.level.rows)) base.level = emptyLevel();
-        if (!base.dailyReport) base.dailyReport = emptyDailyReport();
-        if (!base.manholes || !Array.isArray(base.manholes.holes)) base.manholes = emptyManholeSheet();
-        if (!Array.isArray(base.events)) base.events = [];
-        if (!Array.isArray(base.controlList)) base.controlList = [];
-        if (base.currentPoint == null) base.currentPoint = "";
-        if (!Array.isArray(base.opusReports)) base.opusReports = [];
-      }
-      state = base;
+  function jobsDayKey(jobId) { return "job-days-v1:" + jobId; }
+  function jobDayRecordKey(jobId, dayId) { return "job-day-v1:" + jobId + ":" + dayId; }
+  function isoNow() { return new Date().toISOString(); }
+  function jobTitle(job) {
+    if (!job) return "Untitled job";
+    var parts = [];
+    if (job.jobNo) parts.push(job.jobNo);
+    if (job.name) parts.push(job.name);
+    return parts.join(" · ") || "Untitled job";
+  }
+  function formatWhen(iso) {
+    if (!iso) return "";
+    var s = String(iso);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    var d = new Date(s);
+    if (isNaN(d.getTime())) return s.slice(0, 10);
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+  function persistJobs() {
+    return FNIdb.kvSet(JOBS_KEY, { jobs: jobsList }).catch(function () {});
+  }
+  function persistDays(jobId) {
+    return FNIdb.kvSet(jobsDayKey(jobId), { days: daysByJob[jobId] || [] }).catch(function () {});
+  }
+  function findJob(id) {
+    return jobsList.filter(function (j) { return j.id === id; })[0];
+  }
+  function findDayMeta(jobId, dayId) {
+    return (daysByJob[jobId] || []).filter(function (d) { return d.id === dayId; })[0];
+  }
+  function normalizeDay(saved) {
+    var base = emptyState();
+    if (saved && typeof saved === "object") {
+      Object.keys(base).forEach(function (k) { if (saved[k] !== undefined) base[k] = saved[k]; });
+      if (!base.header) base.header = emptyHeader();
+      var eh = emptyHeader();
+      Object.keys(eh).forEach(function (k) { if (base.header[k] === undefined) base.header[k] = eh[k]; });
+      if (!base.header.date) base.header.date = todayISO();
+      if (!base.level || !Array.isArray(base.level.rows)) base.level = emptyLevel();
+      if (!base.dailyReport) base.dailyReport = emptyDailyReport();
+      if (!base.manholes || !Array.isArray(base.manholes.holes)) base.manholes = emptyManholeSheet();
+      if (!Array.isArray(base.events)) base.events = [];
+      if (!Array.isArray(base.controlList)) base.controlList = [];
+      if (base.currentPoint == null) base.currentPoint = "";
+      if (!Array.isArray(base.opusReports)) base.opusReports = [];
+    }
+    return base;
+  }
+  function dayHasContent(saved) {
+    if (!saved || typeof saved !== "object") return false;
+    var h = saved.header || {};
+    var keys = ["projectTitle","jobNo","jobName","partyChief","chainman","crew","weather","remarks"];
+    if (keys.some(function (k) { return String(h[k] || "").trim(); })) return true;
+    if ((saved.events || []).length) return true;
+    if ((saved.controlList || []).length) return true;
+    if ((saved.importedPoints || []).length) return true;
+    if ((saved.references || []).length) return true;
+    if ((saved.opusReports || []).length) return true;
+    if (saved.level && (saved.level.rows || []).some(function (r) { return r && (r.bs || r.fs || r.ifs || r.notes); })) return true;
+    if (saved.dailyReport && (saved.dailyReport.work || saved.dailyReport.notes)) return true;
+    if (saved.manholes && (saved.manholes.holes || []).length) return true;
+    return false;
+  }
+  function sortJobs() {
+    jobsList.sort(function (a, b) {
+      return String(b.lastOpenedAt || b.updatedAt || "").localeCompare(String(a.lastOpenedAt || a.updatedAt || ""));
     });
   }
+  function sortDays(jobId) {
+    (daysByJob[jobId] || []).sort(function (a, b) {
+      return String(b.date || b.updatedAt || "").localeCompare(String(a.date || a.updatedAt || ""));
+    });
+  }
+  function touchJob(job) {
+    if (!job) return;
+    job.updatedAt = isoNow();
+    job.lastOpenedAt = job.lastOpenedAt || job.updatedAt;
+  }
+  function applyDayToUi() {
+    writeHeader();
+    renderTimeline();
+    renderMoreLog();
+    updateImportSummary();
+    updateCrsStatus();
+    updatePointRangeDisplay();
+    fillControlDatalist();
+    writeCurrentPoint();
+    renderCollectionBar();
+    updateMenuLine();
+  }
+  function loadDayIndexes() {
+    return jobsList.reduce(function (p, job) {
+      return p.then(function () {
+        return FNIdb.kvGet(jobsDayKey(job.id)).then(function (idx) {
+          daysByJob[job.id] = (idx && idx.days) || [];
+        });
+      });
+    }, Promise.resolve());
+  }
+  function migrateLegacyDay(saved) {
+    var st = normalizeDay(saved);
+    var job = {
+      id: uid(),
+      jobNo: String(st.header.jobNo || "").trim(),
+      name: String(st.header.projectTitle || st.header.jobName || "").trim(),
+      createdAt: isoNow(),
+      updatedAt: isoNow(),
+      lastOpenedAt: isoNow()
+    };
+    var day = {
+      id: uid(),
+      date: st.header.date || todayISO(),
+      createdAt: job.createdAt,
+      updatedAt: job.updatedAt,
+      packagedAt: "",
+      eventCount: (st.events || []).length
+    };
+    st.jobId = job.id;
+    st.dayId = day.id;
+    jobsList = [job];
+    daysByJob[job.id] = [day];
+    state = emptyState();
+    return Promise.all([
+      persistJobs(),
+      persistDays(job.id),
+      FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st)
+    ]);
+  }
+  function loadStartup() {
+    return FNIdb.kvGet(JOBS_KEY).then(function (idx) {
+      jobsList = (idx && Array.isArray(idx.jobs)) ? idx.jobs : [];
+      if (jobsList.length) {
+        sortJobs();
+        return loadDayIndexes().then(function () { state = emptyState(); });
+      }
+      return FNIdb.kvGet(DAY_KEY).then(function (saved) {
+        if (dayHasContent(saved)) return migrateLegacyDay(saved);
+        state = emptyState();
+      });
+    });
+  }
+  function syncActiveMeta() {
+    if (!activeJobId || !activeDayId || !state) return;
+    var job = findJob(activeJobId);
+    var meta = findDayMeta(activeJobId, activeDayId);
+    if (job) {
+      var no = String((state.header && state.header.jobNo) || "").trim();
+      var name = String((state.header && (state.header.projectTitle || state.header.jobName)) || "").trim();
+      job.jobNo = no;
+      job.name = name;
+      touchJob(job);
+    }
+    if (meta) {
+      meta.date = (state.header && state.header.date) || meta.date || todayISO();
+      meta.updatedAt = isoNow();
+      meta.eventCount = (state.events || []).length;
+    }
+  }
+  function createJob(jobNo, name) {
+    var job = {
+      id: uid(),
+      jobNo: String(jobNo || "").trim(),
+      name: String(name || "").trim(),
+      createdAt: isoNow(),
+      updatedAt: isoNow(),
+      lastOpenedAt: isoNow()
+    };
+    jobsList.unshift(job);
+    daysByJob[job.id] = [];
+    persistJobs();
+    persistDays(job.id);
+    return job;
+  }
+  function createDayFor(job, date) {
+    var day = {
+      id: uid(),
+      date: date || todayISO(),
+      createdAt: isoNow(),
+      updatedAt: isoNow(),
+      packagedAt: "",
+      eventCount: 0
+    };
+    daysByJob[job.id] = daysByJob[job.id] || [];
+    daysByJob[job.id].unshift(day);
+    var st = emptyState();
+    st.header.date = day.date;
+    st.header.jobNo = job.jobNo || "";
+    st.header.jobName = job.name || "";
+    st.header.projectTitle = job.name || "";
+    st.jobId = job.id;
+    st.dayId = day.id;
+    persistDays(job.id);
+    FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st).catch(function () {});
+    return { meta: day, state: st };
+  }
+  function dayByDate(jobId, date) {
+    return (daysByJob[jobId] || []).filter(function (d) { return d.date === date; })[0];
+  }
+  function openJob(jobId) {
+    var job = findJob(jobId);
+    if (!job) { toast("That job is not on this device"); return; }
+    job.lastOpenedAt = isoNow();
+    persistJobs();
+    activeJobId = job.id;
+    sortDays(job.id);
+    showView("job");
+  }
+  function openDay(jobId, dayId) {
+    var prev = (activeJobId && activeDayId && (activeJobId !== jobId || activeDayId !== dayId))
+      ? saveNow() : Promise.resolve();
+    return prev.then(function () {
+      return FNIdb.kvGet(jobDayRecordKey(jobId, dayId));
+    }).then(function (saved) {
+      if (!saved) { toast("That day is not on this device"); return; }
+      var job = findJob(jobId);
+      if (job) { job.lastOpenedAt = isoNow(); persistJobs(); }
+      state = normalizeDay(saved);
+      state.jobId = jobId;
+      state.dayId = dayId;
+      activeJobId = jobId;
+      activeDayId = dayId;
+      applyDayToUi();
+      showView("field");
+      return FNIdb.kvSet(ACTIVE_JOB_KEY, jobId).then(function () { return FNIdb.kvSet(ACTIVE_DAY_KEY, dayId); });
+    }).catch(function () { toast("Could not open that day"); });
+  }
+  function markDayPackaged() {
+    if (!activeJobId || !activeDayId) return;
+    var meta = findDayMeta(activeJobId, activeDayId);
+    if (!meta) return;
+    meta.packagedAt = isoNow();
+    meta.updatedAt = isoNow();
+    persistDays(activeJobId);
+    saveNow();
+  }
+  function startNewDay(job) {
+    job = job || findJob(activeJobId);
+    if (!job) return;
+    var today = todayISO();
+    var existing = dayByDate(job.id, today);
+    if (existing) {
+      if (!confirm("A field book for " + today + " is already in this job. Open it?")) return;
+      openDay(job.id, existing.id);
+      return;
+    }
+    if (activeJobId && activeDayId) {
+      saveNow();
+    }
+    var made = createDayFor(job, today);
+    openDay(job.id, made.meta.id);
+  }
+  function openNewJobForm() {
+    openOverlay("New job", "Stored on this phone");
+    $("ovBody").innerHTML = '<p class="hint">Only what you type is stored. Nothing is filled in for you.</p><div class="grid g2">' +
+      '<label class="fld"><span>Job number</span><input id="newJobNo" type="text" autocomplete="off" placeholder="Job number"></label>' +
+      '<label class="fld"><span>Job name</span><input id="newJobName" type="text" autocomplete="off" placeholder="Project or job name"></label>' +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="newJobSave">Create job</button>';
+    $("newJobSave").onclick = function () {
+      var job = createJob($("newJobNo").value, $("newJobName").value);
+      var made = createDayFor(job, todayISO());
+      closeOverlay();
+      openDay(job.id, made.meta.id);
+    };
+  }
+  function renderJobs() {
+    var root = $("jobsList");
+    if (!root) return;
+    if (!jobsList.length) {
+      root.innerHTML = '<p class="jobs-empty">No jobs on this phone yet. Create a job to start a field book.</p>';
+      return;
+    }
+    sortJobs();
+    root.innerHTML = jobsList.map(function (job) {
+      var days = daysByJob[job.id] || [];
+      var bits = [];
+      if (job.lastOpenedAt) bits.push("Last opened " + formatWhen(job.lastOpenedAt));
+      if (days.length) bits.push(days.length === 1 ? "1 day" : days.length + " days");
+      return '<button type="button" class="job-row" data-job="' + esc(job.id) + '"><strong>' + esc(jobTitle(job)) +
+        "</strong><span class=\"sub\">" + esc(bits.join(" · ")) + "</span></button>";
+    }).join("");
+    root.querySelectorAll("[data-job]").forEach(function (btn) {
+      btn.addEventListener("click", function () { openJob(btn.getAttribute("data-job")); });
+    });
+  }
+  function renderJobDays() {
+    var job = findJob(activeJobId);
+    if ($("jobScreenTitle")) $("jobScreenTitle").textContent = jobTitle(job);
+    var root = $("jobDays");
+    if (!root) return;
+    var days = daysByJob[activeJobId] || [];
+    sortDays(activeJobId);
+    if (!days.length) {
+      root.innerHTML = '<p class="jobs-empty">No days in this job yet.</p>';
+      return;
+    }
+    var today = todayISO();
+    root.innerHTML = days.map(function (d) {
+      var bits = [];
+      if (d.date === today) bits.push("Today");
+      if (d.eventCount) bits.push(d.eventCount === 1 ? "1 entry" : d.eventCount + " entries");
+      if (d.packagedAt) bits.push("Package built " + formatWhen(d.packagedAt));
+      else bits.push("Not yet packaged");
+      return '<div class="job-row" data-day="' + esc(d.id) + '"><strong>' + esc(d.date || "Day") +
+        "</strong><span class=\"sub\">" + esc(bits.join(" · ")) + '</span><div class="job-actions">' +
+        '<button type="button" class="btn btn-primary" data-open-day>Open</button>' +
+        '<button type="button" class="btn" data-export-day>Export zip</button></div></div>';
+    }).join("");
+    root.querySelectorAll("[data-day]").forEach(function (row) {
+      var id = row.getAttribute("data-day");
+      var open = row.querySelector("[data-open-day]");
+      var exp = row.querySelector("[data-export-day]");
+      if (open) open.addEventListener("click", function () { openDay(activeJobId, id); });
+      if (exp) exp.addEventListener("click", function () {
+        openDay(activeJobId, id).then(function () { openFinishDay(); });
+      });
+    });
+  }
+
+  function eventDetails(ev) {
+    if (!ev) return "";
+    if (ev.type === "gnss_base") return gnssSummary(ev) || "";
+    if (ev.type === "ts_setup") return tsSummary(ev) || "";
+    if (ev.type === "field_collection") return collectionSummary(ev);
+    if (ev.type === "stake_point") return stakeSummary(ev);
+    if (ev.type === "photo") return [ev.filename || "", ev.fields && ev.fields.photoMode, ev.fields && ev.fields.part].filter(Boolean).join(" ");
+    return "";
+  }
+  function collectionSummary(ev) {
+    var f = (ev && ev.fields) || {};
+    var parts = [];
+    if (f.method === "ts") parts.push("Total station");
+    else if (f.method === "gnss") parts.push("GNSS");
+    else if (f.method) parts.push(f.method);
+    if (f.startPt && f.endPt) parts.push("Points " + f.startPt + "-" + f.endPt);
+    else if (f.startPt) parts.push("Start point " + f.startPt);
+    else if (f.endPt) parts.push("End point " + f.endPt);
+    if (f.codes) parts.push("Codes " + f.codes);
+    if (f.status === "ended") {
+      if (f.endedAtTime) parts.push("Ended " + f.endedAtTime);
+      if (f.loggedCount != null && f.loggedCount !== "") parts.push(f.loggedCount + " point(s) logged");
+    } else if (f.status === "active") parts.push("In progress");
+    return parts.join(" · ");
+  }
+  function stakeSummary(ev) {
+    var f = (ev && ev.fields) || {};
+    var parts = [];
+    if (String(f.cutFill || "").trim()) parts.push("Cut/fill " + f.cutFill);
+    if (String(f.dN || "").trim()) parts.push("dN " + f.dN);
+    if (String(f.dE || "").trim()) parts.push("dE " + f.dE);
+    if (String(f.dSta || "").trim()) parts.push("dSta " + f.dSta);
+    if (String(f.dOff || "").trim()) parts.push("dOff " + f.dOff);
+    return parts.join(" · ");
+  }
+  function bumpPoint(pt) {
+    var s = String(pt || "").trim();
+    if (/^\d+$/.test(s)) return String(Number(s) + 1);
+    return "";
+  }
+  function sessionIdOf(ses) { return (ses && (ses.id || ses.sessionId)) || ""; }
+  function sessionPoints(sessionId) {
+    return (state.events || []).filter(function (e) {
+      return e.type === "point_log" && e.fields && e.fields.sessionId === sessionId;
+    });
+  }
+  function nextCollectionPoint() {
+    var ses = state.collectionSession;
+    var sid = sessionIdOf(ses);
+    if (!sid) return state.currentPoint || "";
+    var pts = sessionPoints(sid);
+    if (pts.length) {
+      var last = eventPoint(pts[pts.length - 1]);
+      return bumpPoint(last) || last || "";
+    }
+    return ses.startPt || state.currentPoint || "";
+  }
+  function renderCollectionBar() {
+    var bar = $("collectionBar");
+    if (!bar) return;
+    var ses = state && state.collectionSession;
+    if (!ses || ses.status !== "active") { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+    var method = ses.method === "ts" ? "Total station" : (ses.method === "gnss" ? "GNSS" : (ses.method || ""));
+    var bits = ["Collecting" + (method ? " — " + method : "")];
+    if (ses.startPt) bits.push("start " + ses.startPt);
+    var n = sessionPoints(sessionIdOf(ses)).length;
+    if (n) bits.push(n === 1 ? "1 point logged" : n + " points logged");
+    bar.classList.remove("hidden");
+    bar.innerHTML = "<strong>" + esc(bits[0]) + "</strong>" +
+      (bits.length > 1 ? '<div class="hint">' + esc(bits.slice(1).join(" · ")) + "</div>" : "") +
+      '<div class="actions"><button type="button" class="btn btn-primary" id="colBarLog">Log point</button>' +
+      '<button type="button" class="btn" id="colBarPhoto">Photo</button>' +
+      '<button type="button" class="btn" id="colBarEnd">End collection</button></div>';
+    if ($("colBarLog")) $("colBarLog").onclick = function () { openCollection(); };
+    if ($("colBarPhoto")) $("colBarPhoto").onclick = function () { openPhoto(); };
+    if ($("colBarEnd")) $("colBarEnd").onclick = endCollection;
+  }
+  function findCollectionEvent(id) {
+    return (state.events || []).filter(function (e) { return e.id === id || (e.type === "field_collection" && e.fields && e.fields.sessionId === id); })[0];
+  }
+  function openCollection(existing) {
+    var ses = (existing && existing.fields) ? existing.fields : (state.collectionSession || null);
+    var sid = sessionIdOf(ses);
+    var ev = existing || findCollectionEvent(sid) || findCollectionEvent(ses && ses.eventId) || null;
+    if (ses && ses.status === "active" && ev) {
+      openOverlay("Field collection", "Log a point");
+      $("ovBody").innerHTML = '<p class="hint">' + esc(collectionSummary(ev) || "Collection in progress") + "</p><div class=\"grid g2\">" +
+        '<label class="fld"><span>Point no.</span><input id="colPt" type="text" value="' + esc(nextCollectionPoint()) + '" autocomplete="off"></label>' +
+        '<label class="fld"><span>Code</span><input id="colCode" type="text" value="" placeholder="From your codebook — none are shipped" list="evCodeList" autocomplete="off"></label>' +
+        '<datalist id="evCodeList"></datalist>' +
+        '<label class="fld span-row"><span>Notes</span><textarea id="colNotes" placeholder="Optional"></textarea></label></div>';
+      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="colLog">Log point</button>' +
+        '<button type="button" class="btn" id="colEnd">End collection</button>';
+      if (profile && profile.codebook && profile.codebook.codes && $("evCodeList")) {
+        $("evCodeList").innerHTML = profile.codebook.codes.map(function (c) {
+          var v = c.code || c.id || "";
+          return v ? '<option value="' + esc(v) + '">' + esc(c.description || v) + "</option>" : "";
+        }).join("");
+      }
+      $("colLog").onclick = function () {
+        var pt = $("colPt").value.trim();
+        var notes = $("colNotes").value;
+        var code = $("colCode").value;
+        if (!pt && !notes && !code) { toast("Enter a point number, code, or note"); return; }
+        var pe = { id: uid(), type: "point_log", time: nowTime(), ts: isoNow(), pointNo: pt, notes: notes, fields: { sessionId: sid || sessionIdOf(ses), code: code, method: ses.method || "" } };
+        var warn = warnIfPointIssue(pt, pe.id);
+        pe.warnOutside = warn.outside; pe.warnDuplicate = warn.duplicate;
+        if (pt) setCurrentPoint(pt);
+        upsertEvent(pe);
+        closeOverlay();
+        toast("Point logged");
+      };
+      $("colEnd").onclick = function () { endCollection(); closeOverlay(); };
+      return;
+    }
+    var f = (ev && ev.fields) || {};
+    openOverlay("Field collection", ev ? "Edit" : "Start");
+    $("ovBody").innerHTML = '<p class="hint">Enter the method and any point range or notes you have. Blank fields stay blank.</p><div class="grid g2">' +
+      '<label class="fld"><span>Method</span><select id="colMethod">' +
+      '<option value="">Select…</option>' +
+      '<option value="gnss"' + (f.method === "gnss" ? " selected" : "") + ">GNSS</option>" +
+      '<option value="ts"' + (f.method === "ts" ? " selected" : "") + ">Total station</option></select></label>" +
+      '<label class="fld"><span>Start point</span><input id="colStart" type="text" value="' + esc(f.startPt || "") + '" autocomplete="off" placeholder="Optional"></label>' +
+      '<label class="fld"><span>End point</span><input id="colEndPt" type="text" value="' + esc(f.endPt || "") + '" autocomplete="off" placeholder="Optional range end"></label>' +
+      '<label class="fld"><span>Codes</span><input id="colCodes" type="text" value="' + esc(f.codes || "") + '" placeholder="Optional" autocomplete="off"></label>' +
+      '<label class="fld span-row"><span>Notes</span><textarea id="colNotes">' + esc((ev && ev.notes) || "") + "</textarea></label></div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="colStartBtn">Start collection</button>';
+    $("colStartBtn").onclick = function () {
+      var fields = {
+        method: $("colMethod").value,
+        startPt: $("colStart").value.trim(),
+        endPt: $("colEndPt").value.trim(),
+        codes: $("colCodes").value.trim(),
+        status: "active",
+        sessionId: (f.sessionId || uid())
+      };
+      var rec = ev || { id: uid(), type: "field_collection", time: nowTime(), ts: isoNow(), pointNo: fields.startPt, fields: {}, notes: "" };
+      rec.type = "field_collection";
+      rec.notes = $("colNotes").value;
+      rec.pointNo = fields.startPt;
+      rec.fields = Object.assign({}, rec.fields || {}, fields);
+      rec.fields.sessionId = fields.sessionId;
+      state.collectionSession = { id: fields.sessionId, method: fields.method, startPt: fields.startPt, endPt: fields.endPt, codes: fields.codes, status: "active", eventId: rec.id };
+      if (fields.startPt) setCurrentPoint(fields.startPt);
+      upsertEvent(rec);
+      closeOverlay();
+      toast("Collection started");
+    };
+  }
+  function endCollection() {
+    var ses = state.collectionSession;
+    if (!ses) return;
+    var ev = findCollectionEvent(ses.eventId || sessionIdOf(ses));
+    var n = sessionPoints(sessionIdOf(ses)).length;
+    ses.status = "ended";
+    if (ev) {
+      ev.fields = ev.fields || {};
+      ev.fields.status = "ended";
+      ev.fields.endedAtTime = nowTime();
+      ev.fields.loggedCount = n;
+      upsertEvent(ev);
+    }
+    state.collectionSession = null;
+    saveNow();
+    renderCollectionBar();
+    toast("Collection ended" + (n ? " — " + n + " point(s) logged" : ""));
+  }
+  function openStake(existing) {
+    var ev = existing || { id: uid(), type: "stake_point", time: nowTime(), ts: isoNow(), pointNo: "", notes: "", fields: { mode: "ne" } };
+    var f = ev.fields || {};
+    var mode = f.mode === "sta" ? "sta" : "ne";
+    openOverlay("Stake points", existing ? "Edit" : "New");
+    $("ovBody").innerHTML = '<p class="hint">Enter only the offsets you measured. Nothing is computed or filled in.</p><div class="grid g2">' +
+      fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
+      fieldHtml("skPt", "Point no.", ev.pointNo || f.pointNo, { ph: "Point number" }) +
+      fieldHtml("skCf", "Cut / fill (ft)", f.cutFill, { ph: "As measured" }) +
+      '<label class="fld span-row"><span>Offset type</span><select id="skMode">' +
+      '<option value="ne"' + (mode === "ne" ? " selected" : "") + ">N/E deltas</option>" +
+      '<option value="sta"' + (mode === "sta" ? " selected" : "") + ">Station / offset deltas</option></select></label>" +
+      '<div id="skNe" class="grid g2 span-row">' +
+      fieldHtml("skDN", "Δ North (ft)", f.dN) + fieldHtml("skDE", "Δ East (ft)", f.dE) + "</div>" +
+      '<div id="skSta" class="grid g2 span-row' + (mode === "sta" ? "" : " hidden") + '">' +
+      fieldHtml("skDSta", "Δ Station (ft)", f.dSta) + fieldHtml("skDOff", "Δ Offset (ft)", f.dOff) + "</div>" +
+      fieldHtml("skNotes", "Notes", ev.notes, { span: true, type: "textarea" }) +
+      "</div>";
+    if (mode !== "sta" && $("skSta")) $("skSta").classList.add("hidden");
+    if (mode === "sta" && $("skNe")) $("skNe").classList.add("hidden");
+    $("skMode").addEventListener("change", function () {
+      var sta = $("skMode").value === "sta";
+      if ($("skNe")) $("skNe").classList.toggle("hidden", sta);
+      if ($("skSta")) $("skSta").classList.toggle("hidden", !sta);
+    });
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save to field book</button>';
+    $("skSave").onclick = function () {
+      ev.time = $("skTime").value;
+      ev.pointNo = $("skPt").value.trim();
+      ev.notes = $("skNotes").value;
+      ev.type = "stake_point";
+      ev.fields = ev.fields || {};
+      ev.fields.mode = $("skMode").value === "sta" ? "sta" : "ne";
+      ev.fields.cutFill = $("skCf").value.trim();
+      ev.fields.dN = $("skDN").value.trim();
+      ev.fields.dE = $("skDE").value.trim();
+      ev.fields.dSta = $("skDSta").value.trim();
+      ev.fields.dOff = $("skDOff").value.trim();
+      ev.fields.pointNo = ev.pointNo;
+      var warn = warnIfPointIssue(ev.pointNo, ev.id);
+      ev.warnOutside = warn.outside; ev.warnDuplicate = warn.duplicate;
+      if (ev.pointNo) setCurrentPoint(ev.pointNo);
+      upsertEvent(ev);
+      closeOverlay();
+    };
+  }
+
+  function closeFab() {
+    var sheet = $("fabSheet");
+    if (sheet) { sheet.classList.add("hidden"); sheet.hidden = true; }
+    if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "false");
+  }
+  function openFab() {
+    var sheet = $("fabSheet");
+    if (!sheet) return;
+    sheet.classList.remove("hidden");
+    sheet.hidden = false;
+    if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "true");
+  }
+  function updateFab() {
+    var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
+    var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
+    var on = !!dayViews[currentView] && !overlayOpen;
+    if ($("btnFab")) $("btnFab").classList.toggle("hidden", !on);
+    document.body.classList.toggle("has-fab", on);
+    if (!on) closeFab();
+  }
+  function runFab(action) {
+    closeFab();
+    if (action === "base") openGnss();
+    else if (action === "ts") openTs();
+    else if (action === "collect") openCollection();
+    else if (action === "stake") openStake();
+    else if (action === "photo") openPhoto();
+    else if (action === "pole") openGuidedPhoto("pole");
+    else if (action === "monument") openGuidedPhoto("monument");
+    else if (action === "sketch") openSketch();
+    else if (action === "note") openEventEditor({ type: "note" });
+    else if (action === "level") showView("level");
+    else if (action === "daily") showView("daily");
+    else if (action === "control") showView("control");
+    else if (action === "manhole") showView("manhole");
+    else if (action === "bs") openBsCheck();
+    else if (action === "tools") { toolsFrom = "day"; showView("tools"); }
+  }
+  function bindFab() {
+    if ($("btnFab")) $("btnFab").addEventListener("click", function () {
+      if ($("fabSheet") && !$("fabSheet").classList.contains("hidden") && !$("fabSheet").hidden) closeFab();
+      else openFab();
+    });
+    if ($("fabBackdrop")) $("fabBackdrop").addEventListener("click", closeFab);
+    if ($("fabClose")) $("fabClose").addEventListener("click", closeFab);
+    document.querySelectorAll("[data-fab]").forEach(function (btn) {
+      btn.addEventListener("click", function () { runFab(btn.getAttribute("data-fab")); });
+    });
+  }
+  function goBack() {
+    closeFab();
+    if (currentView === "maps") { showView("tools"); return; }
+    if (currentView === "tools") { showView(toolsFrom === "day" && activeJobId ? "field" : "menu"); return; }
+    if (currentView === "job") { showView("menu"); return; }
+    if (activeJobId) { showView("job"); return; }
+    showView("menu");
+  }
+
   function showView(name) {
     currentView = name;
-    ["menu", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps"].forEach(function (v) {
+    ["menu", "job", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -169,11 +764,13 @@
     if (name === "level") renderLevel();
     if (name === "daily") renderDaily();
     if (name === "manhole") renderManholes();
-    if (name === "field") { updateCrsStatus(); updatePointRangeDisplay(); fillControlDatalist(); writeCurrentPoint(); }
+    if (name === "field") { updateCrsStatus(); updatePointRangeDisplay(); fillControlDatalist(); writeCurrentPoint(); renderCollectionBar(); }
     if (name === "control") renderControl();
     if (name === "tools") mountTools();
     if (name === "maps") mountMaps();
-    if (name === "menu") updateMenuLine();
+    if (name === "menu") { updateMenuLine(); renderJobs(); }
+    if (name === "job") renderJobDays();
+    updateFab();
   }
   function updateMenuLine() {
     var h = state.header;
@@ -181,8 +778,15 @@
     if (h.projectTitle || h.jobName) parts.push(h.projectTitle || h.jobName);
     if (h.date) parts.push(h.date);
     if (h.weather) parts.push(h.weather);
-    var line = parts.join(" · ") || "New day";
-    if ($("menuJobLine")) $("menuJobLine").textContent = line;
+    var line;
+    if (currentView === "menu") line = "Jobs on this device";
+    else if (currentView === "job") line = jobTitle(findJob(activeJobId));
+    else if (activeJobId) {
+      var jobLine = jobTitle(findJob(activeJobId));
+      var date = state && state.header && state.header.date;
+      line = date ? jobLine + " · " + date : jobLine;
+    } else line = parts.join(" · ") || "Field Notes";
+    if ($("menuJobLine")) $("menuJobLine").textContent = currentView === "menu" ? (jobsList.length ? (jobsList.length === 1 ? "1 job on this device" : jobsList.length + " jobs on this device") : "Jobs on this device") : (parts.join(" · ") || "Jobs on this device");
     if ($("headerSummary")) $("headerSummary").textContent = line;
   }
   function syncScaleOneUi() {
@@ -343,11 +947,13 @@
     profile = pr;
     return FNIdb.kvSet(PROFILE_KEY, pr).then(function () { return FNIdb.kvSet(ACTIVE_KEY, pr.id || ""); });
   }
-  function closeOverlay() { $("overlay").classList.add("hidden"); $("ovBody").innerHTML = ""; $("ovFoot").innerHTML = ""; photoDraft = null; guidedDraft = null; }
+  function closeOverlay() { $("overlay").classList.add("hidden"); $("ovBody").innerHTML = ""; $("ovFoot").innerHTML = ""; photoDraft = null; guidedDraft = null; updateFab(); renderCollectionBar(); }
   function openOverlay(title, step) {
+    closeFab();
     $("ovTitle").textContent = title || "Entry";
     $("ovStep").textContent = step || "";
     $("overlay").classList.remove("hidden");
+    updateFab();
   }
   function openSettings() {
     $("ovTitle").textContent = "Company profile";
@@ -528,6 +1134,8 @@
     if (type === "ts_setup") return "Total station setup";
     if (type === "photo") return "Photo";
     if (type === "jxl") return "Imported from JXL";
+    if (type === "field_collection") return "Field collection";
+    if (type === "stake_point") return "Stake point";
     return type || "Event";
   }
   function eventPoint(ev) {
@@ -559,7 +1167,7 @@
       return String(eventTime(a)).localeCompare(String(eventTime(b)));
     });
     if (!evs.length) {
-      root.innerHTML = '<p class="hint">No entries yet. Use Base Setup, Total Station Setup, Photo, or the buttons above.</p>';
+      root.innerHTML = '<p class="hint">No entries yet. Use Field Action to log a setup, collection, stake, photo, or note.</p>';
       updatePointRangeDisplay();
       updateImportSummary();
       return;
@@ -572,7 +1180,7 @@
         : "";
       var st = ev.status ? '<span class="badge ' + esc(ev.status) + '">' + esc(ev.status) + "</span>" : "";
       var src = ev.importedFrom ? '<span class="hint">imported from ' + esc(ev.importedFrom) + "</span>" : "";
-      var detail = ev.type === "gnss_base" ? gnssSummary(ev) : "";
+      var detail = eventDetails(ev);
       return '<article class="event" data-eid="' + esc(ev.id) + '"><header><strong>' + esc(eventLabel(ev)) + "</strong>" +
         (pt ? " · pt " + esc(pt) : "") + " " + st +
         '<span class="when">' + esc(ev.time || "") + '</span></header>' +
@@ -591,6 +1199,8 @@
         else if (ev.type === "photo") openPhoto(ev);
         else if (ev.type === "sketch") openSketch(ev);
         else if (ev.type === "bs_check") openBsCheck(ev);
+        else if (ev.type === "field_collection") openCollection(ev);
+        else if (ev.type === "stake_point") openStake(ev);
         else openEventEditor(ev);
       });
       if (del) del.addEventListener("click", function () {
@@ -652,6 +1262,7 @@
     else state.events.push(ev);
     saveNow();
     renderTimeline();
+    renderCollectionBar();
   }
   function updateImportSummary() {
     var el = $("importSummary");
@@ -2734,9 +3345,9 @@
       var pt = eventPoint(ev);
       if (pt) body += " &middot; Point " + esc(pt);
       if (ev.status) body += " &middot; " + esc(ev.status);
-      if (ev.type === "gnss_base") {
-        var gsum = gnssSummary(ev);
-        if (gsum) body += "<div>" + esc(gsum) + "</div>";
+      if (ev.type === "gnss_base" || ev.type === "field_collection" || ev.type === "stake_point") {
+        var det = eventDetails(ev);
+        if (det) body += "<div>" + esc(det) + "</div>";
       }
       if (ev.notes) body += "<div>" + esc(ev.notes) + "</div>";
       if (ev.type === "ts_setup") {
@@ -2901,9 +3512,7 @@
     var rows = [["time","type","point","notes","status","details","importedFrom","warnOutside","warnDuplicate"]];
     (state.events || []).forEach(function (ev) {
       var details = "";
-      if (ev.type === "gnss_base") details = gnssSummary(ev);
-      else if (ev.type === "ts_setup") details = tsSummary(ev);
-      else if (ev.type === "photo") details = [ev.filename || "", ev.fields && ev.fields.photoMode, ev.fields && ev.fields.part].filter(Boolean).join(" ");
+      details = eventDetails(ev);
       rows.push([ev.time || "", ev.type || "", eventPoint(ev), ev.notes || "", ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : ""]);
     });
     return toCsv(rows);
@@ -3752,7 +4361,7 @@
     if (selected.fieldNotes) {
       var evs = state.events || [];
       addText(folder("fieldNotes") + "field-notes.html", standalone("Field Notes", '<div class="hdr">' + printLogoHtml() + "<div><h1>Field Notes</h1></div></div>" + headerMetaHtml() + (evs.length ? evs.map(function (ev) {
-        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (ev.type === "gnss_base" && gnssSummary(ev) ? "<div>" + esc(gnssSummary(ev)) + "</div>" : "") + (ev.notes ? "<div>" + esc(ev.notes) + "</div>" : "") + "</div>";
+        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (eventDetails(ev) ? "<div>" + esc(eventDetails(ev)) + "</div>" : "") + (ev.notes ? "<div>" + esc(ev.notes) + "</div>" : "") + "</div>";
       }).join("") : "<p>No entries were logged this day.</p>")), "html");
     }
     if (selected.level) {
@@ -3850,14 +4459,9 @@
   function downloadPackage() { openPackageWizard(); }
 
   function newDay() {
-    if (!confirm("Start a new day? Today's notes stay on this device only if you already exported them.")) return;
-    state = emptyState();
-    writeHeader();
-    renderTimeline();
-    renderMoreLog();
-    updateImportSummary();
-    saveNow();
-    showView("menu");
+    var job = findJob(activeJobId);
+    if (!job) { showView("menu"); return; }
+    startNewDay(job);
   }
 
   function bindFiles() {
@@ -3968,6 +4572,16 @@
       preferredState: function () {
         var z = state.header && state.header.crsZone && FNCrs.spcZone && FNCrs.spcZone(state.header.crsZone);
         return z && z.states && z.states[0];
+      },
+      setJobZone: function (zoneId) {
+        var z = FNCrs.spcZone && FNCrs.spcZone(zoneId);
+        if (!z) { toast("That zone is not in the SPCS 83 list"); return; }
+        if (!activeDayId || !state || !state.header) { toast("Open a day to set the job coordinate system"); return; }
+        state.header.crsZone = z.id;
+        saveNow();
+        fillCrsOptions();
+        updateCrsStatus();
+        toast("Job coordinate system set to " + z.label);
       }
     });
   }
@@ -3987,7 +4601,8 @@
       },
       saveOpus: saveOpusReport,
       saveBlob: function (blob, name) { return FNPlatform.saveBlob(blob, name); },
-      levelCalc: function () { try { return levelCompute(); } catch (e) { return null; } }
+      levelCalc: function () { try { return levelCompute(); } catch (e) { return null; } },
+      openMaps: function () { showView("maps"); }
     });
   }
   function saveOpusReport(sol) {
@@ -4210,8 +4825,8 @@
       chain = chain.then(function () {
         var line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
         doc.para(line, true);
-        if (ev.type === "gnss_base" && gnssSummary(ev)) doc.para(gnssSummary(ev));
-        if (ev.type === "ts_setup" && tsSummary(ev)) doc.para(tsSummary(ev));
+        var det = eventDetails(ev);
+        if (det) doc.para(det);
         if (ev.notes) doc.para(ev.notes);
         if (ev.filename) doc.para("File " + ev.filename);
         if (ev.type === "sketch") doc.para(SKETCH_LEGEND_LINE);
@@ -4346,7 +4961,7 @@
       return zip.generateAsync({ type: "blob" });
     }).then(function (blob) {
       return FNPlatform.saveBlob(blob, finishDayName() + ".zip");
-    }).then(function () { toast("Saved " + finishDayName() + ".zip"); })
+    }).then(function () { markDayPackaged(); toast("Saved " + finishDayName() + ".zip"); })
       .catch(function () { toast("Could not build the package"); });
   }
 
@@ -4389,14 +5004,17 @@
 
 
     function bindUi() {
-    if ($("btnBack")) $("btnBack").addEventListener("click", function () { showView("menu"); });
+    if ($("btnBack")) $("btnBack").addEventListener("click", goBack);
     document.querySelectorAll("[data-view]").forEach(function (btn) {
-      btn.addEventListener("click", function () { showView(btn.getAttribute("data-view")); });
+      btn.addEventListener("click", function () {
+        var view = btn.getAttribute("data-view");
+        if (view === "tools") toolsFrom = (activeDayId && currentView !== "menu" && currentView !== "job") ? "day" : "menu";
+        showView(view);
+      });
     });
     if ($("btnSettings")) $("btnSettings").addEventListener("click", openSettings);
-    if ($("btnNew")) $("btnNew").addEventListener("click", newDay);
-    if ($("btnGnss")) $("btnGnss").addEventListener("click", function () { openGnss(); });
-    if ($("btnTs")) $("btnTs").addEventListener("click", function () { openTs(); });
+    if ($("btnNewJob")) $("btnNewJob").addEventListener("click", openNewJobForm);
+    if ($("btnNewDay")) $("btnNewDay").addEventListener("click", newDay);
     if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
     if ($("btnMonumentPhoto")) $("btnMonumentPhoto").addEventListener("click", function () { openGuidedPhoto("monument"); });
@@ -4445,11 +5063,17 @@
     bindHeader();
     bindUi();
     bindFiles();
+    bindFab();
     renderMoreLog();
     installHint();
     if ($("productName") && config && config.productName) $("productName").textContent = config.productName;
     writeHeader();
     renderTimeline();
+    renderJobs();
+    showView("menu");
+    if (/[?&]test=1(?:&|$)/.test(location.search)) {
+      window.__fnTest = { pdfFieldBook: pdfFieldBook, activeJob: function () { return activeJobId; } };
+    }
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register("./sw.js").catch(function () {});
     }
@@ -4460,7 +5084,7 @@
     .then(loadConfig)
     .then(function (cfg) { config = cfg; return loadBundled(); })
     .then(loadProfile)
-    .then(loadDay)
+    .then(loadStartup)
     .then(init)
     .catch(function (err) {
       profile = profile || genericFallback();
