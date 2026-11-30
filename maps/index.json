@@ -71,7 +71,7 @@
   "nationwide": [
     {
       "file": "maps/US/spcs83-zones-overview.kmz",
-      "bytes": 94787,
+      "bytes": 96532,
       "id": "spcs-overview",
       "name": "SPCS 83 zones overview",
       "count": 124
@@ -89,14 +89,14 @@
       "layers": [
         {
           "file": "maps/AK/ak-spcs83-zones.kmz",
-          "bytes": 13673,
+          "bytes": 14132,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 10
         },
         {
           "file": "maps/AK/ak-counties.kmz",
-          "bytes": 234230,
+          "bytes": 234819,
           "id": "counties",
           "name": "Counties",
           "count": 30
@@ -110,10 +110,50 @@
         },
         {
           "file": "maps/AK/ak-plss-townships.kmz",
-          "bytes": 9530935,
+          "bytes": 9531001,
           "id": "plss",
           "name": "PLSS townships",
           "count": 18339
+        },
+        {
+          "file": "maps/AK/ak-plss-sections-seward-meridian.kmz",
+          "bytes": 9932062,
+          "id": "plss-sections-seward-meridian",
+          "name": "Section lines \u2014 Seward Meridian",
+          "count": 145188,
+          "optional": true
+        },
+        {
+          "file": "maps/AK/ak-plss-sections-kateel-river-meridian.kmz",
+          "bytes": 4582913,
+          "id": "plss-sections-kateel-river-meridian",
+          "name": "Section lines \u2014 Kateel River Meridian",
+          "count": 101165,
+          "optional": true
+        },
+        {
+          "file": "maps/AK/ak-plss-sections-fairbanks-meridian.kmz",
+          "bytes": 3930031,
+          "id": "plss-sections-fairbanks-meridian",
+          "name": "Section lines \u2014 Fairbanks Meridian",
+          "count": 95705,
+          "optional": true
+        },
+        {
+          "file": "maps/AK/ak-plss-sections-copper-river-meridian.kmz",
+          "bytes": 3411444,
+          "id": "plss-sections-copper-river-meridian",
+          "name": "Section lines \u2014 Copper River Meridian",
+          "count": 90864,
+          "optional": true
+        },
+        {
+          "file": "maps/AK/ak-plss-sections-umiat-meridian.kmz",
+          "bytes": 3280589,
+          "id": "plss-sections-umiat-meridian",
+          "name": "Section lines \u2014 Umiat Meridian",
+          "count": 79779,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -127,14 +167,14 @@
       "layers": [
         {
           "file": "maps/AL/al-spcs83-zones.kmz",
-          "bytes": 3051,
+          "bytes": 3242,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/AL/al-counties.kmz",
-          "bytes": 34316,
+          "bytes": 35418,
           "id": "counties",
           "name": "Counties",
           "count": 67
@@ -148,10 +188,18 @@
         },
         {
           "file": "maps/AL/al-plss-townships.kmz",
-          "bytes": 179238,
+          "bytes": 179290,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1540
+        },
+        {
+          "file": "maps/AL/al-plss-sections.kmz",
+          "bytes": 2950682,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 52306,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -165,14 +213,14 @@
       "layers": [
         {
           "file": "maps/AR/ar-spcs83-zones.kmz",
-          "bytes": 4249,
+          "bytes": 4448,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/AR/ar-counties.kmz",
-          "bytes": 39101,
+          "bytes": 40236,
           "id": "counties",
           "name": "Counties",
           "count": 75
@@ -186,10 +234,18 @@
         },
         {
           "file": "maps/AR/ar-plss-townships.kmz",
-          "bytes": 249473,
+          "bytes": 249519,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1584
+        },
+        {
+          "file": "maps/AR/ar-plss-sections.kmz",
+          "bytes": 2900445,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 54804,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -203,7 +259,7 @@
       "layers": [
         {
           "file": "maps/AS/as-counties.kmz",
-          "bytes": 1955,
+          "bytes": 2100,
           "id": "counties",
           "name": "Counties",
           "count": 5
@@ -219,14 +275,14 @@
       "layers": [
         {
           "file": "maps/AZ/az-spcs83-zones.kmz",
-          "bytes": 4427,
+          "bytes": 4669,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/AZ/az-counties.kmz",
-          "bytes": 14021,
+          "bytes": 14468,
           "id": "counties",
           "name": "Counties",
           "count": 15
@@ -240,10 +296,18 @@
         },
         {
           "file": "maps/AZ/az-plss-townships.kmz",
-          "bytes": 180267,
+          "bytes": 180314,
           "id": "plss",
           "name": "PLSS townships",
           "count": 3413
+        },
+        {
+          "file": "maps/AZ/az-plss-sections.kmz",
+          "bytes": 4384492,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 116188,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -257,14 +321,14 @@
       "layers": [
         {
           "file": "maps/CA/ca-spcs83-zones.kmz",
-          "bytes": 7020,
+          "bytes": 7380,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 6
         },
         {
           "file": "maps/CA/ca-counties.kmz",
-          "bytes": 65228,
+          "bytes": 66059,
           "id": "counties",
           "name": "Counties",
           "count": 58
@@ -278,10 +342,18 @@
         },
         {
           "file": "maps/CA/ca-plss-townships.kmz",
-          "bytes": 506776,
+          "bytes": 506823,
           "id": "plss",
           "name": "PLSS townships",
           "count": 4714
+        },
+        {
+          "file": "maps/CA/ca-plss-sections.kmz",
+          "bytes": 9164433,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 141935,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -295,14 +367,14 @@
       "layers": [
         {
           "file": "maps/CO/co-spcs83-zones.kmz",
-          "bytes": 2044,
+          "bytes": 2265,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/CO/co-counties.kmz",
-          "bytes": 28508,
+          "bytes": 29433,
           "id": "counties",
           "name": "Counties",
           "count": 64
@@ -316,10 +388,18 @@
         },
         {
           "file": "maps/CO/co-plss-townships.kmz",
-          "bytes": 241922,
+          "bytes": 241967,
           "id": "plss",
           "name": "PLSS townships",
           "count": 3058
+        },
+        {
+          "file": "maps/CO/co-plss-sections.kmz",
+          "bytes": 6544513,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 104083,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -333,14 +413,14 @@
       "layers": [
         {
           "file": "maps/CT/ct-spcs83-zones.kmz",
-          "bytes": 1014,
+          "bytes": 1169,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/CT/ct-counties.kmz",
-          "bytes": 5300,
+          "bytes": 5500,
           "id": "counties",
           "name": "Counties",
           "count": 9
@@ -363,7 +443,7 @@
       "layers": [
         {
           "file": "maps/DC/dc-counties.kmz",
-          "bytes": 726,
+          "bytes": 828,
           "id": "counties",
           "name": "Counties",
           "count": 1
@@ -379,14 +459,14 @@
       "layers": [
         {
           "file": "maps/DE/de-spcs83-zones.kmz",
-          "bytes": 1006,
+          "bytes": 1158,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/DE/de-counties.kmz",
-          "bytes": 1812,
+          "bytes": 1930,
           "id": "counties",
           "name": "Counties",
           "count": 3
@@ -409,14 +489,14 @@
       "layers": [
         {
           "file": "maps/FL/fl-spcs83-zones.kmz",
-          "bytes": 3980,
+          "bytes": 4278,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/FL/fl-counties.kmz",
-          "bytes": 43816,
+          "bytes": 44792,
           "id": "counties",
           "name": "Counties",
           "count": 67
@@ -430,10 +510,18 @@
         },
         {
           "file": "maps/FL/fl-plss-townships.kmz",
-          "bytes": 328400,
+          "bytes": 328442,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1731
+        },
+        {
+          "file": "maps/FL/fl-plss-sections.kmz",
+          "bytes": 2912540,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 51028,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -447,14 +535,14 @@
       "layers": [
         {
           "file": "maps/GA/ga-spcs83-zones.kmz",
-          "bytes": 4708,
+          "bytes": 4906,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/GA/ga-counties.kmz",
-          "bytes": 77141,
+          "bytes": 79595,
           "id": "counties",
           "name": "Counties",
           "count": 159
@@ -477,14 +565,14 @@
       "layers": [
         {
           "file": "maps/GU/gu-spcs83-zones.kmz",
-          "bytes": 1277,
+          "bytes": 1412,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/GU/gu-counties.kmz",
-          "bytes": 1261,
+          "bytes": 1351,
           "id": "counties",
           "name": "Counties",
           "count": 1
@@ -500,14 +588,14 @@
       "layers": [
         {
           "file": "maps/HI/hi-spcs83-zones.kmz",
-          "bytes": 6128,
+          "bytes": 6417,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 5
         },
         {
           "file": "maps/HI/hi-counties.kmz",
-          "bytes": 7105,
+          "bytes": 7259,
           "id": "counties",
           "name": "Counties",
           "count": 5
@@ -530,14 +618,14 @@
       "layers": [
         {
           "file": "maps/IA/ia-spcs83-zones.kmz",
-          "bytes": 2780,
+          "bytes": 2977,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/IA/ia-counties.kmz",
-          "bytes": 12393,
+          "bytes": 13917,
           "id": "counties",
           "name": "Counties",
           "count": 99
@@ -551,10 +639,18 @@
         },
         {
           "file": "maps/IA/ia-plss-townships.kmz",
-          "bytes": 118596,
+          "bytes": 118642,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1514
+        },
+        {
+          "file": "maps/IA/ia-plss-sections.kmz",
+          "bytes": 3258443,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 56734,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -568,14 +664,14 @@
       "layers": [
         {
           "file": "maps/ID/id-spcs83-zones.kmz",
-          "bytes": 5438,
+          "bytes": 5648,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/ID/id-counties.kmz",
-          "bytes": 34265,
+          "bytes": 34954,
           "id": "counties",
           "name": "Counties",
           "count": 44
@@ -589,10 +685,18 @@
         },
         {
           "file": "maps/ID/id-plss-townships.kmz",
-          "bytes": 153157,
+          "bytes": 153200,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2497
+        },
+        {
+          "file": "maps/ID/id-plss-sections.kmz",
+          "bytes": 2963347,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 85877,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -606,14 +710,14 @@
       "layers": [
         {
           "file": "maps/IL/il-spcs83-zones.kmz",
-          "bytes": 4115,
+          "bytes": 4312,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/IL/il-counties.kmz",
-          "bytes": 22503,
+          "bytes": 23903,
           "id": "counties",
           "name": "Counties",
           "count": 102
@@ -627,10 +731,18 @@
         },
         {
           "file": "maps/IL/il-plss-townships.kmz",
-          "bytes": 158355,
+          "bytes": 158399,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1748
+        },
+        {
+          "file": "maps/IL/il-plss-sections.kmz",
+          "bytes": 3219929,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 56845,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -644,14 +756,14 @@
       "layers": [
         {
           "file": "maps/IN/in-spcs83-zones.kmz",
-          "bytes": 3399,
+          "bytes": 3596,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/IN/in-counties.kmz",
-          "bytes": 20508,
+          "bytes": 21872,
           "id": "counties",
           "name": "Counties",
           "count": 92
@@ -665,10 +777,18 @@
         },
         {
           "file": "maps/IN/in-plss-townships.kmz",
-          "bytes": 109166,
+          "bytes": 109211,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1103
+        },
+        {
+          "file": "maps/IN/in-plss-sections.kmz",
+          "bytes": 1811343,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 36340,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -682,14 +802,14 @@
       "layers": [
         {
           "file": "maps/KS/ks-spcs83-zones.kmz",
-          "bytes": 1533,
+          "bytes": 1720,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/KS/ks-counties.kmz",
-          "bytes": 11394,
+          "bytes": 12857,
           "id": "counties",
           "name": "Counties",
           "count": 105
@@ -703,10 +823,18 @@
         },
         {
           "file": "maps/KS/ks-plss-townships.kmz",
-          "bytes": 158526,
+          "bytes": 158569,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2360
+        },
+        {
+          "file": "maps/KS/ks-plss-sections.kmz",
+          "bytes": 3978804,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 82466,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -720,14 +848,14 @@
       "layers": [
         {
           "file": "maps/KY/ky-spcs83-zones.kmz",
-          "bytes": 6235,
+          "bytes": 6480,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/KY/ky-counties.kmz",
-          "bytes": 70689,
+          "bytes": 72517,
           "id": "counties",
           "name": "Counties",
           "count": 120
@@ -743,14 +871,14 @@
       "layers": [
         {
           "file": "maps/LA/la-spcs83-zones.kmz",
-          "bytes": 4780,
+          "bytes": 4986,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/LA/la-counties.kmz",
-          "bytes": 53745,
+          "bytes": 54889,
           "id": "counties",
           "name": "Counties",
           "count": 64
@@ -764,10 +892,18 @@
         },
         {
           "file": "maps/LA/la-plss-townships.kmz",
-          "bytes": 306282,
+          "bytes": 306327,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1432
+        },
+        {
+          "file": "maps/LA/la-plss-sections.kmz",
+          "bytes": 2754393,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 41342,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -781,14 +917,14 @@
       "layers": [
         {
           "file": "maps/MA/ma-spcs83-zones.kmz",
-          "bytes": 1898,
+          "bytes": 2087,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/MA/ma-counties.kmz",
-          "bytes": 11390,
+          "bytes": 11722,
           "id": "counties",
           "name": "Counties",
           "count": 14
@@ -811,14 +947,14 @@
       "layers": [
         {
           "file": "maps/MD/md-spcs83-zones.kmz",
-          "bytes": 2405,
+          "bytes": 2567,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/MD/md-counties.kmz",
-          "bytes": 19915,
+          "bytes": 20338,
           "id": "counties",
           "name": "Counties",
           "count": 24
@@ -834,14 +970,14 @@
       "layers": [
         {
           "file": "maps/ME/me-spcs83-zones.kmz",
-          "bytes": 2992,
+          "bytes": 3172,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/ME/me-counties.kmz",
-          "bytes": 29327,
+          "bytes": 29639,
           "id": "counties",
           "name": "Counties",
           "count": 16
@@ -864,14 +1000,14 @@
       "layers": [
         {
           "file": "maps/MI/mi-spcs83-zones.kmz",
-          "bytes": 3572,
+          "bytes": 3778,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/MI/mi-counties.kmz",
-          "bytes": 29382,
+          "bytes": 30538,
           "id": "counties",
           "name": "Counties",
           "count": 83
@@ -885,10 +1021,18 @@
         },
         {
           "file": "maps/MI/mi-plss-townships.kmz",
-          "bytes": 278670,
+          "bytes": 278717,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1915
+        },
+        {
+          "file": "maps/MI/mi-plss-sections.kmz",
+          "bytes": 3440625,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 59975,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -902,14 +1046,14 @@
       "layers": [
         {
           "file": "maps/MN/mn-spcs83-zones.kmz",
-          "bytes": 3971,
+          "bytes": 4187,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/MN/mn-counties.kmz",
-          "bytes": 29430,
+          "bytes": 30567,
           "id": "counties",
           "name": "Counties",
           "count": 87
@@ -923,10 +1067,18 @@
         },
         {
           "file": "maps/MN/mn-plss-townships.kmz",
-          "bytes": 327428,
+          "bytes": 327468,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2542
+        },
+        {
+          "file": "maps/MN/mn-plss-sections.kmz",
+          "bytes": 5893456,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 84531,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -940,14 +1092,14 @@
       "layers": [
         {
           "file": "maps/MO/mo-spcs83-zones.kmz",
-          "bytes": 4081,
+          "bytes": 4294,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/MO/mo-counties.kmz",
-          "bytes": 29743,
+          "bytes": 31634,
           "id": "counties",
           "name": "Counties",
           "count": 115
@@ -961,10 +1113,18 @@
         },
         {
           "file": "maps/MO/mo-plss-townships.kmz",
-          "bytes": 231804,
+          "bytes": 231850,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2022
+        },
+        {
+          "file": "maps/MO/mo-plss-sections.kmz",
+          "bytes": 3814477,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 67535,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -978,7 +1138,7 @@
       "layers": [
         {
           "file": "maps/MP/mp-counties.kmz",
-          "bytes": 2497,
+          "bytes": 2628,
           "id": "counties",
           "name": "Counties",
           "count": 4
@@ -994,14 +1154,14 @@
       "layers": [
         {
           "file": "maps/MS/ms-spcs83-zones.kmz",
-          "bytes": 4855,
+          "bytes": 5050,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/MS/ms-counties.kmz",
-          "bytes": 26492,
+          "bytes": 27677,
           "id": "counties",
           "name": "Counties",
           "count": 82
@@ -1015,10 +1175,18 @@
         },
         {
           "file": "maps/MS/ms-plss-townships.kmz",
-          "bytes": 181178,
+          "bytes": 181225,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1550
+        },
+        {
+          "file": "maps/MS/ms-plss-sections.kmz",
+          "bytes": 1930676,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 49793,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1032,14 +1200,14 @@
       "layers": [
         {
           "file": "maps/MT/mt-spcs83-zones.kmz",
-          "bytes": 3121,
+          "bytes": 3284,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/MT/mt-counties.kmz",
-          "bytes": 51577,
+          "bytes": 52385,
           "id": "counties",
           "name": "Counties",
           "count": 56
@@ -1053,10 +1221,18 @@
         },
         {
           "file": "maps/MT/mt-plss-townships.kmz",
-          "bytes": 251929,
+          "bytes": 251974,
           "id": "plss",
           "name": "PLSS townships",
           "count": 4191
+        },
+        {
+          "file": "maps/MT/mt-plss-sections.kmz",
+          "bytes": 7205511,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 149176,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1070,14 +1246,14 @@
       "layers": [
         {
           "file": "maps/NC/nc-spcs83-zones.kmz",
-          "bytes": 2345,
+          "bytes": 2509,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/NC/nc-counties.kmz",
-          "bytes": 54285,
+          "bytes": 55740,
           "id": "counties",
           "name": "Counties",
           "count": 100
@@ -1100,14 +1276,14 @@
       "layers": [
         {
           "file": "maps/ND/nd-spcs83-zones.kmz",
-          "bytes": 2667,
+          "bytes": 2866,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/ND/nd-counties.kmz",
-          "bytes": 17228,
+          "bytes": 17964,
           "id": "counties",
           "name": "Counties",
           "count": 53
@@ -1121,10 +1297,18 @@
         },
         {
           "file": "maps/ND/nd-plss-townships.kmz",
-          "bytes": 174482,
+          "bytes": 174530,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2067
+        },
+        {
+          "file": "maps/ND/nd-plss-sections.kmz",
+          "bytes": 3673656,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 71486,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1138,14 +1322,14 @@
       "layers": [
         {
           "file": "maps/NE/ne-spcs83-zones.kmz",
-          "bytes": 2134,
+          "bytes": 2295,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/NE/ne-counties.kmz",
-          "bytes": 12246,
+          "bytes": 13728,
           "id": "counties",
           "name": "Counties",
           "count": 93
@@ -1159,10 +1343,18 @@
         },
         {
           "file": "maps/NE/ne-plss-townships.kmz",
-          "bytes": 163969,
+          "bytes": 164017,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2243
+        },
+        {
+          "file": "maps/NE/ne-plss-sections.kmz",
+          "bytes": 4232892,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 78136,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1176,14 +1368,14 @@
       "layers": [
         {
           "file": "maps/NH/nh-spcs83-zones.kmz",
-          "bytes": 1850,
+          "bytes": 2008,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/NH/nh-counties.kmz",
-          "bytes": 6465,
+          "bytes": 6677,
           "id": "counties",
           "name": "Counties",
           "count": 10
@@ -1199,14 +1391,14 @@
       "layers": [
         {
           "file": "maps/NJ/nj-spcs83-zones.kmz",
-          "bytes": 1813,
+          "bytes": 1973,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/NJ/nj-counties.kmz",
-          "bytes": 9943,
+          "bytes": 10283,
           "id": "counties",
           "name": "Counties",
           "count": 21
@@ -1229,14 +1421,14 @@
       "layers": [
         {
           "file": "maps/NM/nm-spcs83-zones.kmz",
-          "bytes": 2261,
+          "bytes": 2488,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/NM/nm-counties.kmz",
-          "bytes": 8443,
+          "bytes": 9140,
           "id": "counties",
           "name": "Counties",
           "count": 33
@@ -1250,10 +1442,18 @@
         },
         {
           "file": "maps/NM/nm-plss-townships.kmz",
-          "bytes": 196335,
+          "bytes": 196379,
           "id": "plss",
           "name": "PLSS townships",
           "count": 3299
+        },
+        {
+          "file": "maps/NM/nm-plss-sections.kmz",
+          "bytes": 4116776,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 110236,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1267,14 +1467,14 @@
       "layers": [
         {
           "file": "maps/NV/nv-spcs83-zones.kmz",
-          "bytes": 1909,
+          "bytes": 2121,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/NV/nv-counties.kmz",
-          "bytes": 6495,
+          "bytes": 6836,
           "id": "counties",
           "name": "Counties",
           "count": 17
@@ -1288,10 +1488,18 @@
         },
         {
           "file": "maps/NV/nv-plss-townships.kmz",
-          "bytes": 209787,
+          "bytes": 209835,
           "id": "plss",
           "name": "PLSS townships",
           "count": 3380
+        },
+        {
+          "file": "maps/NV/nv-plss-sections.kmz",
+          "bytes": 4582972,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 112133,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1305,14 +1513,14 @@
       "layers": [
         {
           "file": "maps/NY/ny-spcs83-zones.kmz",
-          "bytes": 3639,
+          "bytes": 3927,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 4
         },
         {
           "file": "maps/NY/ny-counties.kmz",
-          "bytes": 26376,
+          "bytes": 27355,
           "id": "counties",
           "name": "Counties",
           "count": 62
@@ -1335,24 +1543,32 @@
       "layers": [
         {
           "file": "maps/OH/oh-spcs83-zones.kmz",
-          "bytes": 2778,
+          "bytes": 2973,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/OH/oh-counties.kmz",
-          "bytes": 15362,
+          "bytes": 16611,
           "id": "counties",
           "name": "Counties",
           "count": 88
         },
         {
           "file": "maps/OH/oh-plss-townships.kmz",
-          "bytes": 97161,
+          "bytes": 97207,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1006
+        },
+        {
+          "file": "maps/OH/oh-plss-sections.kmz",
+          "bytes": 1162381,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 29140,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1366,14 +1582,14 @@
       "layers": [
         {
           "file": "maps/OK/ok-spcs83-zones.kmz",
-          "bytes": 4047,
+          "bytes": 4254,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/OK/ok-counties.kmz",
-          "bytes": 23135,
+          "bytes": 24172,
           "id": "counties",
           "name": "Counties",
           "count": 77
@@ -1387,10 +1603,18 @@
         },
         {
           "file": "maps/OK/ok-plss-townships.kmz",
-          "bytes": 130126,
+          "bytes": 130174,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2078
+        },
+        {
+          "file": "maps/OK/ok-plss-sections.kmz",
+          "bytes": 3255379,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 70926,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1404,14 +1628,14 @@
       "layers": [
         {
           "file": "maps/OR/or-spcs83-zones.kmz",
-          "bytes": 3543,
+          "bytes": 3741,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/OR/or-counties.kmz",
-          "bytes": 26493,
+          "bytes": 27081,
           "id": "counties",
           "name": "Counties",
           "count": 36
@@ -1425,10 +1649,18 @@
         },
         {
           "file": "maps/OR/or-plss-townships.kmz",
-          "bytes": 207054,
+          "bytes": 207100,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2940
+        },
+        {
+          "file": "maps/OR/or-plss-sections.kmz",
+          "bytes": 3839729,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 104015,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1442,14 +1674,14 @@
       "layers": [
         {
           "file": "maps/PA/pa-spcs83-zones.kmz",
-          "bytes": 3065,
+          "bytes": 3263,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/PA/pa-counties.kmz",
-          "bytes": 26226,
+          "bytes": 27596,
           "id": "counties",
           "name": "Counties",
           "count": 67
@@ -1465,14 +1697,14 @@
       "layers": [
         {
           "file": "maps/PR/pr-spcs83-zones.kmz",
-          "bytes": 1795,
+          "bytes": 1953,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/PR/pr-counties.kmz",
-          "bytes": 21789,
+          "bytes": 22811,
           "id": "counties",
           "name": "Counties",
           "count": 78
@@ -1488,14 +1720,14 @@
       "layers": [
         {
           "file": "maps/RI/ri-spcs83-zones.kmz",
-          "bytes": 974,
+          "bytes": 1123,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/RI/ri-counties.kmz",
-          "bytes": 3382,
+          "bytes": 3534,
           "id": "counties",
           "name": "Counties",
           "count": 5
@@ -1518,14 +1750,14 @@
       "layers": [
         {
           "file": "maps/SC/sc-spcs83-zones.kmz",
-          "bytes": 2608,
+          "bytes": 2775,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/SC/sc-counties.kmz",
-          "bytes": 37520,
+          "bytes": 38321,
           "id": "counties",
           "name": "Counties",
           "count": 46
@@ -1548,14 +1780,14 @@
       "layers": [
         {
           "file": "maps/SD/sd-spcs83-zones.kmz",
-          "bytes": 2731,
+          "bytes": 2931,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/SD/sd-counties.kmz",
-          "bytes": 17108,
+          "bytes": 18056,
           "id": "counties",
           "name": "Counties",
           "count": 66
@@ -1569,10 +1801,18 @@
         },
         {
           "file": "maps/SD/sd-plss-townships.kmz",
-          "bytes": 167862,
+          "bytes": 167908,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2339
+        },
+        {
+          "file": "maps/SD/sd-plss-sections.kmz",
+          "bytes": 4169121,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 78451,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1586,14 +1826,14 @@
       "layers": [
         {
           "file": "maps/TN/tn-spcs83-zones.kmz",
-          "bytes": 2515,
+          "bytes": 2680,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/TN/tn-counties.kmz",
-          "bytes": 56176,
+          "bytes": 57460,
           "id": "counties",
           "name": "Counties",
           "count": 95
@@ -1616,14 +1856,14 @@
       "layers": [
         {
           "file": "maps/TX/tx-spcs83-zones.kmz",
-          "bytes": 9307,
+          "bytes": 9572,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 5
         },
         {
           "file": "maps/TX/tx-counties.kmz",
-          "bytes": 108046,
+          "bytes": 111403,
           "id": "counties",
           "name": "Counties",
           "count": 254
@@ -1646,14 +1886,14 @@
       "layers": [
         {
           "file": "maps/UT/ut-spcs83-zones.kmz",
-          "bytes": 2062,
+          "bytes": 2282,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/UT/ut-counties.kmz",
-          "bytes": 21768,
+          "bytes": 22552,
           "id": "counties",
           "name": "Counties",
           "count": 29
@@ -1667,10 +1907,18 @@
         },
         {
           "file": "maps/UT/ut-plss-townships.kmz",
-          "bytes": 165671,
+          "bytes": 165716,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2566
+        },
+        {
+          "file": "maps/UT/ut-plss-sections.kmz",
+          "bytes": 3478404,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 84754,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1684,14 +1932,14 @@
       "layers": [
         {
           "file": "maps/VA/va-spcs83-zones.kmz",
-          "bytes": 4923,
+          "bytes": 5127,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/VA/va-counties.kmz",
-          "bytes": 71795,
+          "bytes": 73465,
           "id": "counties",
           "name": "Counties",
           "count": 133
@@ -1714,14 +1962,14 @@
       "layers": [
         {
           "file": "maps/VI/vi-spcs83-zones.kmz",
-          "bytes": 1797,
+          "bytes": 1956,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/VI/vi-counties.kmz",
-          "bytes": 3529,
+          "bytes": 3649,
           "id": "counties",
           "name": "Counties",
           "count": 3
@@ -1737,14 +1985,14 @@
       "layers": [
         {
           "file": "maps/VT/vt-spcs83-zones.kmz",
-          "bytes": 2022,
+          "bytes": 2178,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 1
         },
         {
           "file": "maps/VT/vt-counties.kmz",
-          "bytes": 6388,
+          "bytes": 6670,
           "id": "counties",
           "name": "Counties",
           "count": 14
@@ -1760,14 +2008,14 @@
       "layers": [
         {
           "file": "maps/WA/wa-spcs83-zones.kmz",
-          "bytes": 3280,
+          "bytes": 3477,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/WA/wa-counties.kmz",
-          "bytes": 37199,
+          "bytes": 37831,
           "id": "counties",
           "name": "Counties",
           "count": 39
@@ -1781,10 +2029,18 @@
         },
         {
           "file": "maps/WA/wa-plss-townships.kmz",
-          "bytes": 332045,
+          "bytes": 332091,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2108
+        },
+        {
+          "file": "maps/WA/wa-plss-sections.kmz",
+          "bytes": 2832437,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 74774,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1798,14 +2054,14 @@
       "layers": [
         {
           "file": "maps/WI/wi-spcs83-zones.kmz",
-          "bytes": 3346,
+          "bytes": 3563,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 3
         },
         {
           "file": "maps/WI/wi-counties.kmz",
-          "bytes": 18586,
+          "bytes": 19530,
           "id": "counties",
           "name": "Counties",
           "count": 72
@@ -1819,10 +2075,18 @@
         },
         {
           "file": "maps/WI/wi-plss-townships.kmz",
-          "bytes": 199279,
+          "bytes": 199324,
           "id": "plss",
           "name": "PLSS townships",
           "count": 1687
+        },
+        {
+          "file": "maps/WI/wi-plss-sections.kmz",
+          "bytes": 4192652,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 57368,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1836,14 +2100,14 @@
       "layers": [
         {
           "file": "maps/WV/wv-spcs83-zones.kmz",
-          "bytes": 4925,
+          "bytes": 5113,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 2
         },
         {
           "file": "maps/WV/wv-counties.kmz",
-          "bytes": 31806,
+          "bytes": 32992,
           "id": "counties",
           "name": "Counties",
           "count": 55
@@ -1859,14 +2123,14 @@
       "layers": [
         {
           "file": "maps/WY/wy-spcs83-zones.kmz",
-          "bytes": 2295,
+          "bytes": 2537,
           "id": "spcs",
           "name": "State plane zones (SPCS 83)",
           "count": 4
         },
         {
           "file": "maps/WY/wy-counties.kmz",
-          "bytes": 7783,
+          "bytes": 8177,
           "id": "counties",
           "name": "Counties",
           "count": 23
@@ -1880,10 +2144,18 @@
         },
         {
           "file": "maps/WY/wy-plss-townships.kmz",
-          "bytes": 171698,
+          "bytes": 171745,
           "id": "plss",
           "name": "PLSS townships",
           "count": 2890
+        },
+        {
+          "file": "maps/WY/wy-plss-sections.kmz",
+          "bytes": 4130259,
+          "id": "plss-sections",
+          "name": "Section lines",
+          "count": 98808,
+          "optional": true
         }
       ],
       "onDemand": [
@@ -1900,6 +2172,756 @@
     "American Samoa has counties in this library but no SPCS 83 zone (SPCS 27 only).",
     "PLSS is only present in the 30 public-land states published by BLM CadNSDI. Sections are always on demand.",
     "BLM SMA and FEMA flood zones are fetched for a job area because a nationwide or even some statewide files are too large to bundle.",
-    "Zone boundaries and land-status layers are for field reference, not a legal determination."
-  ]
+    "Zone boundaries and land-status layers are for field reference, not a legal determination.",
+    "SPCS 83 zone KMZs use contrasting colors: the nationwide overview is a 6-color map so adjacent states differ; each state's file gives every zone its own color.",
+    "County outlines are bright yellow and slightly thicker so they read over satellite imagery.",
+    "PLSS township outlines are bright magenta; section lines are bright cyan and thinner, offered as an optional download (not included in Download all). Alaska sections are split by principal meridian because a single statewide file would be over 20 MB.",
+    "Louisiana Offshore (1703) is in the state-plane converter and the zone dropdown; the USACE zone layer has no offshore polygon, so there is no outline KMZ for that zone."
+  ],
+  "zoneOutlines": {
+    "5001": {
+      "file": "maps/zones/spc-5001.kmz",
+      "bytes": 2428,
+      "state": "AK",
+      "label": "Alaska Zone 1 (5001)"
+    },
+    "5002": {
+      "file": "maps/zones/spc-5002.kmz",
+      "bytes": 4783,
+      "state": "AK",
+      "label": "Alaska Zone 2 (5002)"
+    },
+    "5003": {
+      "file": "maps/zones/spc-5003.kmz",
+      "bytes": 1481,
+      "state": "AK",
+      "label": "Alaska Zone 3 (5003)"
+    },
+    "5004": {
+      "file": "maps/zones/spc-5004.kmz",
+      "bytes": 1597,
+      "state": "AK",
+      "label": "Alaska Zone 4 (5004)"
+    },
+    "5005": {
+      "file": "maps/zones/spc-5005.kmz",
+      "bytes": 2028,
+      "state": "AK",
+      "label": "Alaska Zone 5 (5005)"
+    },
+    "5006": {
+      "file": "maps/zones/spc-5006.kmz",
+      "bytes": 2190,
+      "state": "AK",
+      "label": "Alaska Zone 6 (5006)"
+    },
+    "5007": {
+      "file": "maps/zones/spc-5007.kmz",
+      "bytes": 2267,
+      "state": "AK",
+      "label": "Alaska Zone 7 (5007)"
+    },
+    "5008": {
+      "file": "maps/zones/spc-5008.kmz",
+      "bytes": 2145,
+      "state": "AK",
+      "label": "Alaska Zone 8 (5008)"
+    },
+    "5009": {
+      "file": "maps/zones/spc-5009.kmz",
+      "bytes": 1931,
+      "state": "AK",
+      "label": "Alaska Zone 9 (5009)"
+    },
+    "5010": {
+      "file": "maps/zones/spc-5010.kmz",
+      "bytes": 1885,
+      "state": "AK",
+      "label": "Alaska Zone 10 (5010)"
+    },
+    "0101": {
+      "file": "maps/zones/spc-0101.kmz",
+      "bytes": 2366,
+      "state": "AL",
+      "label": "Alabama East (0101)"
+    },
+    "0102": {
+      "file": "maps/zones/spc-0102.kmz",
+      "bytes": 2187,
+      "state": "AL",
+      "label": "Alabama West (0102)"
+    },
+    "0301": {
+      "file": "maps/zones/spc-0301.kmz",
+      "bytes": 2432,
+      "state": "AR",
+      "label": "Arkansas North (0301)"
+    },
+    "0302": {
+      "file": "maps/zones/spc-0302.kmz",
+      "bytes": 3092,
+      "state": "AR",
+      "label": "Arkansas South (0302)"
+    },
+    "0201": {
+      "file": "maps/zones/spc-0201.kmz",
+      "bytes": 1969,
+      "state": "AZ",
+      "label": "Arizona East (0201)"
+    },
+    "0202": {
+      "file": "maps/zones/spc-0202.kmz",
+      "bytes": 2573,
+      "state": "AZ",
+      "label": "Arizona Central (0202)"
+    },
+    "0203": {
+      "file": "maps/zones/spc-0203.kmz",
+      "bytes": 2663,
+      "state": "AZ",
+      "label": "Arizona West (0203)"
+    },
+    "0401": {
+      "file": "maps/zones/spc-0401.kmz",
+      "bytes": 2047,
+      "state": "CA",
+      "label": "California Zone 1 (0401)"
+    },
+    "0402": {
+      "file": "maps/zones/spc-0402.kmz",
+      "bytes": 2621,
+      "state": "CA",
+      "label": "California Zone 2 (0402)"
+    },
+    "0403": {
+      "file": "maps/zones/spc-0403.kmz",
+      "bytes": 2658,
+      "state": "CA",
+      "label": "California Zone 3 (0403)"
+    },
+    "0404": {
+      "file": "maps/zones/spc-0404.kmz",
+      "bytes": 2072,
+      "state": "CA",
+      "label": "California Zone 4 (0404)"
+    },
+    "0405": {
+      "file": "maps/zones/spc-0405.kmz",
+      "bytes": 1965,
+      "state": "CA",
+      "label": "California Zone 5 (0405)"
+    },
+    "0406": {
+      "file": "maps/zones/spc-0406.kmz",
+      "bytes": 1853,
+      "state": "CA",
+      "label": "California Zone 6 (0406)"
+    },
+    "0501": {
+      "file": "maps/zones/spc-0501.kmz",
+      "bytes": 1469,
+      "state": "CO",
+      "label": "Colorado North (0501)"
+    },
+    "0502": {
+      "file": "maps/zones/spc-0502.kmz",
+      "bytes": 1618,
+      "state": "CO",
+      "label": "Colorado Central (0502)"
+    },
+    "0503": {
+      "file": "maps/zones/spc-0503.kmz",
+      "bytes": 1117,
+      "state": "CO",
+      "label": "Colorado South (0503)"
+    },
+    "0600": {
+      "file": "maps/zones/spc-0600.kmz",
+      "bytes": 1149,
+      "state": "CT",
+      "label": "Connecticut (0600)"
+    },
+    "0700": {
+      "file": "maps/zones/spc-0700.kmz",
+      "bytes": 1137,
+      "state": "DE",
+      "label": "Delaware (0700)"
+    },
+    "0901": {
+      "file": "maps/zones/spc-0901.kmz",
+      "bytes": 2657,
+      "state": "FL",
+      "label": "Florida East (0901)"
+    },
+    "0902": {
+      "file": "maps/zones/spc-0902.kmz",
+      "bytes": 2014,
+      "state": "FL",
+      "label": "Florida West (0902)"
+    },
+    "0903": {
+      "file": "maps/zones/spc-0903.kmz",
+      "bytes": 1680,
+      "state": "FL",
+      "label": "Florida North (0903)"
+    },
+    "1001": {
+      "file": "maps/zones/spc-1001.kmz",
+      "bytes": 3463,
+      "state": "GA",
+      "label": "Georgia East (1001)"
+    },
+    "1002": {
+      "file": "maps/zones/spc-1002.kmz",
+      "bytes": 2788,
+      "state": "GA",
+      "label": "Georgia West (1002)"
+    },
+    "5101": {
+      "file": "maps/zones/spc-5101.kmz",
+      "bytes": 2957,
+      "state": "HI",
+      "label": "Hawaii Zone 1 (5101)"
+    },
+    "5102": {
+      "file": "maps/zones/spc-5102.kmz",
+      "bytes": 1255,
+      "state": "HI",
+      "label": "Hawaii Zone 2 (5102)"
+    },
+    "5103": {
+      "file": "maps/zones/spc-5103.kmz",
+      "bytes": 1191,
+      "state": "HI",
+      "label": "Hawaii Zone 3 (5103)"
+    },
+    "5104": {
+      "file": "maps/zones/spc-5104.kmz",
+      "bytes": 1217,
+      "state": "HI",
+      "label": "Hawaii Zone 4 (5104)"
+    },
+    "5105": {
+      "file": "maps/zones/spc-5105.kmz",
+      "bytes": 2910,
+      "state": "HI",
+      "label": "Hawaii Zone 5 (5105)"
+    },
+    "1401": {
+      "file": "maps/zones/spc-1401.kmz",
+      "bytes": 1785,
+      "state": "IA",
+      "label": "Iowa North (1401)"
+    },
+    "1402": {
+      "file": "maps/zones/spc-1402.kmz",
+      "bytes": 1892,
+      "state": "IA",
+      "label": "Iowa South (1402)"
+    },
+    "1101": {
+      "file": "maps/zones/spc-1101.kmz",
+      "bytes": 1668,
+      "state": "ID",
+      "label": "Idaho East (1101)"
+    },
+    "1102": {
+      "file": "maps/zones/spc-1102.kmz",
+      "bytes": 2625,
+      "state": "ID",
+      "label": "Idaho Central (1102)"
+    },
+    "1103": {
+      "file": "maps/zones/spc-1103.kmz",
+      "bytes": 3412,
+      "state": "ID",
+      "label": "Idaho West (1103)"
+    },
+    "1201": {
+      "file": "maps/zones/spc-1201.kmz",
+      "bytes": 2381,
+      "state": "IL",
+      "label": "Illinois East (1201)"
+    },
+    "1202": {
+      "file": "maps/zones/spc-1202.kmz",
+      "bytes": 2884,
+      "state": "IL",
+      "label": "Illinois West (1202)"
+    },
+    "1301": {
+      "file": "maps/zones/spc-1301.kmz",
+      "bytes": 1786,
+      "state": "IN",
+      "label": "Indiana East (1301)"
+    },
+    "1302": {
+      "file": "maps/zones/spc-1302.kmz",
+      "bytes": 2795,
+      "state": "IN",
+      "label": "Indiana West (1302)"
+    },
+    "1501": {
+      "file": "maps/zones/spc-1501.kmz",
+      "bytes": 1437,
+      "state": "KS",
+      "label": "Kansas North (1501)"
+    },
+    "1502": {
+      "file": "maps/zones/spc-1502.kmz",
+      "bytes": 1048,
+      "state": "KS",
+      "label": "Kansas South (1502)"
+    },
+    "1600": {
+      "file": "maps/zones/spc-1600.kmz",
+      "bytes": 3670,
+      "state": "KY",
+      "label": "Kentucky Single Zone (1600)"
+    },
+    "1601": {
+      "file": "maps/zones/spc-1601.kmz",
+      "bytes": 3124,
+      "state": "KY",
+      "label": "Kentucky North (1601)"
+    },
+    "1602": {
+      "file": "maps/zones/spc-1602.kmz",
+      "bytes": 3839,
+      "state": "KY",
+      "label": "Kentucky South (1602)"
+    },
+    "1701": {
+      "file": "maps/zones/spc-1701.kmz",
+      "bytes": 3235,
+      "state": "LA",
+      "label": "Louisiana North (1701)"
+    },
+    "1702": {
+      "file": "maps/zones/spc-1702.kmz",
+      "bytes": 2642,
+      "state": "LA",
+      "label": "Louisiana South (1702)"
+    },
+    "2001": {
+      "file": "maps/zones/spc-2001.kmz",
+      "bytes": 1574,
+      "state": "MA",
+      "label": "Massachusetts Mainland (2001)"
+    },
+    "2002": {
+      "file": "maps/zones/spc-2002.kmz",
+      "bytes": 1293,
+      "state": "MA",
+      "label": "Massachusetts Island (2002)"
+    },
+    "1900": {
+      "file": "maps/zones/spc-1900.kmz",
+      "bytes": 2546,
+      "state": "MD",
+      "label": "Maryland (1900)"
+    },
+    "1801": {
+      "file": "maps/zones/spc-1801.kmz",
+      "bytes": 2453,
+      "state": "ME",
+      "label": "Maine East (1801)"
+    },
+    "1802": {
+      "file": "maps/zones/spc-1802.kmz",
+      "bytes": 1913,
+      "state": "ME",
+      "label": "Maine West (1802)"
+    },
+    "2111": {
+      "file": "maps/zones/spc-2111.kmz",
+      "bytes": 2661,
+      "state": "MI",
+      "label": "Michigan North (2111)"
+    },
+    "2112": {
+      "file": "maps/zones/spc-2112.kmz",
+      "bytes": 1373,
+      "state": "MI",
+      "label": "Michigan Central (2112)"
+    },
+    "2113": {
+      "file": "maps/zones/spc-2113.kmz",
+      "bytes": 1445,
+      "state": "MI",
+      "label": "Michigan South (2113)"
+    },
+    "2201": {
+      "file": "maps/zones/spc-2201.kmz",
+      "bytes": 2488,
+      "state": "MN",
+      "label": "Minnesota North (2201)"
+    },
+    "2202": {
+      "file": "maps/zones/spc-2202.kmz",
+      "bytes": 1906,
+      "state": "MN",
+      "label": "Minnesota Central (2202)"
+    },
+    "2203": {
+      "file": "maps/zones/spc-2203.kmz",
+      "bytes": 1474,
+      "state": "MN",
+      "label": "Minnesota South (2203)"
+    },
+    "2401": {
+      "file": "maps/zones/spc-2401.kmz",
+      "bytes": 2819,
+      "state": "MO",
+      "label": "Missouri East (2401)"
+    },
+    "2402": {
+      "file": "maps/zones/spc-2402.kmz",
+      "bytes": 1387,
+      "state": "MO",
+      "label": "Missouri Central (2402)"
+    },
+    "2403": {
+      "file": "maps/zones/spc-2403.kmz",
+      "bytes": 1846,
+      "state": "MO",
+      "label": "Missouri West (2403)"
+    },
+    "2301": {
+      "file": "maps/zones/spc-2301.kmz",
+      "bytes": 2021,
+      "state": "MS",
+      "label": "Mississippi East (2301)"
+    },
+    "2302": {
+      "file": "maps/zones/spc-2302.kmz",
+      "bytes": 4035,
+      "state": "MS",
+      "label": "Mississippi West (2302)"
+    },
+    "2500": {
+      "file": "maps/zones/spc-2500.kmz",
+      "bytes": 3265,
+      "state": "MT",
+      "label": "Montana (2500)"
+    },
+    "3200": {
+      "file": "maps/zones/spc-3200.kmz",
+      "bytes": 2489,
+      "state": "NC",
+      "label": "North Carolina (3200)"
+    },
+    "3301": {
+      "file": "maps/zones/spc-3301.kmz",
+      "bytes": 2167,
+      "state": "ND",
+      "label": "North Dakota North (3301)"
+    },
+    "3302": {
+      "file": "maps/zones/spc-3302.kmz",
+      "bytes": 1692,
+      "state": "ND",
+      "label": "North Dakota South (3302)"
+    },
+    "2600": {
+      "file": "maps/zones/spc-2600.kmz",
+      "bytes": 2275,
+      "state": "NE",
+      "label": "Nebraska (2600)"
+    },
+    "2800": {
+      "file": "maps/zones/spc-2800.kmz",
+      "bytes": 1988,
+      "state": "NH",
+      "label": "New Hampshire (2800)"
+    },
+    "2900": {
+      "file": "maps/zones/spc-2900.kmz",
+      "bytes": 1953,
+      "state": "NJ",
+      "label": "New Jersey (2900)"
+    },
+    "3001": {
+      "file": "maps/zones/spc-3001.kmz",
+      "bytes": 1415,
+      "state": "NM",
+      "label": "New Mexico East (3001)"
+    },
+    "3002": {
+      "file": "maps/zones/spc-3002.kmz",
+      "bytes": 1794,
+      "state": "NM",
+      "label": "New Mexico Central (3002)"
+    },
+    "3003": {
+      "file": "maps/zones/spc-3003.kmz",
+      "bytes": 1200,
+      "state": "NM",
+      "label": "New Mexico West (3003)"
+    },
+    "2701": {
+      "file": "maps/zones/spc-2701.kmz",
+      "bytes": 1322,
+      "state": "NV",
+      "label": "Nevada East (2701)"
+    },
+    "2702": {
+      "file": "maps/zones/spc-2702.kmz",
+      "bytes": 1238,
+      "state": "NV",
+      "label": "Nevada Central (2702)"
+    },
+    "2703": {
+      "file": "maps/zones/spc-2703.kmz",
+      "bytes": 1237,
+      "state": "NV",
+      "label": "Nevada West (2703)"
+    },
+    "3101": {
+      "file": "maps/zones/spc-3101.kmz",
+      "bytes": 2360,
+      "state": "NY",
+      "label": "New York East (3101)"
+    },
+    "3102": {
+      "file": "maps/zones/spc-3102.kmz",
+      "bytes": 1470,
+      "state": "NY",
+      "label": "New York Central (3102)"
+    },
+    "3103": {
+      "file": "maps/zones/spc-3103.kmz",
+      "bytes": 1262,
+      "state": "NY",
+      "label": "New York West (3103)"
+    },
+    "3104": {
+      "file": "maps/zones/spc-3104.kmz",
+      "bytes": 1335,
+      "state": "NY",
+      "label": "New York Long Island (3104)"
+    },
+    "3401": {
+      "file": "maps/zones/spc-3401.kmz",
+      "bytes": 1400,
+      "state": "OH",
+      "label": "Ohio North (3401)"
+    },
+    "3402": {
+      "file": "maps/zones/spc-3402.kmz",
+      "bytes": 2361,
+      "state": "OH",
+      "label": "Ohio South (3402)"
+    },
+    "3501": {
+      "file": "maps/zones/spc-3501.kmz",
+      "bytes": 1657,
+      "state": "OK",
+      "label": "Oklahoma North (3501)"
+    },
+    "3502": {
+      "file": "maps/zones/spc-3502.kmz",
+      "bytes": 3675,
+      "state": "OK",
+      "label": "Oklahoma South (3502)"
+    },
+    "3601": {
+      "file": "maps/zones/spc-3601.kmz",
+      "bytes": 2816,
+      "state": "OR",
+      "label": "Oregon North (3601)"
+    },
+    "3602": {
+      "file": "maps/zones/spc-3602.kmz",
+      "bytes": 2109,
+      "state": "OR",
+      "label": "Oregon South (3602)"
+    },
+    "3701": {
+      "file": "maps/zones/spc-3701.kmz",
+      "bytes": 2289,
+      "state": "PA",
+      "label": "Pennsylvania North (3701)"
+    },
+    "3702": {
+      "file": "maps/zones/spc-3702.kmz",
+      "bytes": 2221,
+      "state": "PA",
+      "label": "Pennsylvania South (3702)"
+    },
+    "3800": {
+      "file": "maps/zones/spc-3800.kmz",
+      "bytes": 1104,
+      "state": "RI",
+      "label": "Rhode Island (3800)"
+    },
+    "3900": {
+      "file": "maps/zones/spc-3900.kmz",
+      "bytes": 2755,
+      "state": "SC",
+      "label": "South Carolina (3900)"
+    },
+    "4001": {
+      "file": "maps/zones/spc-4001.kmz",
+      "bytes": 1696,
+      "state": "SD",
+      "label": "South Dakota North (4001)"
+    },
+    "4002": {
+      "file": "maps/zones/spc-4002.kmz",
+      "bytes": 2346,
+      "state": "SD",
+      "label": "South Dakota South (4002)"
+    },
+    "4100": {
+      "file": "maps/zones/spc-4100.kmz",
+      "bytes": 2660,
+      "state": "TN",
+      "label": "Tennessee (4100)"
+    },
+    "4201": {
+      "file": "maps/zones/spc-4201.kmz",
+      "bytes": 931,
+      "state": "TX",
+      "label": "Texas North (4201)"
+    },
+    "4202": {
+      "file": "maps/zones/spc-4202.kmz",
+      "bytes": 3940,
+      "state": "TX",
+      "label": "Texas North Central (4202)"
+    },
+    "4203": {
+      "file": "maps/zones/spc-4203.kmz",
+      "bytes": 4176,
+      "state": "TX",
+      "label": "Texas Central (4203)"
+    },
+    "4204": {
+      "file": "maps/zones/spc-4204.kmz",
+      "bytes": 3129,
+      "state": "TX",
+      "label": "Texas South Central (4204)"
+    },
+    "4205": {
+      "file": "maps/zones/spc-4205.kmz",
+      "bytes": 1855,
+      "state": "TX",
+      "label": "Texas South (4205)"
+    },
+    "4301": {
+      "file": "maps/zones/spc-4301.kmz",
+      "bytes": 1593,
+      "state": "UT",
+      "label": "Utah North (4301)"
+    },
+    "4302": {
+      "file": "maps/zones/spc-4302.kmz",
+      "bytes": 1681,
+      "state": "UT",
+      "label": "Utah Central (4302)"
+    },
+    "4303": {
+      "file": "maps/zones/spc-4303.kmz",
+      "bytes": 956,
+      "state": "UT",
+      "label": "Utah South (4303)"
+    },
+    "4501": {
+      "file": "maps/zones/spc-4501.kmz",
+      "bytes": 2966,
+      "state": "VA",
+      "label": "Virginia North (4501)"
+    },
+    "4502": {
+      "file": "maps/zones/spc-4502.kmz",
+      "bytes": 3508,
+      "state": "VA",
+      "label": "Virginia South (4502)"
+    },
+    "4400": {
+      "file": "maps/zones/spc-4400.kmz",
+      "bytes": 2159,
+      "state": "VT",
+      "label": "Vermont (4400)"
+    },
+    "4601": {
+      "file": "maps/zones/spc-4601.kmz",
+      "bytes": 2076,
+      "state": "WA",
+      "label": "Washington North (4601)"
+    },
+    "4602": {
+      "file": "maps/zones/spc-4602.kmz",
+      "bytes": 2653,
+      "state": "WA",
+      "label": "Washington South (4602)"
+    },
+    "4801": {
+      "file": "maps/zones/spc-4801.kmz",
+      "bytes": 1645,
+      "state": "WI",
+      "label": "Wisconsin North (4801)"
+    },
+    "4802": {
+      "file": "maps/zones/spc-4802.kmz",
+      "bytes": 2094,
+      "state": "WI",
+      "label": "Wisconsin Central (4802)"
+    },
+    "4803": {
+      "file": "maps/zones/spc-4803.kmz",
+      "bytes": 1461,
+      "state": "WI",
+      "label": "Wisconsin South (4803)"
+    },
+    "4701": {
+      "file": "maps/zones/spc-4701.kmz",
+      "bytes": 3113,
+      "state": "WV",
+      "label": "West Virginia North (4701)"
+    },
+    "4702": {
+      "file": "maps/zones/spc-4702.kmz",
+      "bytes": 2993,
+      "state": "WV",
+      "label": "West Virginia South (4702)"
+    },
+    "4901": {
+      "file": "maps/zones/spc-4901.kmz",
+      "bytes": 977,
+      "state": "WY",
+      "label": "Wyoming East (4901)"
+    },
+    "4902": {
+      "file": "maps/zones/spc-4902.kmz",
+      "bytes": 1297,
+      "state": "WY",
+      "label": "Wyoming East Central (4902)"
+    },
+    "4903": {
+      "file": "maps/zones/spc-4903.kmz",
+      "bytes": 1722,
+      "state": "WY",
+      "label": "Wyoming West Central (4903)"
+    },
+    "4904": {
+      "file": "maps/zones/spc-4904.kmz",
+      "bytes": 1300,
+      "state": "WY",
+      "label": "Wyoming West (4904)"
+    },
+    "5200": {
+      "file": "maps/zones/spc-5200.kmz",
+      "bytes": 1934,
+      "state": "VI",
+      "label": "Puerto Rico and U.S. Virgin Islands (5200)"
+    },
+    "5400": {
+      "file": "maps/zones/spc-5400.kmz",
+      "bytes": 1395,
+      "state": "GU",
+      "label": "Guam (5400)"
+    }
+  }
 }

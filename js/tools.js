@@ -12,7 +12,7 @@
     { id: "level", label: "Level loop", sub: "Closure and simple adjustment" },
     { id: "area", label: "Area", sub: "Area from coordinate list" },
     { id: "csf", label: "Grid ↔ ground", sub: "You enter the combined scale factor" },
-    { id: "spc", label: "State plane ↔ lat/lon", sub: "CA Zones 1–6, NAD83" },
+    { id: "spc", label: "State plane ↔ lat/lon", sub: "All SPCS 83 zones, NAD83" },
     { id: "opus", label: "OPUS solution", sub: "Paste or load an OPUS report" }
   ];
 

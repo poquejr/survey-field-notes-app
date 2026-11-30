@@ -3,13 +3,21 @@
 (function (global) {
   "use strict";
 
-  var CACHE = "field-notes-maps-v1";
+  var CACHE = "field-notes-maps-v2";
   var homeEl = null;
   var api = {};
   var catalog = null;
   var zonesFc = null;
   var currentState = "";
   var lastLookup = null;
+  var pickedZoneId = "";
+
+  var PROJ_LABELS = {
+    L: "Lambert conformal conic",
+    T: "Transverse Mercator",
+    O: "Hotine Oblique Mercator"
+  };
+
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return api.esc ? api.esc(s) : String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]; }); }
@@ -90,10 +98,16 @@
   function downloadAllForState(st) {
     var rec = catalog && catalog.states && catalog.states[st];
     if (!rec) return;
-    var layers = rec.layers || [];
+    var layers = (rec.layers || []).filter(function (l) { return !l.optional; });
+    var skipped = (rec.layers || []).filter(function (l) { return l.optional; }).length;
     var i = 0;
     function next() {
-      if (i >= layers.length) { toast("All " + rec.name + " layers are on this device"); render(); return; }
+      if (i >= layers.length) {
+        toast("All " + rec.name + " layers are on this device" +
+          (skipped ? " (section lines are an optional extra download)" : ""));
+        render();
+        return;
+      }
       var layer = layers[i++];
       fetchAndCache(layer.file).then(next).catch(function (err) { toast(err.message || "Download failed"); });
     }
@@ -202,9 +216,13 @@
     return "";
   }
 
-  function featuresToKmz(docName, features, nameFn, descFn, color) {
-    var line = color || "ff2a4a7a";
-    var fill = "4a2a4a7a";
+  function featuresToKmz(docName, features, nameFn, descFn, style) {
+    if (typeof style === "string") style = { line: style };
+    style = style || {};
+    var line = style.line || "ff2a4a7a";
+    var fill = style.fill != null ? style.fill : "4a2a4a7a";
+    var width = style.width != null ? style.width : 1.2;
+    var fillOn = style.fillOn == null ? 1 : (style.fillOn ? 1 : 0);
     var places = features.map(function (f) {
       var g = geomKml(f.geometry);
       if (!g) return "";
@@ -217,7 +235,7 @@
         xmlEsc(descFn(props)) + "</description><ExtendedData>" + ext + "</ExtendedData>" + g + "</Placemark>";
     }).join("");
     var kml = '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>' +
-      xmlEsc(docName) + '</name><Style id="ly"><LineStyle><color>' + line + '</color><width>1.2</width></LineStyle><PolyStyle><color>' + fill + '</color></PolyStyle></Style>' +
+      xmlEsc(docName) + '</name><Style id="ly"><IconStyle><scale>0</scale></IconStyle><LabelStyle><color>00ffffff</color><scale>0</scale></LabelStyle><LineStyle><color>' + line + '</color><width>' + width + '</width></LineStyle><PolyStyle><color>' + fill + '</color><fill>' + fillOn + '</fill><outline>1</outline></PolyStyle></Style>' +
       places + "</Document></kml>";
     if (global.JSZip) {
       var z = new JSZip();
@@ -294,7 +312,7 @@
           return "Section " + (p.FRSTDIVLAB || p.FRSTDIVNO || "");
         }, function (p) {
           return (title + ". " + (p.FRSTDIVID || "") + ". Source: BLM CadNSDI. Not a legal survey.").trim();
-        }).then(function (blob) {
+        }, { line: "ffFFE800", fill: "00000000", width: 1.25, fillOn: 0 }).then(function (blob) {
           var fn = "plss-sections-" + String(props.TWNSHPLAB || plssid).replace(/\s+/g, "-") + ".kmz";
           var save = (api.saveBlob || (global.FNPlatform && FNPlatform.saveBlob));
           return save(blob, fn).then(function () {
@@ -355,6 +373,90 @@
     });
   }
 
+
+  function stateName(st) {
+    return (catalog && catalog.states && catalog.states[st] && catalog.states[st].name) || st;
+  }
+
+  function zoneOutlineRel(fips) {
+    if (catalog && catalog.zoneOutlines && catalog.zoneOutlines[fips] && catalog.zoneOutlines[fips].file) {
+      return catalog.zoneOutlines[fips].file;
+    }
+    return "maps/zones/spc-" + fips + ".kmz";
+  }
+
+  function zoneHasOutline(fips) {
+    if (catalog && catalog.zoneOutlines) return !!(catalog.zoneOutlines[fips] && catalog.zoneOutlines[fips].file);
+    return !!fips && fips !== "1703";
+  }
+
+  function zoneSelectHtml(selectedId) {
+    var list = (global.SPCS83_ZONES || []).slice();
+    var groups = {};
+    var order = [];
+    list.forEach(function (z) {
+      var st = (z.states && z.states[0]) || "Other";
+      if (!groups[st]) { groups[st] = []; order.push(st); }
+      groups[st].push(z);
+    });
+    order.sort(function (a, b) { return stateName(a).localeCompare(stateName(b)); });
+    var html = '<label class="fld span-row"><span>Or pick a zone</span><select id="mapZonePick">' +
+      '<option value="">Select a zone…</option>';
+    order.forEach(function (st) {
+      html += '<optgroup label="' + esc(stateName(st) + " (" + st + ")") + '">';
+      groups[st].forEach(function (z) {
+        html += '<option value="' + esc(z.id) + '"' + (z.id === selectedId ? " selected" : "") + ">" +
+          esc(z.label) + "</option>";
+      });
+      html += "</optgroup>";
+    });
+    return html + "</select></label>";
+  }
+
+  function zoneActionsHtml(z) {
+    if (!z) return "";
+    var html = '<div class="actions">';
+    if (zoneHasOutline(z.fips)) {
+      html += '<button type="button" class="btn btn-primary" data-dl="' + esc(zoneOutlineRel(z.fips)) +
+        '">Download this zone outline</button>';
+    } else {
+      html += '<p class="hint">No outline polygon is published for this zone (Louisiana Offshore has no USACE polygon).</p>';
+    }
+    html += '<button type="button" class="btn" data-set-zone="' + esc(z.id) +
+      '">Set as job / converter zone</button></div>';
+    return html;
+  }
+
+  function zoneInfoHtml(z) {
+    if (!z) return "";
+    var proj = PROJ_LABELS[z.proj] || z.proj || "—";
+    var sts = (z.states || []).map(stateName).join(", ");
+    return '<div class="map-zone-info">' +
+      "<p><strong>" + esc(z.label) + "</strong></p>" +
+      '<p class="hint">FIPS ' + esc(z.fips) + " · " + esc(proj) + (sts ? " · " + esc(sts) : "") + "</p>" +
+      zoneActionsHtml(z) + "</div>";
+  }
+
+  function applyPickedZone(id) {
+    pickedZoneId = id || "";
+    if (id && global.FNCrs && FNCrs.spcZone) {
+      var z = FNCrs.spcZone(id);
+      if (z && z.states && z.states[0] && catalog && catalog.states && catalog.states[z.states[0]]) {
+        currentState = z.states[0];
+      }
+    }
+    render();
+  }
+
+  function setJobZone(id) {
+    if (api.setJobZone) api.setJobZone(id);
+    else toast("Open a job to store this zone on the header");
+    if ($("spZone")) {
+      $("spZone").value = id;
+      try { $("spZone").dispatchEvent(new Event("change")); } catch (e) {}
+    }
+  }
+
   function stateSelectHtml() {
     var keys = Object.keys((catalog && catalog.states) || {}).sort(function (a, b) {
       return (catalog.states[a].name || a).localeCompare(catalog.states[b].name || b);
@@ -372,9 +474,10 @@
 
   function layerRow(layer, cached) {
     var status = cached ? '<span class="map-cached">On this device</span>' : '<span class="map-uncached">Not cached</span>';
+    var optional = layer.optional ? '<span class="map-optional">Optional — not included in Download all</span>' : "";
     return '<div class="map-layer">' +
       '<div><strong>' + esc(layer.name) + '</strong><span class="sub">' + fmtBytes(layer.bytes) +
-      (layer.count ? " · " + layer.count + " areas" : "") + " · " + status + "</span></div>" +
+      (layer.count ? " · " + layer.count + " areas" : "") + " · " + status + "</span>" + optional + "</div>" +
       '<div class="actions" style="margin-top:6px">' +
       '<button type="button" class="btn btn-primary" data-dl="' + esc(layer.file) + '">Download for Google Earth</button>' +
       (cached ? '<button type="button" class="btn" data-uncache="' + esc(layer.file) + '">Remove</button>' : "") +
@@ -394,16 +497,22 @@
             ". The location may be offshore, in American Samoa (SPCS 27 only), or just outside a generalized boundary — check the official zone if it matters.</p>";
         } else {
           lookupHtml = "<ul class=\"map-hits\">" + lastLookup.hits.map(function (h) {
-            return "<li><strong>" + esc(h.label) + "</strong> · FIPS " + esc(h.fips) + "</li>";
+            var z = (global.FNCrs && FNCrs.spcZone) ? FNCrs.spcZone(h.fips) : null;
+            var proj = z ? (PROJ_LABELS[z.proj] || z.proj || "") : "";
+            return "<li><strong>" + esc(h.label) + "</strong> · FIPS " + esc(h.fips) +
+              (proj ? " · " + esc(proj) : "") + zoneActionsHtml(z || h) + "</li>";
           }).join("") + "</ul>";
         }
       }
+      var picked = (pickedZoneId && global.FNCrs && FNCrs.spcZone) ? FNCrs.spcZone(pickedZoneId) : null;
+      var pickedHtml = picked ? zoneInfoHtml(picked) : "";
+
       var od = rec.onDemand || [];
       var odHtml = '<div class="card flat"><h3>On demand for this area</h3>' +
-        '<p class="hint">Uses your lat/lon (or the job location). Needs a network connection the first time. Open the KMZ in Google Earth.</p>' +
+        '<p class="hint">Uses your lat/lon (or the job location). For a full set of section lines, use Section lines in the list above. This button is a smaller extract around a point. Needs a network the first time.</p>' +
         '<label class="fld"><span>Radius (miles)</span><input id="mapRadius" type="number" inputmode="decimal" min="0.5" max="30" step="0.5" value="3"></label>' +
         '<div class="actions">' +
-        (od.indexOf("plss-sections") >= 0 ? '<button type="button" class="btn" id="mapSections">PLSS sections for this township</button>' : "") +
+        (od.indexOf("plss-sections") >= 0 ? '<button type="button" class="btn" id="mapSections">Sections around this point</button>' : "") +
         '<button type="button" class="btn" id="mapSma">Surface management (BLM SMA)</button>' +
         '<button type="button" class="btn" id="mapFema">FEMA flood zones</button>' +
         '</div><p class="hint" id="mapOnDemandStatus"></p>' +
@@ -424,7 +533,9 @@
         '<label class="fld"><span>Longitude</span><input id="mapLon" type="text" inputmode="decimal" placeholder="-117.1611 or 117 09 40 W"></label>' +
         '</div><div class="actions"><button type="button" class="btn btn-primary" id="mapLookup">Find zone</button>' +
         '<button type="button" class="btn" id="mapUseJob">Use job location</button></div>' +
-        lookupHtml + "</div>" +
+        lookupHtml +
+        zoneSelectHtml(pickedZoneId) +
+        pickedHtml + "</div>" +
         '<div class="card"><h3>State layers</h3>' +
         stateSelectHtml() +
         '<div class="actions"><button type="button" class="btn btn-primary" id="mapDlAll">Download all for this state</button>' +
@@ -440,8 +551,12 @@
         $("mapLon").value = String(lastLookup.lon);
       }
       if ($("mapState")) $("mapState").addEventListener("change", function () { currentState = this.value; render(); });
+      if ($("mapZonePick")) $("mapZonePick").addEventListener("change", function () { applyPickedZone(this.value); });
       if ($("mapLookup")) $("mapLookup").onclick = runLookup;
       if ($("mapUseJob")) $("mapUseJob").onclick = function () { useJobLocation().then(function (ll) { if (ll) runLookup(); }); };
+      homeEl.querySelectorAll("[data-set-zone]").forEach(function (btn) {
+        btn.addEventListener("click", function () { setJobZone(btn.getAttribute("data-set-zone")); });
+      });
       if ($("mapDlAll")) $("mapDlAll").onclick = function () { downloadAllForState(currentState); };
       if ($("mapClear")) $("mapClear").onclick = function () { clearStateCache(currentState); };
       if ($("mapSections")) $("mapSections").onclick = fetchSections;
