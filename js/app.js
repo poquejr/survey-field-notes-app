@@ -4073,7 +4073,7 @@
         }
       }
       if (ev.filename) body += "<div>File " + esc(ev.filename) + "</div>";
-      if (ev.type === "sketch") body += '<div class="muted">The saved PNG includes the full sketch legend (poles, guys, electric, gas, and survey marks). Point symbols may show Point #, Pole #, and Location #. An X over a symbol means it is to be removed.</div>';
+      if (ev.type === "sketch") body += '<div class="muted">The saved PNG includes the full sketch legend (poles, guys, electric, gas, and survey marks). Poles may show Point #, Pole #, and Location #. Other point symbols may show Point #. An X over a symbol means it is to be removed.</div>';
       if (ev.warnOutside || ev.warnDuplicate) body += '<div class="muted">Point-number warning on this entry.</div>';
       if (ev.importedFrom) body += '<div class="muted">Imported from ' + esc(ev.importedFrom) + "</div>";
       body += "</div>";
@@ -4488,10 +4488,91 @@
     ctx.lineJoin = "round";
     ctx.setLineDash(dashed ? [6, 5] : []);
   }
-  function drawSketchSymbol(ctx, kind, x, y, s, label) {
+  function symbolAngleDeg(obj) {
+    var d = obj && obj.angle;
+    if (d == null || d === "" || !isFinite(Number(d))) return 0;
+    return Number(d);
+  }
+  function symbolAngleRad(obj) { return symbolAngleDeg(obj) * Math.PI / 180; }
+  function normalizeDeg(deg) {
+    var d = ((Number(deg) + 180) % 360 + 360) % 360 - 180;
+    return d === -180 ? 180 : d;
+  }
+  function snapDeg45(deg) { return normalizeDeg(Math.round(normalizeDeg(deg) / 45) * 45); }
+  function symbolLocalBounds(kind, s) {
+    s = s || 18;
+    var minX = -s * 1.05, minY = -s * 1.05, maxX = s * 1.05, maxY = s * 1.05;
+    function box(x0, y0, x1, y1) { minX = x0; minY = y0; maxX = x1; maxY = y1; }
+    if (kind === "poleLight") box(-s * 0.7, -s * 1.05, s * 1.75, s * 0.75);
+    else if (kind === "poleTrans") box(-s * 1.1, -s * 0.75, s * 1.1, s * 0.75);
+    else if (kind === "xfmrOh1") box(-s * 0.8, -s * 1.2, s * 0.8, s * 0.45);
+    else if (kind === "xfmrOh3") box(-s * 0.75, -s * 1.2, s * 0.75, s * 0.4);
+    else if (kind === "pedestal") box(-s * 0.6, -s * 0.95, s * 0.6, s * 1.0);
+    else if (kind === "ugVault") box(-s * 1.2, -s * 0.8, s * 1.2, s * 0.8);
+    else if (kind === "gasRiser") box(-s * 0.6, -s * 0.8, s * 0.6, s * 0.95);
+    else if (kind === "gasValve") box(-s * 1.0, -s * 0.6, s * 1.0, s * 0.6);
+    else if (kind === "servicePt") box(-s * 0.9, -s * 0.95, s * 0.9, s * 0.95);
+    return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, hw: (maxX - minX) / 2, hh: (maxY - minY) / 2 };
+  }
+  function rboxHitsBox(ob, b, pad) {
+    pad = pad || 0;
+    var c = Math.cos(ob.angle || 0), s = Math.sin(ob.angle || 0);
+    var ox = ob.ox || 0, oy = ob.oy || 0;
+    var cx = ob.x + c * ox - s * oy;
+    var cy = ob.y + s * ox + c * oy;
+    var hw = ob.hw || 0, hh = ob.hh || 0;
+    var corners = [
+      [cx + c * (-hw) - s * (-hh), cy + s * (-hw) + c * (-hh)],
+      [cx + c * (hw) - s * (-hh), cy + s * (hw) + c * (-hh)],
+      [cx + c * (hw) - s * (hh), cy + s * (hw) + c * (hh)],
+      [cx + c * (-hw) - s * (hh), cy + s * (-hw) + c * (hh)]
+    ];
+    var bx0 = b.x - pad, by0 = b.y - pad, bx1 = b.x + b.w + pad, by1 = b.y + b.h + pad;
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    corners.forEach(function (pt) {
+      if (pt[0] < minX) minX = pt[0];
+      if (pt[0] > maxX) maxX = pt[0];
+      if (pt[1] < minY) minY = pt[1];
+      if (pt[1] > maxY) maxY = pt[1];
+    });
+    if (maxX < bx0 || minX > bx1 || maxY < by0 || minY > by1) return false;
+    var axes = [[c, s], [-s, c]];
+    var boxCorners = [[bx0, by0], [bx1, by0], [bx1, by1], [bx0, by1]];
+    for (var i = 0; i < axes.length; i++) {
+      var ax = axes[i][0], ay = axes[i][1];
+      var rmin = Infinity, rmax = -Infinity, bmin = Infinity, bmax = -Infinity;
+      corners.forEach(function (pt) {
+        var pr = pt[0] * ax + pt[1] * ay;
+        if (pr < rmin) rmin = pr;
+        if (pr > rmax) rmax = pr;
+      });
+      boxCorners.forEach(function (pt) {
+        var pr = pt[0] * ax + pt[1] * ay;
+        if (pr < bmin) bmin = pr;
+        if (pr > bmax) bmax = pr;
+      });
+      if (rmax < bmin || bmax < rmin) return false;
+    }
+    return true;
+  }
+  function distPointToSeg(px, py, x1, y1, x2, y2) {
+    var dx = x2 - x1, dy = y2 - y1;
+    var len2 = dx * dx + dy * dy;
+    var t = len2 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2)) : 0;
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+  function guyEndInset(obj) {
+    var style = (obj && obj.guyStyle) || "anchor";
+    var asize = (obj && obj.size) || 18;
+    if (style === "head" || style === "brace") return asize * 0.45;
+    if (style === "arm") return asize * 0.55;
+    return 0;
+  }
+  function drawSketchSymbol(ctx, kind, x, y, s, label, angle) {
     s = s || 16;
     ctx.save();
     ctx.translate(x, y);
+    if (angle) ctx.rotate(angle);
     ctx.strokeStyle = "#111";
     ctx.fillStyle = "#111";
     ctx.lineWidth = Math.max(0.9, s * 0.08);
@@ -4730,8 +4811,8 @@
   function poleNoteLines(obj) {
     if (!obj) return [];
     var pt = String(obj.pointNo || "").trim();
-    var pole = String(obj.poleNo || "").trim();
-    var loc = String(obj.locNo || "").trim();
+    var pole = isPoleSymbol(obj) ? String(obj.poleNo || "").trim() : "";
+    var loc = isPoleSymbol(obj) ? String(obj.locNo || "").trim() : "";
     if (!pt && !pole && !loc && obj.label) pt = String(obj.label).trim();
     var lines = [];
     if (pt) lines.push("Pt " + pt);
@@ -4825,6 +4906,7 @@
     if (ob.kind === "circle") return circleHitsBox(ob.x, ob.y, (ob.r || 0) + extra, b, 0);
     if (ob.kind === "ring") return ringHitsBox(ob.x, ob.y, ob.r || 0, ob.w, b, pad);
     if (ob.kind === "box") return boxesOverlap(ob, b, pad);
+    if (ob.kind === "rbox") return rboxHitsBox(ob, b, pad);
     return false;
   }
   function overlapScore(b, obstacles, pad) {
@@ -4850,8 +4932,9 @@
         if (o.type === "guy") {
           var ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
           var asize = o.size || 18;
-          x2 = o.x2 - Math.cos(ang) * asize * 0.55;
-          y2 = o.y2 - Math.sin(ang) * asize * 0.55;
+          var inset = guyEndInset(o);
+          x2 = o.x2 - Math.cos(ang) * inset;
+          y2 = o.y2 - Math.sin(ang) * inset;
           out.push({ kind: "circle", x: o.x2, y: o.y2, r: asize * 0.7, w: o.width || 1.4 });
         }
         out.push({ kind: "seg", x1: o.x1, y1: o.y1, x2: x2, y2: y2, w: o.width || 1.3 });
@@ -4864,7 +4947,8 @@
       } else if (o.type === "circle") {
         out.push({ kind: "ring", x: o.x, y: o.y, r: o.r || 0, w: o.width || 1.3 });
       } else if (o.type === "symbol") {
-        out.push({ kind: "circle", x: o.x, y: o.y, r: (o.size || 18) + 3, w: 0 });
+        var sb = symbolLocalBounds(o.kind, o.size || 18);
+        out.push({ kind: "rbox", x: o.x, y: o.y, ox: sb.cx, oy: sb.cy, hw: sb.hw + 3, hh: sb.hh + 3, angle: symbolAngleRad(o) });
       }
     });
     return out;
@@ -5078,10 +5162,13 @@
       ctx.lineTo(-s * 0.15, s * 0.9);
       ctx.stroke();
     } else {
-      /* Original hook for an anchor guy — not a vendor mark. */
+      /* Quarter-circle cap: flat edge perpendicular to the line, line meets mid-chord. */
+      var a = s * 0.7;
       ctx.beginPath();
-      ctx.arc(s * 0.05, s * 0.08, s * 0.52, -Math.PI * 0.9, Math.PI * 0.7, false);
-      ctx.quadraticCurveTo(-s * 0.05, s * 1.15, -s * 0.55, s * 0.7);
+      ctx.moveTo(0, -a);
+      ctx.arc(-a, 0, a * Math.SQRT2, -Math.PI / 4, Math.PI / 4, false);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
     }
     ctx.restore();
@@ -5138,7 +5225,7 @@
       var ex = obj.x2, ey = obj.y2;
       if (obj.type === "guy") {
         lw = obj.width || Math.max(1.4, asize * 0.1);
-        var rad = asize * ((obj.guyStyle === "head" || obj.guyStyle === "brace") ? 0.45 : 0.55);
+        var rad = guyEndInset(obj);
         ex = obj.x2 - Math.cos(ang) * rad;
         ey = obj.y2 - Math.sin(ang) * rad;
       }
@@ -5164,8 +5251,15 @@
       return;
     }
     if (obj.type === "symbol") {
-      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "");
-      if (obj.removed) drawRemovedMark(ctx, obj.x, obj.y, obj.size || 18);
+      var ang = symbolAngleRad(obj);
+      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "", ang);
+      if (obj.removed) {
+        ctx.save();
+        ctx.translate(obj.x, obj.y);
+        ctx.rotate(ang);
+        drawRemovedMark(ctx, 0, 0, obj.size || 18);
+        ctx.restore();
+      }
     }
   }
   function sketchLegendItems() {
@@ -5328,6 +5422,12 @@
       }).join("") +
       "</div>" +
       '<div class="sk-syms" id="skSyms"></div></div>';
+    toolsHtml += '<div class="sk-rotate-bar hidden" id="skRotateBar">' +
+      '<span class="sk-rotate-lab">Rotate</span>' +
+      '<button type="button" class="btn sk-tool" id="skRotSnap" title="Hold this on, or long-press the handle, to snap to 45 degrees">45°</button>' +
+      '<button type="button" class="btn sk-tool" id="skRotReset" title="Reset rotation">Reset</button>' +
+      '<button type="button" class="btn sk-tool hidden" id="skRotAlign" title="Align the symbol to a nearby line">Align to line</button>' +
+      '<button type="button" class="btn sk-tool" id="skRotNotes">Notes</button></div>';
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("skPt", "Point no.", ev.pointNo || "", { ph: "Optional — used in the file name" }) +
@@ -5338,17 +5438,17 @@
       '<label class="fld" style="flex:1;margin:0"><span id="skPromptLab">Point # (optional)</span>' +
       '<input id="skPromptIn" type="text" placeholder="Optional label" autocomplete="off"></label></div>' +
       '<div id="skPromptPole" class="sk-prompt-pole hidden">' +
-      '<p class="hint" style="margin:0 0 6px">Optional notes for this symbol. Only the fields you fill are drawn next to it. Tap the symbol later to edit them.</p>' +
+      '<p class="hint" style="margin:0 0 6px" id="skPoleNotesHint">Optional notes for this pole. Only the fields you fill are drawn next to it. Tap the pole later to edit them.</p>' +
       '<div class="grid g2">' +
-      '<label class="fld"><span>Point #</span><input id="skPolePt" type="text" placeholder="Optional" autocomplete="off"></label>' +
-      '<label class="fld"><span>Pole #</span><input id="skPoleNo" type="text" placeholder="Optional" autocomplete="off"></label>' +
-      '<label class="fld span-row"><span>Location #</span><input id="skPoleLoc" type="text" placeholder="Optional" autocomplete="off"></label></div>' +
+      '<label class="fld" id="skPolePtWrap"><span>Point #</span><input id="skPolePt" type="text" placeholder="Optional" autocomplete="off"></label>' +
+      '<label class="fld" id="skPoleNoWrap"><span>Pole #</span><input id="skPoleNo" type="text" placeholder="Optional" autocomplete="off"></label>' +
+      '<label class="fld span-row" id="skPoleLocWrap"><span>Location #</span><input id="skPoleLoc" type="text" placeholder="Optional" autocomplete="off"></label></div>' +
       '<label class="sk-removed-check"><input type="checkbox" id="skPoleRemoved"> To be removed (X overlay)</label></div>' +
       '<div class="sk-prompt-actions">' +
       '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
-      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Point symbols can have optional Point #, Pole #, and Location #. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole and pick Anchor, Head, Arm, or Push brace. To be removed draws an X over the symbol. Size scales symbols, lines, and labels. A legend is added when you save or export.</p>';
+      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole and pick Anchor, Head, Arm, or Push brace. To be removed draws an X over the symbol. Tap a symbol to rotate it (drag the handle; 45° snap, Reset, or Align to line). Size scales symbols, lines, and labels. A legend is added when you save or export.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
@@ -5358,6 +5458,10 @@
     var dashed = false;
     var guyStyle = "anchor";
     var markRemoved = false;
+    var selected = null;
+    var rotDrag = null;
+    var selectCandidate = null;
+    var snap45 = false;
     var symbolCat = "poles";
     var symbolKind = "";
     var drawing = false;
@@ -5447,7 +5551,7 @@
     }
     var layoutMode = "auto";
     var annDrag = null;
-    function redraw() {
+    function redraw(opts) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = "source-over";
@@ -5474,6 +5578,7 @@
       else if (current) drawSketchObject(ctx, current);
       if (hover) ghost(hover);
       objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
+      if (selected && isPointSymbol(selected) && !(opts && opts.export)) drawRotateChrome(ctx, selected);
       ctx.restore();
     }
     function pos(e) {
@@ -5491,6 +5596,81 @@
     }
     function currentScale() { return sketchScaleOf(sizeKey); }
     function sized(obj) { applySketchScale(obj, currentScale()); return obj; }
+    function rotateHandlePos(obj) {
+      var dist = (obj.size || 18) * 2.4 + 12;
+      var a = symbolAngleRad(obj) - Math.PI / 2;
+      return { x: obj.x + Math.cos(a) * dist, y: obj.y + Math.sin(a) * dist, dist: dist };
+    }
+    function handleAtPoint(p, reach) {
+      if (!selected || !isPointSymbol(selected)) return null;
+      var h = rotateHandlePos(selected);
+      if (Math.hypot((p.x || 0) - h.x, (p.y || 0) - h.y) <= (reach || 18)) return h;
+      return null;
+    }
+    function drawRotateChrome(ctx, obj) {
+      var h = rotateHandlePos(obj);
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#1d3b70";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(obj.x, obj.y);
+      ctx.lineTo(h.x, h.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 10, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.strokeStyle = "#1d3b70";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 5, -0.9, Math.PI + 0.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+    function nearbyLine(obj, reach) {
+      if (!obj) return null;
+      var best = null, bestD = reach || ((obj.size || 18) + 28);
+      objects.forEach(function (o) {
+        if (!o || (o.type !== "line" && o.type !== "guy")) return;
+        var d = distPointToSeg(obj.x, obj.y, o.x1, o.y1, o.x2, o.y2);
+        if (d <= bestD) { bestD = d; best = o; }
+      });
+      return best;
+    }
+    function alignAngleToLine(current, lineDeg) {
+      var a = lineDeg;
+      var d1 = Math.abs(normalizeDeg(a - current));
+      var d2 = Math.abs(normalizeDeg(a + 180 - current));
+      return normalizeDeg(d2 < d1 ? a + 180 : a);
+    }
+    function selectSymbol(obj) {
+      selected = obj && isPointSymbol(obj) ? obj : null;
+      syncRotateBar();
+      redraw();
+    }
+    function clearSelection() {
+      selected = null;
+      rotDrag = null;
+      selectCandidate = null;
+      syncRotateBar();
+    }
+    function syncRotateBar() {
+      var bar = $("skRotateBar");
+      if (!bar) return;
+      var on = !!(selected && isPointSymbol(selected));
+      bar.classList.toggle("hidden", !on);
+      if ($("skRotSnap")) $("skRotSnap").classList.toggle("on", snap45);
+      var align = $("skRotAlign");
+      if (align) align.classList.toggle("hidden", !(on && nearbyLine(selected)));
+    }
+    function setSymbolAngle(obj, deg, doSnap) {
+      if (!obj) return;
+      obj.angle = doSnap ? snapDeg45(deg) : normalizeDeg(deg);
+      redraw();
+    }
     function updateSizeButtons() {
       document.querySelectorAll("[data-sksize]").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-sksize") === sizeKey);
@@ -5517,11 +5697,24 @@
     }
     function askPoleNotes(obj, editing) {
       pending = { obj: obj, required: false, mode: "pole", editing: !!editing };
+      var isPole = isPoleSymbol(obj);
       if ($("skPromptSimple")) $("skPromptSimple").classList.add("hidden");
-      if ($("skPromptPole")) $("skPromptPole").classList.remove("hidden");
-      $("skPolePt").value = obj.pointNo || (!obj.poleNo && !obj.locNo ? (obj.label || "") : "") || "";
-      $("skPoleNo").value = obj.poleNo || "";
-      $("skPoleLoc").value = obj.locNo || "";
+      if ($("skPromptPole")) {
+        $("skPromptPole").classList.remove("hidden");
+        $("skPromptPole").classList.toggle("point-only", !isPole);
+      }
+      if ($("skPoleNotesHint")) {
+        $("skPoleNotesHint").textContent = isPole
+          ? "Optional notes for this pole. Only the fields you fill are drawn next to it. Tap the pole later to edit them."
+          : "Optional Point # for this symbol. Only a filled Point # is drawn next to it. Tap the symbol later to edit it.";
+      }
+      if (isPole) {
+        $("skPolePt").value = obj.pointNo || (!obj.poleNo && !obj.locNo ? (obj.label || "") : "") || "";
+        $("skPoleNo").value = obj.poleNo || "";
+        $("skPoleLoc").value = obj.locNo || "";
+      } else {
+        $("skPolePt").value = obj.pointNo || obj.label || "";
+      }
       if ($("skPoleRemoved")) $("skPoleRemoved").checked = !!obj.removed;
       $("skPromptOk").textContent = editing ? "Save" : "Add";
       $("skPromptSkip").textContent = editing ? "Cancel" : "Skip";
@@ -5532,8 +5725,10 @@
       if (!pending) return;
       if (pending.mode === "pole") {
         pending.obj.pointNo = ($("skPolePt").value || "").trim();
-        pending.obj.poleNo = ($("skPoleNo").value || "").trim();
-        pending.obj.locNo = ($("skPoleLoc").value || "").trim();
+        if (isPoleSymbol(pending.obj)) {
+          pending.obj.poleNo = ($("skPoleNo").value || "").trim();
+          pending.obj.locNo = ($("skPoleLoc").value || "").trim();
+        }
         pending.obj.label = pending.obj.pointNo || pending.obj.label || "";
         if ($("skPoleRemoved")) pending.obj.removed = !!$("skPoleRemoved").checked;
         hidePrompt();
@@ -5584,14 +5779,16 @@
           var hit = nearestPointSymbol(p, 36) || objects[objects.length - 1];
           editTarget = null;
           pressStart = null;
-          redraw();
-          if (isPointSymbol(hit)) askPoleNotes(hit, true);
+          if (isPointSymbol(hit)) {
+            if (selected === hit) askPoleNotes(hit, true);
+            else selectSymbol(hit);
+          } else redraw();
           return;
         }
       }
       editTarget = null;
       pressStart = null;
-      var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved });
+      var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved, angle: 0 });
       objects.push(s);
       sketchRemember(symbolKind);
       redraw();
@@ -5605,6 +5802,26 @@
       var p = pos(e);
       pressStart = p;
       editTarget = null;
+      selectCandidate = null;
+      if (handleAtPoint(p, 18)) {
+        var startAng = symbolAngleDeg(selected);
+        var handleAng = Math.atan2(p.y - selected.y, p.x - selected.x) * 180 / Math.PI;
+        rotDrag = { obj: selected, start: p, origin: startAng, handle0: handleAng, snap: snap45, moved: false, timer: null };
+        rotDrag.timer = setTimeout(function () {
+          if (!rotDrag || rotDrag.moved) return;
+          rotDrag.snap = true;
+          snap45 = true;
+          if ($("skRotSnap")) $("skRotSnap").classList.add("on");
+          toast("Snapping to 45°");
+        }, 450);
+        drawing = false;
+        placing = false;
+        current = null;
+        hover = null;
+        canvas.style.cursor = "grabbing";
+        redraw();
+        return;
+      }
       var annHit = annotationAtPoint(p, objects, 6);
       if (annHit) {
         var anc = annotationAnchor(annHit);
@@ -5629,8 +5846,14 @@
         redraw();
         return;
       }
-      if ((tool === "guy" || tool === "text" || tool === "symbol") && nearestPole(p, 24) && tool !== "guy") {
-        /* short-tap edit is handled on symbol place; text still places a label */
+      var tapSym = nearestPointSymbol(p, 22);
+      if (tapSym && tool !== "guy") {
+        selectCandidate = tapSym;
+        drawing = false;
+        placing = false;
+        current = null;
+        hover = null;
+        return;
       }
       drawing = true;
       if (tool === "freehand") current = sized({ type: "stroke", points: [p] });
@@ -5656,6 +5879,31 @@
     });
     canvas.addEventListener("pointermove", function (e) {
       var p = pos(e);
+      if (rotDrag) {
+        e.preventDefault();
+        if (Math.hypot(p.x - rotDrag.start.x, p.y - rotDrag.start.y) > 4) rotDrag.moved = true;
+        var now = Math.atan2(p.y - rotDrag.obj.y, p.x - rotDrag.obj.x) * 180 / Math.PI;
+        var next = rotDrag.origin + (now - rotDrag.handle0);
+        setSymbolAngle(rotDrag.obj, next, rotDrag.snap);
+        canvas.style.cursor = "grabbing";
+        return;
+      }
+      if (selectCandidate && pressStart) {
+        if (Math.hypot(p.x - pressStart.x, p.y - pressStart.y) > 8) {
+          var start = pressStart;
+          selectCandidate = null;
+          drawing = true;
+          if (tool === "freehand") current = sized({ type: "stroke", points: [start] });
+          else if (tool === "eraser") current = sized({ type: "erase", width: 18, points: [start] });
+          else if (tool === "line") current = sized({ type: "line", x1: start.x, y1: start.y, x2: p.x, y2: p.y, dashed: dashed });
+          else if (tool === "circle") current = sized({ type: "circle", x: start.x, y: start.y, r: Math.hypot(p.x - start.x, p.y - start.y), dashed: dashed });
+          else if (tool === "symbol" && symbolKind) { placing = true; drawing = true; hover = symbolGhostAt(p); }
+          else drawing = false;
+          if (current && (current.type === "stroke" || current.type === "erase")) current.points.push(p);
+          redraw();
+        }
+        return;
+      }
       if (annDrag) {
         e.preventDefault();
         var o = annDrag.obj;
@@ -5671,6 +5919,11 @@
         return;
       }
       if (!drawing && !pending && !placing) {
+        if (handleAtPoint(p, 18)) {
+          canvas.style.cursor = "grab";
+          if (hover) { hover = null; redraw(); }
+          return;
+        }
         var over = annotationAtPoint(p, objects, 6);
         if (over) {
           canvas.style.cursor = "move";
@@ -5700,6 +5953,23 @@
     });
     function endDraw(e) {
       if (e) e.preventDefault();
+      if (rotDrag) {
+        if (rotDrag.timer) clearTimeout(rotDrag.timer);
+        rotDrag = null;
+        canvas.style.cursor = "crosshair";
+        syncRotateBar();
+        redraw();
+        return;
+      }
+      if (selectCandidate) {
+        var hit = selectCandidate;
+        selectCandidate = null;
+        drawing = false;
+        placing = false;
+        if (selected === hit) askPoleNotes(hit, true);
+        else selectSymbol(hit);
+        return;
+      }
       if (annDrag) {
         var drag = annDrag;
         var p = e ? pos(e) : drag.last;
@@ -5741,6 +6011,8 @@
     canvas.addEventListener("pointerup", endDraw);
     canvas.addEventListener("pointercancel", function (e) {
       if (e) e.preventDefault();
+      if (rotDrag) { if (rotDrag.timer) clearTimeout(rotDrag.timer); rotDrag = null; redraw(); return; }
+      if (selectCandidate) { selectCandidate = null; redraw(); return; }
       if (annDrag) { annDrag = null; drawing = false; redraw(); return; }
       if (placing) {
         placing = false;
@@ -5805,13 +6077,32 @@
       markRemoved = !markRemoved;
       if ($("skRemoved")) $("skRemoved").classList.toggle("on", markRemoved);
     });
+    if ($("skRotSnap")) $("skRotSnap").addEventListener("click", function () {
+      snap45 = !snap45;
+      if (snap45 && selected) setSymbolAngle(selected, symbolAngleDeg(selected), true);
+      syncRotateBar();
+    });
+    if ($("skRotReset")) $("skRotReset").addEventListener("click", function () {
+      if (selected) setSymbolAngle(selected, 0, false);
+    });
+    if ($("skRotAlign")) $("skRotAlign").addEventListener("click", function () {
+      if (!selected) return;
+      var line = nearbyLine(selected);
+      if (!line) { toast("No nearby line to align to"); return; }
+      var lineDeg = Math.atan2(line.y2 - line.y1, line.x2 - line.x1) * 180 / Math.PI;
+      setSymbolAngle(selected, alignAngleToLine(symbolAngleDeg(selected), lineDeg), snap45);
+    });
+    if ($("skRotNotes")) $("skRotNotes").addEventListener("click", function () {
+      if (selected) askPoleNotes(selected, true);
+    });
     $("skUndo").onclick = function () {
       hidePrompt();
       hover = null;
       current = null;
       placing = false;
       if (!objects.length) { toast("Nothing to undo"); return; }
-      objects.pop();
+      var gone = objects.pop();
+      if (selected === gone) clearSelection();
       redraw();
     };
     $("skClear").onclick = function () {
@@ -5821,6 +6112,7 @@
       placing = false;
       objects = [];
       baseImage = null;
+      clearSelection();
       redraw();
     };
     function loadBase(blob) {
@@ -5847,13 +6139,16 @@
       window.__fnTest.setSketchLayout = function (mode) { layoutMode = mode || "auto"; redraw(); };
       window.__fnTest.sketchObjects = function () { return objects; };
       window.__fnTest.redrawSketch = redraw;
+      window.__fnTest.selectSketchObject = function (i) { selectSymbol(objects[i]); };
+      window.__fnTest.selectedSketch = function () { return selected; };
+      window.__fnTest.setSnap45 = function (on) { snap45 = !!on; syncRotateBar(); };
     }
     function exportWithLegend() {
       return new Promise(function (resolve) {
         current = null;
         hover = null;
         placing = false;
-        redraw();
+        redraw({ export: true });
         var legendH = sketchLegendHeight(canvas.width);
         var out = document.createElement("canvas");
         out.width = canvas.width;
@@ -6424,7 +6719,7 @@
     });
   }
 
-  var SKETCH_LEGEND_LINE = "Legend: Poles — new (open circle), existing (filled), foreign (circle with a slash), stub (square), transmission (circle with two cross-arms), streetlight. Guys — anchor (hook), head (arrowhead), arm / pole-top, push brace. Electric — OH transformer 1-phase (triangle on a pole) and 3-phase (boxed X on a pole); pad-mount 1-phase (square with a diagonal) and 3-phase (square with an X); handhole, manhole, vault/cabinet, meter pedestal, service point. Gas — meter (square with M), valve, riser. Survey — control point, monument found, monument set. Other marks include tree, utility box, SD/SS/WT manholes, and miscellaneous. An X over a symbol means it is to be removed. Open outlines are new; filled marks are existing; dashed marks are underground. Point symbols may show optional Point #, Pole #, and Location #. Line and Circle may be solid or dashed.";
+  var SKETCH_LEGEND_LINE = "Legend: Poles — new (open circle), existing (filled), foreign (circle with a slash), stub (square), transmission (circle with two cross-arms), streetlight. Guys — anchor (quarter-circle cap), head (arrowhead), arm / pole-top, push brace. Electric — OH transformer 1-phase (triangle on a pole) and 3-phase (boxed X on a pole); pad-mount 1-phase (square with a diagonal) and 3-phase (square with an X); handhole, manhole, vault/cabinet, meter pedestal, service point. Gas — meter (square with M), valve, riser. Survey — control point, monument found, monument set. Other marks include tree, utility box, SD/SS/WT manholes, and miscellaneous. An X over a symbol means it is to be removed. Open outlines are new; filled marks are existing; dashed marks are underground. Poles may show optional Point #, Pole #, and Location #. Other point symbols may show an optional Point #. Line and Circle may be solid or dashed.";
   function pdfFieldBook() {
     var doc = new FNPdf.Doc("Field Book");
     var h = state.header || {};
