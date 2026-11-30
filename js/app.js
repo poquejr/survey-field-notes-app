@@ -4049,32 +4049,299 @@
   function isPoleSymbol(obj) {
     return obj && obj.type === "symbol" && (obj.kind === "poleExist" || obj.kind === "poleNew");
   }
-  function drawPoleNotes(ctx, obj) {
-    var lines = poleNoteLines(obj);
-    if (!lines.length) return;
-    var s = obj.size || 18;
-    var fs = Math.max(10, Math.round(s * 0.72));
+  function annotationKind(obj) {
+    if (!obj) return "";
+    if (isPoleSymbol(obj) && poleNoteLines(obj).length) return "pole";
+    if (obj.type === "symbol" && String(obj.label || "").trim()) return "symbol";
+    if (obj.type === "text" && String(obj.text || "").trim()) return "text";
+    return "";
+  }
+  function annotationAnchor(obj) {
+    if (obj.type === "text") return { x: obj.x, y: obj.y, r: 5 };
+    return { x: obj.x, y: obj.y, r: (obj.size || 18) + 2 };
+  }
+  function measureAnnotation(ctx, obj, scale) {
+    scale = scale == null ? 1 : scale;
+    var kind = annotationKind(obj);
+    var lines = kind === "pole" ? poleNoteLines(obj) : (kind === "text" ? [String(obj.text || "")] : [String((obj && obj.label) || "").trim()]);
+    lines = lines.filter(Boolean);
+    var base = kind === "text"
+      ? (obj.fontSize || 22)
+      : (kind === "pole" ? Math.max(10, Math.round((obj.size || 18) * 0.72)) : Math.max(11, Math.round((obj.size || 18) * 0.9)));
+    var fs = Math.max(8, Math.round(base * scale));
+    ctx.save();
+    ctx.font = "bold " + fs + "px sans-serif";
+    var w = 0;
+    lines.forEach(function (t) { w = Math.max(w, ctx.measureText(t).width); });
+    ctx.restore();
+    var lineH = fs + (kind === "pole" ? 3 : 2);
+    return { lines: lines, fs: fs, lineH: lineH, w: Math.ceil(w), h: Math.ceil(Math.max(1, lines.length) * lineH), scale: scale, base: base };
+  }
+  function clampNum(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function boxesOverlap(a, b, pad) {
+    pad = pad || 0;
+    return !(a.x + a.w + pad <= b.x || b.x + b.w + pad <= a.x || a.y + a.h + pad <= b.y || b.y + b.h + pad <= a.y);
+  }
+  function pointInPadBox(x, y, b, pad) {
+    return x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad;
+  }
+  function segHitsBox(x1, y1, x2, y2, b, pad) {
+    if (pointInPadBox(x1, y1, b, pad) || pointInPadBox(x2, y2, b, pad)) return true;
+    var minx = b.x - pad, miny = b.y - pad, maxx = b.x + b.w + pad, maxy = b.y + b.h + pad;
+    function hit(ax, ay, bx, by, cx, cy, dx, dy) {
+      var den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+      if (Math.abs(den) < 1e-8) return false;
+      var t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+      var u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+      return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    }
+    return hit(x1, y1, x2, y2, minx, miny, maxx, miny) ||
+      hit(x1, y1, x2, y2, minx, maxy, maxx, maxy) ||
+      hit(x1, y1, x2, y2, minx, miny, minx, maxy) ||
+      hit(x1, y1, x2, y2, maxx, miny, maxx, maxy);
+  }
+  function circleHitsBox(cx, cy, r, b, pad) {
+    var nx = clampNum(cx, b.x - pad, b.x + b.w + pad);
+    var ny = clampNum(cy, b.y - pad, b.y + b.h + pad);
+    var dx = cx - nx, dy = cy - ny;
+    return dx * dx + dy * dy <= r * r;
+  }
+  function ringHitsBox(cx, cy, r, width, b, pad) {
+    var half = (width || 1.3) / 2 + pad;
+    var nx = clampNum(cx, b.x - pad, b.x + b.w + pad);
+    var ny = clampNum(cy, b.y - pad, b.y + b.h + pad);
+    var d = Math.sqrt((cx - nx) * (cx - nx) + (cy - ny) * (cy - ny));
+    if (d === 0) {
+      var far = Math.max(
+        Math.hypot(cx - (b.x - pad), cy - (b.y - pad)),
+        Math.hypot(cx - (b.x + b.w + pad), cy - (b.y - pad)),
+        Math.hypot(cx - (b.x - pad), cy - (b.y + b.h + pad)),
+        Math.hypot(cx - (b.x + b.w + pad), cy - (b.y + b.h + pad))
+      );
+      return far >= r - half;
+    }
+    return d <= r + half && d >= Math.max(0, r - half);
+  }
+  function obstacleHitsBox(ob, b, pad) {
+    if (!ob || !b) return false;
+    var extra = pad + (ob.w ? ob.w / 2 : 0);
+    if (ob.kind === "seg") return segHitsBox(ob.x1, ob.y1, ob.x2, ob.y2, b, extra);
+    if (ob.kind === "circle") return circleHitsBox(ob.x, ob.y, (ob.r || 0) + extra, b, 0);
+    if (ob.kind === "ring") return ringHitsBox(ob.x, ob.y, ob.r || 0, ob.w, b, pad);
+    if (ob.kind === "box") return boxesOverlap(ob, b, pad);
+    return false;
+  }
+  function overlapScore(b, obstacles, pad) {
+    var s = 0;
+    (obstacles || []).forEach(function (ob) {
+      if (obstacleHitsBox(ob, b, pad)) {
+        s += 80;
+        if (ob.kind === "box") {
+          var ox = Math.max(0, Math.min(b.x + b.w, ob.x + ob.w) - Math.max(b.x, ob.x) + pad);
+          var oy = Math.max(0, Math.min(b.y + b.h, ob.y + ob.h) - Math.max(b.y, ob.y) + pad);
+          s += ox * oy * 0.05;
+        } else s += 20;
+      }
+    });
+    return s;
+  }
+  function sketchObstacles(objects) {
+    var out = [];
+    (objects || []).forEach(function (o) {
+      if (!o || o.type === "erase" || o.type === "text") return;
+      if (o.type === "line" || o.type === "guy") {
+        var x2 = o.x2, y2 = o.y2;
+        if (o.type === "guy") {
+          var ang = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
+          var asize = o.size || 18;
+          x2 = o.x2 - Math.cos(ang) * asize * 0.55;
+          y2 = o.y2 - Math.sin(ang) * asize * 0.55;
+          out.push({ kind: "circle", x: o.x2, y: o.y2, r: asize * 0.7, w: o.width || 1.4 });
+        }
+        out.push({ kind: "seg", x1: o.x1, y1: o.y1, x2: x2, y2: y2, w: o.width || 1.3 });
+      } else if (o.type === "stroke") {
+        var pts = o.points || [];
+        var w = o.width || 1.2;
+        for (var i = 1; i < pts.length; i++) {
+          out.push({ kind: "seg", x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y, w: w });
+        }
+      } else if (o.type === "circle") {
+        out.push({ kind: "ring", x: o.x, y: o.y, r: o.r || 0, w: o.width || 1.3 });
+      } else if (o.type === "symbol") {
+        out.push({ kind: "circle", x: o.x, y: o.y, r: (o.size || 18) + 3, w: 0 });
+      }
+    });
+    return out;
+  }
+  function closestOnBox(px, py, b) {
+    return { x: clampNum(px, b.x, b.x + b.w), y: clampNum(py, b.y, b.y + b.h) };
+  }
+  function annotationNeedsLeader(anchor, box) {
+    if (!anchor || !box) return false;
+    var p = closestOnBox(anchor.x, anchor.y, box);
+    return Math.hypot(p.x - anchor.x, p.y - anchor.y) > anchor.r + 12;
+  }
+  function clampAnnBox(b, bounds, m) {
+    m = m == null ? 4 : m;
+    if (!bounds) return b;
+    b.x = clampNum(b.x, m, Math.max(m, bounds.w - b.w - m));
+    b.y = clampNum(b.y, m, Math.max(m, bounds.h - b.h - m));
+    return b;
+  }
+  function annotationHomeBox(ctx, obj) {
+    var meas = measureAnnotation(ctx, obj, 1);
+    var anc = annotationAnchor(obj);
+    var box;
+    if (obj.type === "text") box = { x: anc.x, y: anc.y - meas.fs, w: meas.w, h: meas.h };
+    else {
+      var gap = Math.max(8, anc.r * 0.35);
+      box = { x: anc.x + anc.r + gap - 2, y: anc.y - meas.h / 2, w: meas.w, h: meas.h };
+    }
+    box.lines = meas.lines; box.fs = meas.fs; box.lineH = meas.lineH; box.scale = 1; box.leader = false;
+    return box;
+  }
+  function annotationCandidates(anchor, meas, bounds) {
+    var dirs = [[1, 0], [1, -1], [1, 1], [0, -1], [0, 1], [-1, 0], [-1, -1], [-1, 1]];
+    var rings = [1, 1.35, 1.75, 2.25, 2.85, 3.5, 4.2, 5];
+    var gap0 = Math.max(8, anchor.r * 0.4);
+    var out = [];
+    rings.forEach(function (k) {
+      var gap = gap0 * k;
+      dirs.forEach(function (d) {
+        var cx = anchor.x + d[0] * (anchor.r + gap + meas.w / 2);
+        var cy = anchor.y + d[1] * (anchor.r + gap + meas.h / 2);
+        if (d[0] === 0) cx = anchor.x;
+        if (d[1] === 0) cy = anchor.y;
+        var box = { x: cx - meas.w / 2, y: cy - meas.h / 2, w: meas.w, h: meas.h };
+        clampAnnBox(box, bounds, 4);
+        box.ring = k;
+        out.push(box);
+      });
+    });
+    return out;
+  }
+  function placeAnnotation(ctx, obj, obstacles, bounds, mode) {
+    var anc = annotationAnchor(obj);
+    var pad = 6;
+    if (mode === "home") {
+      var home = annotationHomeBox(ctx, obj);
+      clampAnnBox(home, bounds, 4);
+      return home;
+    }
+    if (obj.labelPinned) {
+      var measP = measureAnnotation(ctx, obj, 1);
+      var pinned = {
+        x: anc.x + (obj.labelDx || 0),
+        y: anc.y + (obj.labelDy || 0),
+        w: measP.w,
+        h: measP.h,
+        lines: measP.lines,
+        fs: measP.fs,
+        lineH: measP.lineH,
+        scale: 1,
+        pinned: true
+      };
+      pinned.leader = annotationNeedsLeader(anc, pinned);
+      return pinned;
+    }
+    var scales = [1, 0.9, 0.8, 0.7, 0.6];
+    var best = null, bestScore = Infinity;
+    var si, i, meas, cands, box, score, clear;
+    for (si = 0; si < scales.length; si++) {
+      meas = measureAnnotation(ctx, obj, scales[si]);
+      if (!meas.lines.length) return null;
+      cands = annotationCandidates(anc, meas, bounds);
+      for (i = 0; i < cands.length; i++) {
+        box = cands[i];
+        clear = overlapScore(box, obstacles, pad) === 0;
+        if (clear) {
+          box.lines = meas.lines; box.fs = meas.fs; box.lineH = meas.lineH; box.scale = meas.scale;
+          box.leader = annotationNeedsLeader(anc, box);
+          return box;
+        }
+        score = overlapScore(box, obstacles, pad) + (scales[si] < 1 ? (1 - scales[si]) * 8 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x: box.x, y: box.y, w: box.w, h: box.h, lines: meas.lines, fs: meas.fs, lineH: meas.lineH, scale: meas.scale, leader: true };
+        }
+      }
+    }
+    return best;
+  }
+  function layoutSketchAnnotations(ctx, objects, opts) {
+    opts = opts || {};
+    var bounds = { w: (opts.w || (ctx.canvas && ctx.canvas.width) || 800), h: (opts.h || (ctx.canvas && ctx.canvas.height) || 560) };
+    var mode = opts.mode || "auto";
+    var list = (objects || []).filter(function (o) { return annotationKind(o); });
+    var obstacles = sketchObstacles((objects || []).concat(opts.extras || []));
+    list.forEach(function (o) { o._ann = null; });
+    var pinned = list.filter(function (o) { return o.labelPinned; });
+    var autos = list.filter(function (o) { return !o.labelPinned; });
+    function take(o) {
+      var box = placeAnnotation(ctx, o, obstacles, bounds, mode);
+      o._ann = box;
+      if (box) obstacles.push({ kind: "box", x: box.x, y: box.y, w: box.w, h: box.h, from: o });
+    }
+    pinned.forEach(take);
+    autos.forEach(take);
+  }
+  function drawSketchAnnotation(ctx, obj) {
+    var a = obj && obj._ann;
+    if (!a || !a.lines || !a.lines.length) return;
+    if (a.leader) {
+      var anc = annotationAnchor(obj);
+      var pt = closestOnBox(anc.x, anc.y, a);
+      var ang = Math.atan2(pt.y - anc.y, pt.x - anc.x);
+      var sx = anc.x + Math.cos(ang) * anc.r;
+      var sy = anc.y + Math.sin(ang) * anc.r;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.strokeStyle = "#111";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.save();
     ctx.setLineDash([]);
-    ctx.font = "bold " + fs + "px sans-serif";
+    ctx.font = "bold " + a.fs + "px sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    var lineH = fs + 3;
-    var boxW = 0;
-    lines.forEach(function (txt) { boxW = Math.max(boxW, ctx.measureText(txt).width); });
-    var x = obj.x + s + 7;
-    var y = obj.y - (lines.length * lineH) / 2;
-    if (ctx.canvas && x + boxW + 4 > ctx.canvas.width) x = obj.x - s - 7 - boxW;
     ctx.lineJoin = "round";
-    ctx.lineWidth = Math.max(3, fs * 0.22);
+    ctx.lineWidth = Math.max(3, a.fs * 0.22);
     ctx.strokeStyle = "#fff";
     ctx.fillStyle = "#111";
-    lines.forEach(function (txt, i) {
-      var ty = y + i * lineH;
-      ctx.strokeText(txt, x, ty);
-      ctx.fillText(txt, x, ty);
+    a.lines.forEach(function (t, i) {
+      var ty = a.y + i * a.lineH;
+      ctx.strokeText(t, a.x, ty);
+      ctx.fillText(t, a.x, ty);
     });
     ctx.restore();
+  }
+  function annotationAtPoint(p, objects, pad) {
+    pad = pad == null ? 4 : pad;
+    var i, o, a;
+    for (i = (objects || []).length - 1; i >= 0; i--) {
+      o = objects[i];
+      a = o && o._ann;
+      if (!a) continue;
+      if (p.x >= a.x - pad && p.x <= a.x + a.w + pad && p.y >= a.y - pad && p.y <= a.y + a.h + pad) return o;
+    }
+    return null;
+  }
+  function stripSketchMeta(obj) {
+    var c = {}, k;
+    for (k in obj) if (Object.prototype.hasOwnProperty.call(obj, k) && k.charAt(0) !== "_") c[k] = obj[k];
+    return c;
   }
   function drawGuyAnchorAt(ctx, x, y, size, angle) {
     ctx.save();
@@ -4144,20 +4411,10 @@
       return;
     }
     if (obj.type === "text") {
-      ctx.save();
-      ctx.setLineDash([]);
-      ctx.fillStyle = "#111";
-      ctx.font = "bold " + (obj.fontSize || 22) + "px sans-serif";
-      ctx.textAlign = "left";
-      ctx.textBaseline = "alphabetic";
-      ctx.fillText(obj.text || "", obj.x, obj.y);
-      ctx.restore();
       return;
     }
     if (obj.type === "symbol") {
-      var lab = isPoleSymbol(obj) ? "" : (obj.label || "");
-      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, lab);
-      if (isPoleSymbol(obj)) drawPoleNotes(ctx, obj);
+      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "");
     }
   }
   function drawSketchLegend(ctx, x, y, w, h) {
@@ -4293,7 +4550,7 @@
       '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
       '<canvas id="sketchPad" width="800" height="560"></canvas>' +
-      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Existing and new poles can have optional Point #, Pole #, and Location #. Guy: drag from a pole; an anchor is placed at the end. Size (in Size) scales symbols, lines, and labels. A legend is added when you save or export.</p>';
+      '<p class="hint">Tap or drag with a finger or mouse. A faint preview follows the pointer. Existing and new poles can have optional Point #, Pole #, and Location #. Labels are placed off the linework when possible, shrinking a little if needed, with a leader back to the symbol; drag a label to pin it. Guy: drag from a pole; an anchor is placed at the end. Size (in Size) scales symbols, lines, and labels. A legend is added when you save or export.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
@@ -4335,6 +4592,8 @@
         b.classList.toggle("on", (b.getAttribute("data-skstyle") === "dashed") === dashed);
       });
     }
+    var layoutMode = "auto";
+    var annDrag = null;
     function redraw() {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4343,6 +4602,12 @@
       ctx.fillStyle = "#fff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       if (baseImage) ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
+      layoutSketchAnnotations(ctx, objects, {
+        w: canvas.width,
+        h: canvas.height,
+        mode: layoutMode,
+        extras: current && current.type !== "text" ? [current] : []
+      });
       objects.forEach(function (o) { drawSketchObject(ctx, o); });
       function ghost(obj) {
         if (!obj) return;
@@ -4355,6 +4620,7 @@
       if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
       else if (current) drawSketchObject(ctx, current);
       if (hover) ghost(hover);
+      objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
       ctx.restore();
     }
     function pos(e) {
@@ -4481,6 +4747,21 @@
       var p = pos(e);
       pressStart = p;
       editTarget = null;
+      var annHit = annotationAtPoint(p, objects, 6);
+      if (annHit) {
+        var anc = annotationAnchor(annHit);
+        if (annHit._ann && annHit.labelDx == null) {
+          annHit.labelDx = annHit._ann.x - anc.x;
+          annHit.labelDy = annHit._ann.y - anc.y;
+        }
+        annDrag = { obj: annHit, start: p, last: p, moved: false };
+        drawing = false;
+        placing = false;
+        current = null;
+        hover = null;
+        redraw();
+        return;
+      }
       if (tool === "symbol" && symbolKind) {
         if ((symbolKind === "poleExist" || symbolKind === "poleNew") && nearestPole(p, 28)) editTarget = nearestPole(p, 28);
         placing = true;
@@ -4517,6 +4798,29 @@
     });
     canvas.addEventListener("pointermove", function (e) {
       var p = pos(e);
+      if (annDrag) {
+        e.preventDefault();
+        var o = annDrag.obj;
+        o.labelDx = (o.labelDx || 0) + (p.x - annDrag.last.x);
+        o.labelDy = (o.labelDy || 0) + (p.y - annDrag.last.y);
+        annDrag.last = p;
+        if (Math.hypot(p.x - annDrag.start.x, p.y - annDrag.start.y) > 4) {
+          annDrag.moved = true;
+          o.labelPinned = true;
+        }
+        canvas.style.cursor = "move";
+        redraw();
+        return;
+      }
+      if (!drawing && !pending && !placing) {
+        var over = annotationAtPoint(p, objects, 6);
+        if (over) {
+          canvas.style.cursor = "move";
+          if (hover) { hover = null; redraw(); }
+          return;
+        }
+        canvas.style.cursor = tool === "symbol" ? "none" : (tool === "text" ? "cell" : "crosshair");
+      }
       if (tool === "symbol" && symbolKind && !pending) {
         e.preventDefault();
         hover = symbolGhostAt(p);
@@ -4538,6 +4842,20 @@
     });
     function endDraw(e) {
       if (e) e.preventDefault();
+      if (annDrag) {
+        var drag = annDrag;
+        var p = e ? pos(e) : drag.last;
+        annDrag = null;
+        drawing = false;
+        placing = false;
+        if (!drag.moved) {
+          if (isPoleSymbol(drag.obj)) askPoleNotes(drag.obj, true);
+          else if (drag.obj.type === "text") askLabel(drag.obj, "Text label", true);
+          else if (drag.obj.type === "symbol") askLabel(drag.obj, "Point # (optional)", false);
+        }
+        redraw();
+        return;
+      }
       if (placing) {
         var p = e ? pos(e) : (hover ? { x: hover.x, y: hover.y } : null);
         placeSymbolAt(p);
@@ -4563,6 +4881,7 @@
     canvas.addEventListener("pointerup", endDraw);
     canvas.addEventListener("pointercancel", function (e) {
       if (e) e.preventDefault();
+      if (annDrag) { annDrag = null; drawing = false; redraw(); return; }
       if (placing) {
         placing = false;
         drawing = false;
@@ -4648,6 +4967,11 @@
     setTool("freehand");
     setDashed(false);
     updateSizeButtons();
+    if (window.__fnTest) {
+      window.__fnTest.setSketchLayout = function (mode) { layoutMode = mode || "auto"; redraw(); };
+      window.__fnTest.sketchObjects = function () { return objects; };
+      window.__fnTest.redrawSketch = redraw;
+    }
     function exportWithLegend() {
       return new Promise(function (resolve) {
         current = null;
@@ -4674,7 +4998,7 @@
       ev.type = "sketch";
       ev.fields = ev.fields || {};
       ev.fields.sketchSize = sizeKey;
-      ev.fields.sketchObjects = objects.slice();
+      ev.fields.sketchObjects = objects.map(stripSketchMeta);
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
       exportWithLegend().then(function (blob) {
