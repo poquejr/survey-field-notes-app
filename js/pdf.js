@@ -35,15 +35,18 @@
     return null;
   }
 
-  function Doc(title) {
+  function Doc(title, opts) {
     this.title = title || "Field Notes";
+    opts = opts || {};
+    this.pageW = opts.pageW || PAGE_W;
+    this.pageH = opts.pageH || PAGE_H;
     this.pages = [];
     this._startPage();
   }
   Doc.prototype._startPage = function () {
     this.ops = [];
     this.images = [];
-    this.y = PAGE_H - MARGIN;
+    this.y = this.pageH - MARGIN;
     this.pages.push({ ops: this.ops, images: this.images });
   };
   Doc.prototype.newPage = function () {
@@ -119,7 +122,19 @@
     this.y -= 8;
     return this;
   };
+  Doc.prototype.fullPageJpeg = function (bytes) {
+    var u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    var dim = jpegSize(u8);
+    if (!dim) return this;
+    if (this.ops.length || this.images.length) this.newPage();
+    var name = "Im" + (this.images.length + 1);
+    this.images.push({ name: name, w: dim.w, h: dim.h, bytes: u8 });
+    this.ops.push("q " + this.pageW.toFixed(2) + " 0 0 " + this.pageH.toFixed(2) + " 0 0 cm /" + name + " Do Q");
+    this.y = MARGIN;
+    return this;
+  };
   Doc.prototype.blob = function () {
+    var self = this;
     var objs = [];
     function add(str, bin) {
       objs.push({ str: str, bin: bin || null });
@@ -146,7 +161,7 @@
       var xobjs = pg.images.map(function (im) { return "/" + im.name + " " + im._id + " 0 R"; }).join(" ");
       var res = "<< /Font << /FR " + fontR + " 0 R /FB " + fontB + " 0 R >>" +
         (xobjs ? " /XObject << " + xobjs + " >>" : "") + " >>";
-      var page = add("<< /Type /Page /Parent PAGES 0 R /MediaBox [0 0 " + PAGE_W + " " + PAGE_H + "] /Contents " + content + " 0 R /Resources " + res + " >>");
+      var page = add("<< /Type /Page /Parent PAGES 0 R /MediaBox [0 0 " + self.pageW + " " + self.pageH + "] /Contents " + content + " 0 R /Resources " + res + " >>");
       pageIds.push(page);
     });
     var kids = pageIds.map(function (id) { return id + " 0 R"; }).join(" ");

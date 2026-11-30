@@ -47,6 +47,7 @@
 
   <section id="view-field" class="view hidden">
     <div class="day-topline">
+      <button type="button" class="btn btn-sm btn-primary" id="btnFieldBook">Field Book</button>
       <button type="button" class="btn btn-sm" id="btnDayTools">Tools &amp; Map Library</button>
     </div>
     <div class="card" id="daySetupCard">
@@ -230,12 +231,33 @@
     </div>
   </section>
 
+
+  <section id="view-fieldbook" class="view hidden">
+    <div class="fb-toolbar">
+      <button type="button" class="btn btn-sm" id="fbSettings">Look</button>
+      <button type="button" class="btn btn-sm" id="fbPrev">Prev</button>
+      <button type="button" class="btn btn-sm" id="fbNext">Next</button>
+      <button type="button" class="btn btn-sm" id="fbLast">Last page</button>
+      <span class="fb-page-lab" id="fbPageLabel"></span>
+      <button type="button" class="btn btn-sm btn-primary" id="fbPdf">Save handwriting PDF</button>
+      <div class="fb-pop hidden" id="fbSettingsPop" hidden>
+        <h3>Handwriting</h3>
+        <div class="fb-opts" id="fbFontOpts"></div>
+        <h3>Paper</h3>
+        <div class="fb-opts" id="fbPaperOpts"></div>
+        <label class="chk"><input type="checkbox" id="fbCoverOn"> Yellow cover on the title page</label>
+      </div>
+    </div>
+    <div class="fb-stage" id="fbStage"></div>
+  </section>
   <section id="view-reports" class="view hidden">
     <div class="card" id="reportsCard">
       <h2>Reports</h2>
       <p class="hint">Print opens a page you can save as PDF. Then use Export package to pick what goes in the ZIP.</p>
       <div class="actions" style="margin-top:0">
         <button type="button" class="btn btn-primary" id="btnEod">Field notes</button>
+        <button type="button" class="btn" id="btnFieldBookHand">Field Book (handwriting)</button>
+        <button type="button" class="btn" id="btnFieldBookView">Field Book preview</button>
         <button type="button" class="btn" id="btnDailyReport">Daily field report</button>
         <button type="button" class="btn" id="btnMhReport">Manhole dips</button>
       </div>
@@ -310,6 +332,7 @@
   <script src="./js/crs.js"></script>
   <script src="./js/map-library.js"></script>
   <script src="./js/pdf.js"></script>
+  <script src="./js/fieldbook.js"></script>
   <script src="./js/opus.js"></script>
   <script src="./js/units.js"></script>
   <script src="./js/tools.js"></script>

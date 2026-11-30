@@ -469,13 +469,18 @@
       return '<div class="job-row" data-day="' + esc(d.id) + '"><strong>' + esc(d.date || "Day") +
         "</strong><span class=\"sub\">" + esc(bits.join(" · ")) + '</span><div class="job-actions">' +
         '<button type="button" class="btn btn-primary" data-open-day>Open</button>' +
+        '<button type="button" class="btn" data-fieldbook-day>Field Book</button>' +
         '<button type="button" class="btn" data-export-day>Export zip</button></div></div>';
     }).join("");
     root.querySelectorAll("[data-day]").forEach(function (row) {
       var id = row.getAttribute("data-day");
       var open = row.querySelector("[data-open-day]");
       var exp = row.querySelector("[data-export-day]");
+      var fb = row.querySelector("[data-fieldbook-day]");
       if (open) open.addEventListener("click", function () { openDay(activeJobId, id); });
+      if (fb) fb.addEventListener("click", function () {
+        openDay(activeJobId, id).then(function () { openFieldBook("job"); });
+      });
       if (exp) exp.addEventListener("click", function () {
         openDay(activeJobId, id).then(function () { openFinishDay(); });
       });
@@ -926,6 +931,7 @@
   }
   function goBack() {
     closeFab();
+    if (currentView === "fieldbook") { closeFieldBook(); return; }
     if (currentView === "maps") { showView("tools"); return; }
     if (currentView === "tools") { showView(toolsFrom === "day" && activeJobId ? "field" : "menu"); return; }
     if (currentView === "job") { showView("menu"); return; }
@@ -935,15 +941,23 @@
 
   function showView(name) {
     currentView = name;
-    ["menu", "job", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps"].forEach(function (v) {
+    ["menu", "job", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
     if ($("btnBack")) {
       $("btnBack").classList.toggle("hidden", name === "menu");
-      var toDay = (name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId;
-      $("btnBack").textContent = name === "maps" ? "Tools" : (toDay ? "Back to day" : (name === "tools" || name === "job" ? "Menu" : (activeJobId ? "Job" : "Menu")));
+      var toDay = ((name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId) || (name === "fieldbook" && fieldbookFrom === "field");
+      var backLab;
+      if (name === "maps") backLab = "Tools";
+      else if (name === "fieldbook" && fieldbookFrom === "reports") backLab = "Reports";
+      else if (name === "fieldbook" && fieldbookFrom === "job") backLab = "Job";
+      else if (toDay) backLab = "Back to day";
+      else if (name === "tools" || name === "job") backLab = "Menu";
+      else backLab = activeJobId ? "Job" : "Menu";
+      $("btnBack").textContent = backLab;
     }
+    document.body.classList.toggle("fb-open", name === "fieldbook");
     if (name === "level") renderLevel();
     if (name === "daily") renderDaily();
     if (name === "manhole") renderManholes();
@@ -963,6 +977,7 @@
     if (h.weather) parts.push(h.weather);
     var line;
     if (currentView === "menu") line = "Jobs on this device";
+    else if (currentView === "fieldbook") line = "Field Book preview";
     else if (currentView === "job") line = jobTitle(findJob(activeJobId));
     else if (activeJobId) {
       var jobLine = jobTitle(findJob(activeJobId));
@@ -6622,6 +6637,225 @@
     return toCsv(rows);
   }
 
+
+  var fieldbookFrom = "field";
+  var fieldbookScrollY = 0;
+  var fieldbookPages = [];
+  var fieldbookIndex = 0;
+  var fieldbookObjectUrls = [];
+  var fieldbookSettings = null;
+
+  function dayIsFinished() {
+    var days = daysByJob[activeJobId] || [];
+    var i, d = null;
+    for (i = 0; i < days.length; i++) if (days[i].id === activeDayId) d = days[i];
+    return !!(d && d.packagedAt);
+  }
+  function formatBookDate(s) {
+    var m = String(s || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return s || "";
+    var months = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+    return parseInt(m[3], 10) + " " + months[parseInt(m[2], 10) - 1] + " " + m[1];
+  }
+  function fieldBookHeader() {
+    var h = state.header || {};
+    return {
+      date: formatBookDate(h.date || ""),
+      crew: [h.partyChief, h.chainman, h.crew].filter(Boolean).join(" / "),
+      project: h.projectTitle || h.jobName || "",
+      jobNo: h.jobNo || ""
+    };
+  }
+  function fieldBookLeft(ev) {
+    var pt = eventPoint(ev);
+    if (pt) return pt;
+    var tm = ev && ev.time ? String(ev.time) : "";
+    if (/^\d{2}:\d{2}/.test(tm)) return tm.slice(0, 5);
+    return "";
+  }
+  function fieldBookRight(ev) {
+    if (!ev) return "";
+    var parts = [];
+    var lab = eventLabel(ev);
+    var det = eventDetails(ev);
+    if (ev.type === "bs_check" || ev.type === "rover_check") {
+      var pt = eventPoint(ev);
+      parts.push(pt ? ("CHK/" + pt) : "CHK");
+      if (ev.notes) parts.push(ev.notes);
+      else if (det) parts.push(det);
+    } else if (ev.type === "photo") {
+      parts.push("PHOTO");
+      if (ev.filename) parts.push(ev.filename);
+      if (ev.notes) parts.push(ev.notes);
+    } else if (ev.type === "sketch") {
+      parts.push("SKETCH");
+      if (ev.notes) parts.push(ev.notes);
+    } else if (ev.notes) {
+      parts.push(ev.notes);
+    } else {
+      if (lab) parts.push(lab);
+      if (det) parts.push(det);
+    }
+    if (ev.status && ev.status !== "ok") parts.push(ev.status);
+    return parts.filter(Boolean).join("  ");
+  }
+  function fieldBookItems() {
+    var evs = (state.events || []).slice().sort(function (a, b) {
+      return String(eventTime(a)).localeCompare(String(eventTime(b)));
+    });
+    return evs.map(function (ev) {
+      var left = fieldBookLeft(ev);
+      var right = fieldBookRight(ev);
+      if (ev.type === "sketch") {
+        return { kind: ev.fileId ? "sketch" : "line", left: left, right: right || "SKETCH", title: "SKETCH", caption: ev.notes || eventPoint(ev) || "", fileId: ev.fileId || "" };
+      }
+      if (ev.type === "photo") {
+        return { kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: ev.filename || "PHOTO", caption: ev.notes || "", fileId: ev.fileId || "" };
+      }
+      return { kind: "line", left: left, right: right };
+    });
+  }
+  function revokeFieldBookUrls() {
+    fieldbookObjectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
+    fieldbookObjectUrls = [];
+  }
+  function fieldBookLoadImage(fileId) {
+    if (!fileId || !window.FNIdb) return Promise.resolve("");
+    return FNIdb.fileGet(fileId).then(function (rec) {
+      if (!rec || !rec.blob) return "";
+      var url = URL.createObjectURL(rec.blob);
+      fieldbookObjectUrls.push(url);
+      return url;
+    });
+  }
+  function rebuildFieldBookPages() {
+    if (!window.FNFieldBook) { fieldbookPages = []; return fieldbookPages; }
+    fieldbookSettings = FNFieldBook.loadSettings();
+    fieldbookPages = FNFieldBook.paginate({
+      settings: fieldbookSettings,
+      header: fieldBookHeader(),
+      items: fieldBookItems(),
+      finished: dayIsFinished()
+    });
+    return fieldbookPages;
+  }
+  function paintFieldBook() {
+    if (!window.FNFieldBook) return;
+    revokeFieldBookUrls();
+    var res = FNFieldBook.renderVisible($("fbStage"), fieldbookPages, fieldbookIndex, fieldbookSettings, fieldBookLoadImage);
+    if (res && typeof res.index === "number") {
+      if (FNFieldBook.isSpread()) fieldbookIndex = res.index;
+    }
+    var lab = $("fbPageLabel");
+    var n = fieldbookPages.length;
+    if (lab) {
+      if (!n) lab.textContent = "";
+      else if (FNFieldBook.isSpread() && fieldbookIndex + 1 < n) lab.textContent = "Pages " + (fieldbookIndex + 1) + "–" + (fieldbookIndex + 2) + " of " + n;
+      else lab.textContent = "Page " + (fieldbookIndex + 1) + " of " + n;
+    }
+  }
+  function fillFbSettings() {
+    fieldbookSettings = fieldbookSettings || FNFieldBook.loadSettings();
+    function fill(rootId, items, key) {
+      var root = $(rootId);
+      if (!root) return;
+      root.innerHTML = items.map(function (it) {
+        var on = fieldbookSettings[key] === it.id ? " btn-primary" : "";
+        return '<button type="button" class="btn btn-sm' + on + '" data-fb-' + key + '="' + it.id + '">' + esc(it.label) + "</button>";
+      }).join("");
+      root.querySelectorAll("[data-fb-" + key + "]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          applyFieldBookStyle(key, btn.getAttribute("data-fb-" + key));
+        });
+      });
+    }
+    fill("fbFontOpts", FNFieldBook.FONTS, "font");
+    fill("fbPaperOpts", [FNFieldBook.PAPERS.white, FNFieldBook.PAPERS.cream, FNFieldBook.PAPERS.yellow], "paper");
+    if ($("fbCoverOn")) $("fbCoverOn").checked = !!fieldbookSettings.cover;
+  }
+  function applyFieldBookStyle(key, value) {
+    fieldbookSettings = fieldbookSettings || FNFieldBook.loadSettings();
+    fieldbookSettings[key] = value;
+    FNFieldBook.saveSettings(fieldbookSettings);
+    var wasLast = fieldbookIndex >= Math.max(0, fieldbookPages.length - 1);
+    rebuildFieldBookPages();
+    if (wasLast) fieldbookIndex = Math.max(0, fieldbookPages.length - 1);
+    else fieldbookIndex = Math.max(0, Math.min(fieldbookIndex, fieldbookPages.length - 1));
+    var family = FNFieldBook.fontById(fieldbookSettings.font).family;
+    fillFbSettings();
+    FNFieldBook.waitFonts(family).then(function () { paintFieldBook(); });
+    paintFieldBook();
+  }
+  function toggleFbSettings() {
+    var pop = $("fbSettingsPop");
+    if (!pop) return;
+    var on = pop.classList.contains("hidden");
+    pop.classList.toggle("hidden", !on);
+    pop.hidden = !on;
+    if (on) fillFbSettings();
+  }
+  function openFieldBook(from, start) {
+    closeFab();
+    if ($("fbSettingsPop")) { $("fbSettingsPop").classList.add("hidden"); $("fbSettingsPop").hidden = true; }
+    fieldbookFrom = from || "field";
+    fieldbookScrollY = window.scrollY || (document.scrollingElement && document.scrollingElement.scrollTop) || 0;
+    rebuildFieldBookPages();
+    fieldbookIndex = (start === "first") ? 0 : Math.max(0, fieldbookPages.length - 1);
+    showView("fieldbook");
+    fillFbSettings();
+    var family = FNFieldBook.fontById((fieldbookSettings || FNFieldBook.loadSettings()).font).family;
+    paintFieldBook();
+    FNFieldBook.waitFonts(family).then(function () { paintFieldBook(); });
+  }
+  function closeFieldBook() {
+    revokeFieldBookUrls();
+    if ($("fbSettingsPop")) { $("fbSettingsPop").classList.add("hidden"); $("fbSettingsPop").hidden = true; }
+    var dest = fieldbookFrom === "reports" ? "reports" : (fieldbookFrom === "job" ? "job" : "field");
+    showView(dest);
+    requestAnimationFrame(function () { window.scrollTo(0, fieldbookScrollY || 0); });
+  }
+  function fieldBookGo(dir) {
+    var step = (window.FNFieldBook && FNFieldBook.isSpread()) ? 2 : 1;
+    fieldbookIndex = Math.max(0, Math.min(fieldbookPages.length - 1, fieldbookIndex + dir * step));
+    paintFieldBook();
+  }
+  function fieldBookLast() {
+    fieldbookIndex = Math.max(0, fieldbookPages.length - 1);
+    paintFieldBook();
+  }
+  function saveFieldBookHandPdf() {
+    if (!window.FNFieldBook) { toast("Field Book view is not available"); return; }
+    rebuildFieldBookPages();
+    toast("Building handwriting PDF\u2026");
+    FNFieldBook.exportPdf(fieldbookPages, fieldbookSettings, fieldBookLoadImage).then(function (blob) {
+      if (!blob) { toast("Could not build the handwriting PDF"); return; }
+      var name = (finishDayName() || "FieldNotes") + "-FieldBook-Handwriting.pdf";
+      return FNPlatform.saveBlob(blob, name);
+    }).then(function () { toast("Saved handwriting Field Book PDF"); })
+      .catch(function () { toast("Could not build the handwriting PDF"); });
+  }
+  function exportFieldBookHandBlob() {
+    if (!window.FNFieldBook) return Promise.resolve(null);
+    rebuildFieldBookPages();
+    return FNFieldBook.exportPdf(fieldbookPages, fieldbookSettings, fieldBookLoadImage);
+  }
+  function bindFieldBook() {
+    if ($("btnFieldBook")) $("btnFieldBook").addEventListener("click", function () { openFieldBook("field"); });
+    if ($("btnFieldBookView")) $("btnFieldBookView").addEventListener("click", function () { openFieldBook("reports"); });
+    if ($("btnFieldBookHand")) $("btnFieldBookHand").addEventListener("click", saveFieldBookHandPdf);
+    if ($("fbSettings")) $("fbSettings").addEventListener("click", toggleFbSettings);
+    if ($("fbPrev")) $("fbPrev").addEventListener("click", function () { fieldBookGo(-1); });
+    if ($("fbNext")) $("fbNext").addEventListener("click", function () { fieldBookGo(1); });
+    if ($("fbLast")) $("fbLast").addEventListener("click", fieldBookLast);
+    if ($("fbPdf")) $("fbPdf").addEventListener("click", saveFieldBookHandPdf);
+    if ($("fbCoverOn")) $("fbCoverOn").addEventListener("change", function () {
+      applyFieldBookStyle("cover", !!$("fbCoverOn").checked);
+    });
+    window.addEventListener("resize", function () {
+      if (currentView === "fieldbook") paintFieldBook();
+    });
+  }
+
   function finishDayName() {
     var job = sanitize(state.header.jobNo || "JOB") || "JOB";
     var day = (state.header.date || todayISO()).replace(/-/g, "");
@@ -6630,6 +6864,7 @@
   }
   var FINISH_ITEMS = [
     { id: "fieldBook", label: "Field book", path: "FieldBook.pdf" },
+    { id: "fieldBookHand", label: "Field Book (handwriting)", path: "FieldBook-Handwriting.pdf" },
     { id: "daily", label: "Daily field report", path: "DailyFieldReport.pdf" },
     { id: "points", label: "Points CSV", path: "Points.csv" },
     { id: "control", label: "Control CSV", path: "Control.csv" },
@@ -6642,6 +6877,7 @@
   ];
   function finishHas(id) {
     if (id === "fieldBook") return (state.events || []).length > 0 || !!(state.header.jobNo || state.header.projectTitle || state.header.weather);
+    if (id === "fieldBookHand") return finishHas("fieldBook");
     if (id === "daily") return pkgHasData("daily");
     if (id === "points") return (state.importedPoints || []).length > 0 || (state.events || []).some(function (e) { return e.type === "point_log" || eventPoint(e); });
     if (id === "control") return (state.controlList || []).length > 0;
@@ -6806,6 +7042,9 @@
     var chain = Promise.resolve();
     if (selected.fieldBook) {
       chain = chain.then(function () { return Promise.resolve(pdfFieldBook()); }).then(function (blob) { if (blob) add("FieldBook.pdf", blob); });
+    }
+    if (selected.fieldBookHand) {
+      chain = chain.then(function () { return exportFieldBookHandBlob(); }).then(function (blob) { if (blob) add("FieldBook-Handwriting.pdf", blob); });
     }
     if (selected.daily) add("DailyFieldReport.pdf", pdfDaily());
     if (selected.points) {
@@ -6973,6 +7212,7 @@
     bindFiles();
     bindFab();
     bindQuickBar();
+    bindFieldBook();
     bindLengthFields();
     renderMoreLog();
     installHint();
@@ -6984,6 +7224,44 @@
     if (/[?&]test=1(?:&|$)/.test(location.search)) {
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
+        openFieldBook: openFieldBook,
+        closeFieldBook: closeFieldBook,
+        fieldBookPages: function () { return fieldbookPages; },
+        fieldBookIndex: function () { return fieldbookIndex; },
+        fieldBookLast: fieldBookLast,
+        fieldBookGo: fieldBookGo,
+        gotoFieldBookPage: function (i) {
+          fieldbookIndex = Math.max(0, Math.min(fieldbookPages.length - 1, i | 0));
+          paintFieldBook();
+        },
+        setFieldBookStyle: applyFieldBookStyle,
+        fieldBookSettings: function () { return fieldbookSettings; },
+        exportFieldBookHandBlob: exportFieldBookHandBlob,
+        setDayPackaged: function (on) {
+          var days = daysByJob[activeJobId] || [];
+          days.forEach(function (d) {
+            if (d.id === activeDayId) d.packagedAt = on ? (d.packagedAt || new Date().toISOString()) : "";
+          });
+        },
+        dayIsFinished: dayIsFinished,
+        pushEvent: function (ev) {
+          ev = ev || {};
+          if (!ev.id) ev.id = uid();
+          if (!ev.ts) ev.ts = isoNow();
+          if (!ev.time) ev.time = nowTime();
+          state.events = state.events || [];
+          state.events.push(ev);
+          renderTimeline();
+          scheduleSave();
+          return ev.id;
+        },
+        writeHeaderFields: function (o) {
+          o = o || {};
+          Object.keys(o).forEach(function (k) { state.header[k] = o[k]; });
+          writeHeader();
+          scheduleSave();
+        },
+        readHeader: function () { return state.header; },
         activeJob: function () { return activeJobId; },
         openGuidedPhoto: openGuidedPhoto,
         guidedDraft: function () { return guidedDraft; },

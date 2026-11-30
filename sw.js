@@ -1,5 +1,5 @@
 /* Field Notes service worker — PWA app-shell cache. Not used by a later Capacitor native shell. */
-const CACHE = "field-notes-shell-v29";
+const CACHE = "field-notes-shell-v30";
 const TILE_CACHE = "field-notes-tiles-v1";
 const MAP_CACHE = "field-notes-maps-v3";
 const ASSETS = [
@@ -19,7 +19,13 @@ const ASSETS = [
   "./js/crs.js",
   "./js/map-library.js",
   "./js/pdf.js",
+  "./js/fieldbook.js",
   "./js/units.js",
+  "./fonts/patrick-hand.woff2",
+  "./fonts/architects-daughter.woff2",
+  "./fonts/kalam.woff2",
+  "./fonts/caveat.woff2",
+  "./fonts/OFL.txt",
   "./js/tools.js",
   "./js/opus.js",
   "./js/vendor/proj4.js",
