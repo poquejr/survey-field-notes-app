@@ -7563,12 +7563,39 @@
     if (/^\d{2}:\d{2}/.test(tm)) return tm.slice(0, 5);
     return "";
   }
+  function isPointLogEntry(ev) {
+    return !!(ev && (ev.type === "point_log" || ev.type === "topo"));
+  }
+  function enteredPointDescription(ev) {
+    if (!ev) return "";
+    var f = ev.fields || {};
+    var parts = [];
+    function add(v) {
+      if (v == null) return;
+      var s = String(v);
+      if (!s.trim()) return;
+      var key = s.trim();
+      for (var i = 0; i < parts.length; i++) {
+        if (parts[i].trim() === key) return;
+      }
+      parts.push(key);
+    }
+    add(f.description);
+    add(ev.description);
+    add(f.code);
+    add(ev.code);
+    add(ev.notes);
+    return parts.join("  ");
+  }
   function fieldBookRight(ev) {
     if (!ev) return "";
     var parts = [];
     var lab = eventLabel(ev);
     var det = eventDetails(ev);
-    if (ev.type === "bs_check" || ev.type === "rover_check") {
+    if (isPointLogEntry(ev)) {
+      var desc = enteredPointDescription(ev);
+      if (desc) parts.push(desc);
+    } else if (ev.type === "bs_check" || ev.type === "rover_check") {
       var pt = eventPoint(ev);
       parts.push(pt ? ("CHK/" + pt) : "CHK");
       if (ev.notes) parts.push(ev.notes);
@@ -8138,7 +8165,13 @@
     var chain = Promise.resolve();
     evs.forEach(function (ev) {
       chain = chain.then(function () {
-        var line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
+        var line;
+        if (isPointLogEntry(ev)) {
+          line = [enteredPointDescription(ev), ev.time || "", eventPoint(ev) ? "Pt " + eventPoint(ev) : "", ev.status || ""].filter(Boolean).join("  ");
+          doc.para(line, true);
+          return;
+        }
+        line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
         doc.para(line, true);
         var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
         if (det) doc.para(det);
@@ -8444,6 +8477,8 @@
           });
         },
         fieldBookPages: function () { return fieldbookPages; },
+        fieldBookRight: fieldBookRight,
+        enteredPointDescription: enteredPointDescription,
         fieldBookIndex: function () { return fieldbookIndex; },
         fieldBookLast: fieldBookLast,
         fieldBookGo: fieldBookGo,
