@@ -40,13 +40,14 @@
     opts = opts || {};
     this.pageW = opts.pageW || PAGE_W;
     this.pageH = opts.pageH || PAGE_H;
+    this.margin = opts.margin != null ? opts.margin : MARGIN;
     this.pages = [];
     this._startPage();
   }
   Doc.prototype._startPage = function () {
     this.ops = [];
     this.images = [];
-    this.y = this.pageH - MARGIN;
+    this.y = this.pageH - this.margin;
     this.pages.push({ ops: this.ops, images: this.images });
   };
   Doc.prototype.newPage = function () {
@@ -54,7 +55,7 @@
     return this;
   };
   Doc.prototype._need = function (h) {
-    if (this.y - h < MARGIN) this.newPage();
+    if (this.y - h < this.margin) this.newPage();
   };
   Doc.prototype._font = function (bold, size) {
     this.ops.push("BT /F" + (bold ? "B" : "R") + " " + size + " Tf ET");
@@ -65,12 +66,13 @@
   Doc.prototype.heading = function (text) {
     this._need(TITLE + 8);
     this.y -= TITLE;
-    this._textAt(MARGIN, this.y, text, true, TITLE);
+    this._textAt(this.margin, this.y, text, true, TITLE);
     this.y -= 8;
     return this;
   };
   Doc.prototype.para = function (text, bold) {
-    var max = 90;
+    var usable = this.pageW - this.margin * 2;
+    var max = Math.max(24, Math.floor(usable / 5.4));
     var words = toWinAnsi(text).split(/\s+/);
     var line = "";
     var self = this;
@@ -78,7 +80,7 @@
       if (!line) return;
       self._need(LINE);
       self.y -= LINE;
-      self._textAt(MARGIN, self.y, line, !!bold, 10);
+      self._textAt(self.margin, self.y, line, !!bold, 10);
       line = "";
     }
     words.forEach(function (w) {
@@ -92,7 +94,7 @@
   Doc.prototype.table = function (rows) {
     if (!rows || !rows.length) return this;
     var cols = rows[0].length;
-    var usable = PAGE_W - MARGIN * 2;
+    var usable = this.pageW - this.margin * 2;
     var cw = usable / cols;
     rows.forEach(function (row, ri) {
       this._need(LINE + 2);
@@ -100,7 +102,7 @@
       for (var c = 0; c < cols; c++) {
         var cell = toWinAnsi(row[c] == null ? "" : row[c]);
         if (cell.length > Math.floor(cw / 5.4)) cell = cell.slice(0, Math.max(4, Math.floor(cw / 5.4) - 1)) + ".";
-        this._textAt(MARGIN + c * cw, this.y, cell, ri === 0, 8);
+        this._textAt(this.margin + c * cw, this.y, cell, ri === 0, 8);
       }
     }, this);
     this.y -= 4;
@@ -110,15 +112,17 @@
     var u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     var dim = jpegSize(u8);
     if (!dim) return this;
-    maxW = maxW || (PAGE_W - MARGIN * 2);
+    var usable = this.pageW - this.margin * 2;
+    var maxH = Math.max(80, this.pageH - this.margin * 2 - 40);
+    maxW = Math.min(maxW || usable, usable);
     var w = dim.w, h = dim.h;
-    var scale = Math.min(maxW / w, 320 / h, 1);
+    var scale = Math.min(maxW / w, maxH / h, 1);
     var dw = w * scale, dh = h * scale;
     this._need(dh + 8);
     this.y -= dh;
     var name = "Im" + (this.images.length + 1);
     this.images.push({ name: name, w: w, h: h, bytes: u8 });
-    this.ops.push("q " + dw.toFixed(2) + " 0 0 " + dh.toFixed(2) + " " + MARGIN.toFixed(2) + " " + this.y.toFixed(2) + " cm /" + name + " Do Q");
+    this.ops.push("q " + dw.toFixed(2) + " 0 0 " + dh.toFixed(2) + " " + this.margin.toFixed(2) + " " + this.y.toFixed(2) + " cm /" + name + " Do Q");
     this.y -= 8;
     return this;
   };
@@ -130,7 +134,7 @@
     var name = "Im" + (this.images.length + 1);
     this.images.push({ name: name, w: dim.w, h: dim.h, bytes: u8 });
     this.ops.push("q " + this.pageW.toFixed(2) + " 0 0 " + this.pageH.toFixed(2) + " 0 0 cm /" + name + " Do Q");
-    this.y = MARGIN;
+    this.y = this.margin;
     return this;
   };
   Doc.prototype.blob = function () {

@@ -17,7 +17,42 @@
     cream: { id: "cream", label: "Cream", paper: "#f3eee0", rule: PAPER_RULE, grid: PAPER_GRID, margin: PAPER_VERT, ink: "#1a1a1a", header: "#1a1a1a" },
     yellow: { id: "yellow", label: "Light yellow", paper: "#f6e8a4", rule: PAPER_RULE, grid: PAPER_GRID, margin: PAPER_VERT, ink: "#1a1a1a", header: "#1a1a1a" }
   };
-  var GEO = { w: 475, h: 750, gutter: 0.25, headerH: 84, rowH: 26, rows: 24, pad: 14, footerH: 28, verts: [0.25, 0.38, 0.53, 0.66, 0.80] };
+  var PAGE_SIZES = [
+    { id: "fieldbook", label: "Field book 4.75 \u00d7 7.5", wIn: 4.75, hIn: 7.5, pageW: 342, pageH: 540, w: 475, h: 750, gutter: 0.25, headerH: 72, rowH: 24, pad: 12, footerH: 22, verts: [0.25, 0.38, 0.53, 0.66, 0.80], previewMax: 360, gridStep: 14, rowFont: 16, headFont: 13, projectFont: 20, typedMargin: 28 },
+    { id: "wide", label: "7 \u00d7 8.5", wIn: 7, hIn: 8.5, pageW: 504, pageH: 612, w: 700, h: 850, gutter: 0.25, headerH: 80, rowH: 26, pad: 16, footerH: 26, verts: [0.25, 0.38, 0.53, 0.66, 0.80], previewMax: 520, gridStep: 14, rowFont: 17, headFont: 14, projectFont: 22, typedMargin: 36 }
+  ];
+  function sizeById(id) {
+    var i;
+    for (i = 0; i < PAGE_SIZES.length; i++) if (PAGE_SIZES[i].id === id) return PAGE_SIZES[i];
+    return PAGE_SIZES[0];
+  }
+  function geoFor(settings) {
+    var s = sizeById(settings && settings.pageSize);
+    var body = s.h - s.pad * 2 - s.headerH - s.footerH;
+    var rows = Math.max(8, Math.floor(body / s.rowH));
+    return {
+      id: s.id, label: s.label, wIn: s.wIn, hIn: s.hIn,
+      pageW: s.pageW, pageH: s.pageH, w: s.w, h: s.h,
+      gutter: s.gutter, headerH: s.headerH, rowH: s.rowH, rows: rows,
+      pad: s.pad, footerH: s.footerH, verts: s.verts,
+      previewMax: s.previewMax, gridStep: s.gridStep,
+      rowFont: s.rowFont, headFont: s.headFont, projectFont: s.projectFont,
+      typedMargin: s.typedMargin
+    };
+  }
+  function applyPageVars(el, geo) {
+    if (!el || !geo) return;
+    el.style.setProperty("--fb-page-w", String(geo.w));
+    el.style.setProperty("--fb-page-h", String(geo.h));
+    el.style.setProperty("--fb-header-h", geo.headerH + "px");
+    el.style.setProperty("--fb-row-h", geo.rowH + "px");
+    el.style.setProperty("--fb-footer-h", geo.footerH + "px");
+    el.style.setProperty("--fb-pad", geo.pad + "px");
+    el.style.setProperty("--fb-preview-w", geo.previewMax + "px");
+    el.style.setProperty("--fb-row-font", geo.rowFont + "px");
+    el.style.setProperty("--fb-head-font", geo.headFont + "px");
+    el.style.setProperty("--fb-grid-step", geo.gridStep + "px");
+  }
 
   function fontById(id) {
     var i, f;
@@ -25,7 +60,7 @@
     return FONTS[0];
   }
   function paperById(id) { return PAPERS[id] || PAPERS.cream; }
-  function defaultSettings() { return { font: "patrick", paper: "cream", cover: true }; }
+  function defaultSettings() { return { font: "patrick", paper: "cream", cover: true, pageSize: "fieldbook" }; }
   function loadSettings() {
     var s = defaultSettings();
     try {
@@ -35,6 +70,7 @@
         if (fontById(o.font).id === o.font) s.font = o.font;
         if (PAPERS[o.paper]) s.paper = o.paper;
         if (typeof o.cover === "boolean") s.cover = o.cover;
+        if (sizeById(o.pageSize).id === o.pageSize) s.pageSize = o.pageSize;
       }
     } catch (e) {}
     return s;
@@ -74,6 +110,7 @@
   function paginate(model) {
     model = model || {};
     var settings = model.settings || loadSettings();
+    var geo = geoFor(settings);
     var font = fontById(settings.font);
     var sections = model.sections;
     if (!sections) {
@@ -84,7 +121,7 @@
     if (settings.cover) {
       pages.push({ kind: "cover", pageNo: 0, header: model.coverHeader || {}, coverTitle: model.coverTitle || "", coverSub: model.coverSub || "FIELD BOOK" });
     }
-    var rightW = GEO.w * (1 - GEO.gutter) - GEO.pad - 16;
+    var rightW = geo.w * (1 - geo.gutter) - geo.pad - 16;
     sections.forEach(function (sec) {
       var header = sec.header || {};
       var items = sec.items || [];
@@ -106,7 +143,7 @@
         var lines = wrapText(caps(right), font.family, 17, rightW);
         var i, leftText;
         for (i = 0; i < lines.length; i++) {
-          if (notes.length >= GEO.rows) flushNotes(true, false);
+          if (notes.length >= geo.rows) flushNotes(true, false);
           leftText = i === 0 ? caps(left) : "";
           notes.push({ left: leftText, right: lines[i] });
         }
@@ -183,21 +220,22 @@
     html += "</div></div>";
     return html;
   }
-  function drawHeader(ctx, page, W, s, inkFont) {
+  function drawHeader(ctx, page, W, s, inkFont, geo) {
+    geo = geo || geoFor();
     var L = headerLayout(page.header);
-    var leftX = GEO.pad * s;
-    var rightX = W - GEO.pad * s;
+    var leftX = geo.pad * s;
+    var rightX = W - geo.pad * s;
     var midX = W / 2;
-    var colW = (W - GEO.pad * 2 * s) / 3 - 4 * s;
-    var y1 = (GEO.pad + 18) * s;
-    var y2 = (GEO.pad + 36) * s;
-    inkFont(13);
+    var colW = (W - geo.pad * 2 * s) / 3 - 4 * s;
+    var y1 = (geo.pad + 18) * s;
+    var y2 = (geo.pad + 36) * s;
+    inkFont(geo.headFont || 13);
     ctx.textAlign = "left";
     if (L.date) ctx.fillText(fitHeadText(ctx, L.date, colW), leftX, y1);
     if (L.crew) ctx.fillText(fitHeadText(ctx, L.crew, colW), leftX, y2);
     ctx.textAlign = "center";
     if (L.project) {
-      inkFont(20);
+      inkFont(geo.projectFont || 20);
       ctx.fillText(fitHeadText(ctx, L.project, colW * 1.35), midX, y1 + 2 * s);
     }
     if (L.surveyType) {
@@ -224,6 +262,7 @@
     el.style.setProperty("--fb-margin", paper.margin);
     el.style.setProperty("--fb-vert", paper.margin);
     el.style.setProperty("--fb-ink", paper.ink);
+    applyPageVars(el, geoFor(settings));
     el.style.fontFamily = "\"" + font.family + "\", cursive";
     var html = "";
     if (page.jobId) el.setAttribute("data-job", page.jobId);
@@ -280,6 +319,7 @@
       } else if (i % 2 === 1) i = i - 1;
     }
     stage.innerHTML = "";
+    applyPageVars(stage, geoFor(settings));
     stage.classList.toggle("fb-spread-on", spread);
     var show = spread ? [i, i + 1] : [index];
     var urls = [];
@@ -324,7 +364,8 @@
 
   function drawPageCanvas(page, settings, images, scale) {
     scale = scale || 2;
-    var W = GEO.w * scale, H = GEO.h * scale;
+    var geo = geoFor(settings);
+    var W = geo.w * scale, H = geo.h * scale;
     var c = document.createElement("canvas");
     c.width = W; c.height = H;
     var ctx = c.getContext("2d");
@@ -368,87 +409,87 @@
       return c;
     }
     /* paper rules / grid */
-    var gutterX = GEO.pad * s + (W - GEO.pad * 2 * s) * GEO.gutter;
-    var headBottom = (GEO.pad + GEO.headerH) * s;
+    var gutterX = geo.pad * s + (W - geo.pad * 2 * s) * geo.gutter;
+    var headBottom = (geo.pad + geo.headerH) * s;
     if (page.kind === "notes") {
       ctx.strokeStyle = paper.rule;
       ctx.lineWidth = Math.max(1, 0.8 * s);
       var r, ry;
-      for (r = 0; r < GEO.rows + 1; r++) {
-        ry = headBottom + r * GEO.rowH * s;
+      for (r = 0; r < geo.rows + 1; r++) {
+        ry = headBottom + r * geo.rowH * s;
         ctx.beginPath();
-        ctx.moveTo(GEO.pad * s, ry);
-        ctx.lineTo(W - GEO.pad * s, ry);
+        ctx.moveTo(geo.pad * s, ry);
+        ctx.lineTo(W - geo.pad * s, ry);
         ctx.stroke();
       }
       ctx.strokeStyle = paper.margin;
       ctx.lineWidth = Math.max(1, 1.15 * s);
       ctx.beginPath();
-      (GEO.verts || [GEO.gutter]).forEach(function (pct) {
+      (geo.verts || [geo.gutter]).forEach(function (pct) {
         var vx = W * pct;
         ctx.moveTo(vx, headBottom);
-        ctx.lineTo(vx, H - GEO.pad * s);
+        ctx.lineTo(vx, H - geo.pad * s);
       });
       ctx.stroke();
     } else {
       ctx.strokeStyle = paper.grid;
       ctx.lineWidth = Math.max(1, 0.7 * s);
-      var step = 14 * s, gx, gy;
+      var step = (geo.gridStep || 14) * s, gx, gy;
       ctx.beginPath();
-      for (gx = GEO.pad * s; gx <= W - GEO.pad * s + 0.5; gx += step) {
+      for (gx = geo.pad * s; gx <= W - geo.pad * s + 0.5; gx += step) {
         ctx.moveTo(gx, headBottom);
-        ctx.lineTo(gx, H - (GEO.pad + 8) * s);
+        ctx.lineTo(gx, H - (geo.pad + 8) * s);
       }
-      for (gy = headBottom; gy <= H - (GEO.pad + 8) * s + 0.5; gy += step) {
-        ctx.moveTo(GEO.pad * s, gy);
-        ctx.lineTo(W - GEO.pad * s, gy);
+      for (gy = headBottom; gy <= H - (geo.pad + 8) * s + 0.5; gy += step) {
+        ctx.moveTo(geo.pad * s, gy);
+        ctx.lineTo(W - geo.pad * s, gy);
       }
       ctx.stroke();
     }
     /* header */
-    drawHeader(ctx, page, W, s, inkFont);
+    drawHeader(ctx, page, W, s, inkFont, geo);
     if (page.kind === "notes") {
-      inkFont(17);
+      inkFont(geo.rowFont || 17);
       (page.rows || []).forEach(function (row, ri) {
-        var y = headBottom + (ri + 1) * GEO.rowH * s - 5 * s;
+        var y = headBottom + (ri + 1) * geo.rowH * s - 5 * s;
         ctx.textAlign = "left";
-        if (row.left) ctx.fillText(row.left, GEO.pad * s + 2 * s, y);
+        if (row.left) ctx.fillText(row.left, geo.pad * s + 2 * s, y);
         ctx.fillText(row.right || "", gutterX + 8 * s, y);
       });
     } else {
       var items = page.items || [];
       var n = Math.max(1, items.length);
       var bodyTop = headBottom + 10 * s;
-      var bodyH = H - bodyTop - (GEO.footerH + GEO.pad) * s;
+      var bodyH = H - bodyTop - (geo.footerH + geo.pad) * s;
       items.forEach(function (it, ii) {
         var slotH = n === 1 ? bodyH : bodyH / 2 - 8 * s;
         var sy0 = bodyTop + ii * (slotH + 16 * s);
-        var boxW = W - GEO.pad * 2 * s;
+        var boxW = W - geo.pad * 2 * s;
         var cap = String((it && it.caption) || "").trim();
         var capH = cap ? 22 * s : 0;
         var boxH = slotH - capH;
         if (page.mediaKind !== "sketch") {
           ctx.strokeStyle = "rgba(30,30,30,0.35)";
           ctx.lineWidth = Math.max(1, 1 * s);
-          ctx.strokeRect(GEO.pad * s, sy0, boxW, boxH);
+          ctx.strokeRect(geo.pad * s, sy0, boxW, boxH);
         }
         var img = images && images[ii];
         if (img && img.width) {
           var fit = Math.min(boxW / img.width, boxH / img.height);
           var dw = img.width * fit, dh = img.height * fit;
-          var dx = GEO.pad * s + (boxW - dw) / 2, dy = sy0 + (boxH - dh) / 2;
+          var dx = geo.pad * s + (boxW - dw) / 2, dy = sy0 + (boxH - dh) / 2;
           ctx.drawImage(img, dx, dy, dw, dh);
         }
         if (cap) {
           inkFont(14);
-          ctx.fillText(caps(cap), GEO.pad * s + 4 * s, sy0 + boxH + 16 * s);
+          ctx.fillText(caps(cap), geo.pad * s + 4 * s, sy0 + boxH + 16 * s);
         }
       });
     }
     if (page.footer) {
       inkFont(16);
       ctx.textAlign = "center";
-      ctx.fillText(caps(page.footer), W / 2, H - (GEO.pad + 6) * s);
+      ctx.fillText(caps(page.footer), W / 2, H - (geo.pad + 6) * s);
       ctx.textAlign = "left";
     }
     return c;
@@ -480,7 +521,8 @@
     var font = fontById(settings.font);
     var scale = 3;
     return waitFonts(font.family).then(function () {
-      var doc = new FNPdf.Doc("Field Book (handwriting)", { pageW: 342, pageH: 540 });
+      var geo = geoFor(settings);
+      var doc = new FNPdf.Doc("Field Book (handwriting)", { pageW: geo.pageW, pageH: geo.pageH });
       var chain = Promise.resolve();
       (pages || []).forEach(function (page) {
         chain = chain.then(function () {
@@ -505,7 +547,10 @@
   global.FNFieldBook = {
     FONTS: FONTS,
     PAPERS: PAPERS,
-    GEO: GEO,
+    PAGE_SIZES: PAGE_SIZES,
+    sizeById: sizeById,
+    geoFor: geoFor,
+    GEO: geoFor({ pageSize: "fieldbook" }),
     PAPER_RULE: PAPER_RULE,
     PAPER_VERT: PAPER_VERT,
     fontById: fontById,

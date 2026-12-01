@@ -7363,6 +7363,11 @@
     fill("fbFontOpts", FNFieldBook.FONTS, "font");
     fill("fbPaperOpts", [FNFieldBook.PAPERS.white, FNFieldBook.PAPERS.cream, FNFieldBook.PAPERS.yellow], "paper");
     if ($("fbCoverOn")) $("fbCoverOn").checked = !!fieldbookSettings.cover;
+    var sizeSel = $("fbPageSize");
+    if (sizeSel) {
+      sizeSel.value = fieldbookSettings.pageSize || "fieldbook";
+      sizeSel.onchange = function () { applyFieldBookStyle("pageSize", sizeSel.value || "fieldbook"); };
+    }
   }
   function applyFieldBookStyle(key, value) {
     fieldbookSettings = fieldbookSettings || FNFieldBook.loadSettings();
@@ -7775,7 +7780,9 @@
   }
 
   function pdfFieldBook() {
-    var doc = new FNPdf.Doc("Field Book");
+    var settings = fieldbookSettings || (window.FNFieldBook && FNFieldBook.loadSettings()) || {};
+    var geo = window.FNFieldBook && FNFieldBook.geoFor ? FNFieldBook.geoFor(settings) : { pageW: 342, pageH: 540, typedMargin: 28 };
+    var doc = new FNPdf.Doc("Field Book", { pageW: geo.pageW, pageH: geo.pageH, margin: geo.typedMargin || 28 });
     var h = state.header || {};
     doc.heading("Field Book");
     var typ = surveyTypeText(h) || surveyTypeFromJobAndHeader(state);
