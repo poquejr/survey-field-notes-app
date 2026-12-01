@@ -195,6 +195,7 @@
   }
   var SURVEY_TYPES = [
     { id: "boundary", label: "Boundary Survey" },
+    { id: "control", label: "Control" },
     { id: "construction-staking", label: "Construction Staking" },
     { id: "topo", label: "Topo" },
     { id: "leveling", label: "Leveling" },
