@@ -1014,6 +1014,7 @@
     else if (action === "bs") openBsCheck();
     else if (action === "tools") openToolsFromDay();
     else if (action === "fieldbook") openFieldBook("field");
+    else if (action === "navigate") openNavigate();
   }
   function bindFab() {
     if ($("btnFab")) $("btnFab").addEventListener("click", function () {
@@ -4378,16 +4379,309 @@
     return null;
   }
   function pointLonLat(p) {
-    var lat = num(p.lat), lon = num(p.lon);
-    if (lat !== null && lon !== null) return { lon: lon, lat: lat, source: "geographic" };
-    var e = num(p.e), n = num(p.n);
-    if (e === null || n === null || !state.header.crsZone) return null;
-    try {
-      var ll = FNCrs.gridToLonLat(e, n, state.header.crsZone, state.header.crsUnits || "us-ft");
-      if (ll && ll.lon != null) return { lon: ll.lon, lat: ll.lat, source: "grid" };
-    } catch (err) {}
+    var got = resolvePointLonLat(p);
+    if (got && got.lat != null && got.lon != null) return { lon: got.lon, lat: got.lat, source: got.source };
     return null;
   }
+  function pointZoneId(p, override) {
+    if (override) return override;
+    if (p && (p.crsZone || p.zone)) return p.crsZone || p.zone;
+    return (state.header && state.header.crsZone) || "";
+  }
+  function pointUnitsId(p, override) {
+    if (override) return override;
+    if (p && (p.crsUnits || p.units)) return p.crsUnits || p.units;
+    return (state.header && state.header.crsUnits) || "us-ft";
+  }
+  function fmtLatLonNum(x) {
+    if (x == null || isNaN(Number(x))) return "";
+    return Number(x).toFixed(8);
+  }
+  function mapsDirUrl(lat, lon) {
+    var dest = fmtLatLonNum(lat) + "," + fmtLatLonNum(lon);
+    return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest) + "&travelmode=driving";
+  }
+  function mapsViewUrl(lat, lon) {
+    var q = fmtLatLonNum(lat) + "," + fmtLatLonNum(lon);
+    return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
+  }
+  function resolvePointLonLat(p, opts) {
+    opts = opts || {};
+    if (!p) return { missing: "coords" };
+    var lat = num(p.lat), lon = num(p.lon);
+    if (lat !== null && lon !== null) {
+      return { lon: lon, lat: lat, source: "geographic", needZone: false };
+    }
+    var e = num(p.e), n = num(p.n);
+    if (e === null || n === null) return { missing: "coords", needZone: false };
+    var zone = pointZoneId(p, opts.zone);
+    var units = pointUnitsId(p, opts.units);
+    if (!zone || zone === "GEOGRAPHIC") {
+      return { missing: "zone", needZone: true, e: e, n: n, units: units };
+    }
+    try {
+      var ll = FNCrs.gridToLonLat(e, n, zone, units);
+      if (ll && ll.lon != null && ll.lat != null && !ll.skipped) {
+        return { lon: ll.lon, lat: ll.lat, source: "grid", zone: zone, units: units, needZone: false };
+      }
+    } catch (err) {
+      return { missing: "convert", needZone: false, error: String((err && err.message) || err), zone: zone, units: units };
+    }
+    return { missing: "convert", needZone: false, zone: zone, units: units };
+  }
+  function listNavigatePoints() {
+    var out = [];
+    function add(p, source, index) {
+      if (!p) return;
+      out.push({
+        name: p.name || p.pt || p.point || "",
+        desc: p.desc || p.code || "",
+        n: p.n, e: p.e, lat: p.lat, lon: p.lon,
+        crsZone: p.crsZone || p.zone || "",
+        crsUnits: p.crsUnits || p.units || "",
+        source: source,
+        raw: p,
+        index: index
+      });
+    }
+    (state.controlList || []).forEach(function (p, i) {
+      add(p, p.calculated ? "calculated" : "control", i);
+    });
+    (state.importedPoints || []).forEach(function (p, i) {
+      add(p, p.calculated ? "calculated" : "imported", i);
+    });
+    out.sort(function (a, b) {
+      return String(a.name || "").localeCompare(String(b.name || ""), "en", { numeric: true, sensitivity: "base" });
+    });
+    return out;
+  }
+  function zoneOptionsHtml(selected) {
+    var cur = selected || "";
+    var resolved = (FNCrs.resolveZoneId && cur) ? FNCrs.resolveZoneId(cur) : cur;
+    var html = '<option value="">Select zone\u2026</option>';
+    var open = "";
+    (FNCrs.zoneOptions() || []).forEach(function (z) {
+      if (!z || z.id === "GEOGRAPHIC") return;
+      var g = z.group || "Other";
+      if (g !== open) {
+        if (open) html += "</optgroup>";
+        html += '<optgroup label="' + esc(g === "UTM" ? "UTM" : "State plane \u2014 " + g) + '">';
+        open = g;
+      }
+      var sel = (z.id === cur || z.id === resolved) ? " selected" : "";
+      html += '<option value="' + esc(z.id) + '"' + sel + ">" + esc(z.label) + "</option>";
+    });
+    if (open) html += "</optgroup>";
+    return html;
+  }
+  function unitsOptionsHtml(selected) {
+    var cur = selected || "us-ft";
+    var opts = [
+      ["us-ft", "US survey feet"],
+      ["intl-ft", "International feet"],
+      ["m", "Metres"]
+    ];
+    return opts.map(function (o) {
+      return '<option value="' + o[0] + '"' + (o[0] === cur ? " selected" : "") + ">" + o[1] + "</option>";
+    }).join("");
+  }
+  function mapsOnline() {
+    return typeof navigator === "undefined" || navigator.onLine !== false;
+  }
+  var lastNavigate = null;
+  var navigatePick = null;
+  function copyTextValue(text, okMsg) {
+    function ok() { toast(okMsg || "Copied"); }
+    function fallback() {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        ok();
+      } catch (err) { toast("Could not copy"); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(ok, fallback);
+    } else fallback();
+  }
+  function openMapsUrl(url) {
+    if (!url) return;
+    try {
+      var w = window.open(url, "_blank", "noopener");
+      if (!w) location.href = url;
+    } catch (err) {
+      location.href = url;
+    }
+  }
+  function openNavigate() {
+    openOverlay("Navigate", "");
+    renderNavigateList("");
+  }
+  function renderNavigateList(query) {
+    navigatePick = null;
+    lastNavigate = lastNavigate || null;
+    var q = String(query || "").trim().toLowerCase();
+    var all = listNavigatePoints();
+    var rows = all.filter(function (p) {
+      if (!q) return true;
+      var hay = [p.name, p.desc, p.source, p.lat, p.lon, p.n, p.e].join(" ").toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    var hint = mapsOnline()
+      ? "Pick an imported or control point. Directions open in the Google Maps app on a phone, or in the browser on a computer."
+      : "Google Maps needs a connection. The link is still built, and you can copy the coordinates. Map Library can still show layers already on this device.";
+    var html = '<p class="hint">' + esc(hint) + "</p>";
+    html += '<label class="fld"><span>Search by point number, name, or description</span>';
+    html += '<input id="navSearch" type="search" class="nav-search" placeholder="e.g. 1000 or DC2084" autocomplete="off"></label>';
+    if (!all.length) {
+      html += '<p class="hint">No imported or control points on this day. Import a CSV, add control, or open a job day first. Coordinates are never invented.</p>';
+    } else if (!rows.length) {
+      html += '<p class="hint">No points match that search.</p>';
+    } else {
+      html += '<div class="nav-list">';
+      rows.forEach(function (p, i) {
+        var got = resolvePointLonLat(p.raw);
+        var bits = [];
+        if (p.desc) bits.push(p.desc);
+        bits.push(p.source);
+        if (got && got.lat != null) bits.push(fmtLatLonNum(got.lat) + ", " + fmtLatLonNum(got.lon));
+        else if (p.n || p.e) bits.push("N " + (p.n || "\u2014") + "  E " + (p.e || "\u2014") + (got && got.needZone ? " \u2014 choose a zone" : ""));
+        else bits.push("No coordinates");
+        var can = !!(got && got.lat != null) || !!(got && got.needZone);
+        html += '<button type="button" class="nav-item" data-nav="' + i + '"' + (can ? "" : " disabled") + ">";
+        html += '<div class="name">' + esc(p.name || "(unnamed)") + "</div>";
+        html += '<div class="meta">' + esc(bits.join(" \u00b7 ")) + "</div></button>";
+      });
+      html += "</div>";
+    }
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = "";
+    $("ovStep").textContent = all.length ? (rows.length + " of " + all.length) : "";
+    if ($("navSearch")) {
+      $("navSearch").value = query || "";
+      $("navSearch").addEventListener("input", function () { renderNavigateList(this.value); });
+      try {
+        $("navSearch").focus();
+        var pos = String(query || "").length;
+        $("navSearch").setSelectionRange(pos, pos);
+      } catch (err) {}
+    }
+    $("ovBody").querySelectorAll("[data-nav]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var item = rows[Number(btn.getAttribute("data-nav"))];
+        if (item) renderNavigateDetail(item);
+      });
+    });
+  }
+  function renderNavigateDetail(item) {
+    navigatePick = item;
+    var zoneGuess = pointZoneId(item.raw);
+    var unitsGuess = pointUnitsId(item.raw);
+    var got = resolvePointLonLat(item.raw, { zone: zoneGuess, units: unitsGuess });
+    var html = '<button type="button" class="btn btn-sm" id="navBack">Back to list</button>';
+    html += "<h2 style=\"margin:12px 0 4px\">" + esc(item.name || "(unnamed)") + "</h2>";
+    var headBits = [item.desc, item.source].filter(Boolean);
+    if (headBits.length) html += '<p class="hint">' + esc(headBits.join(" \u00b7 ")) + "</p>";
+    if (!mapsOnline()) {
+      html += '<p class="hint">Google Maps needs a connection. The URL is still ready to copy or open later. Map Library can still show layers already on this device.</p>';
+    }
+    if (got && got.needZone) {
+      html += '<p class="hint" id="navZoneHint">No zone is set for this point or the job. Choose the state plane zone to convert north/east \u2014 the app will not guess.</p>';
+      html += '<div class="grid g2">';
+      html += '<label class="fld"><span>Zone</span><select id="navZone">' + zoneOptionsHtml("") + "</select></label>";
+      html += '<label class="fld"><span>Grid units</span><select id="navUnits">' + unitsOptionsHtml(unitsGuess) + "</select></label>";
+      html += "</div>";
+      html += '<div id="navResult"></div>';
+      $("ovBody").innerHTML = html;
+      $("ovFoot").innerHTML = "";
+      $("navBack").onclick = function () { renderNavigateList(($("navSearch") && $("navSearch").value) || ""); };
+      function tryConvert() {
+        var z = $("navZone") && $("navZone").value;
+        var u = $("navUnits") && $("navUnits").value;
+        fillNavigateResult(item, resolvePointLonLat(item.raw, { zone: z, units: u }));
+      }
+      if ($("navZone")) $("navZone").addEventListener("change", tryConvert);
+      if ($("navUnits")) $("navUnits").addEventListener("change", tryConvert);
+      fillNavigateResult(item, got);
+      return;
+    }
+    html += '<div id="navResult"></div>';
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = "";
+    $("navBack").onclick = function () { renderNavigateList(""); };
+    fillNavigateResult(item, got);
+  }
+  function fillNavigateResult(item, got) {
+    var box = $("navResult");
+    if (!box) return;
+    if (!got || got.needZone || got.missing === "zone") {
+      box.innerHTML = '<p class="hint">Choose a zone above. Nothing is converted until you do.</p>';
+      lastNavigate = { point: item && item.name, missing: "zone" };
+      $("ovFoot").innerHTML = "";
+      return;
+    }
+    if (got.missing === "coords") {
+      box.innerHTML = '<p class="hint">This point has no latitude/longitude and no north/east. Coordinates are never invented.</p>';
+      lastNavigate = { point: item && item.name, missing: "coords" };
+      $("ovFoot").innerHTML = "";
+      return;
+    }
+    if (got.missing || got.lat == null || got.lon == null) {
+      box.innerHTML = '<p class="hint">Could not convert this point' + (got.error ? (": " + esc(got.error)) : ". Check the zone and units.") + "</p>";
+      lastNavigate = { point: item && item.name, missing: got.missing || "convert", error: got.error || "" };
+      $("ovFoot").innerHTML = "";
+      return;
+    }
+    var dir = mapsDirUrl(got.lat, got.lon);
+    var view = mapsViewUrl(got.lat, got.lon);
+    var pair = fmtLatLonNum(got.lat) + ", " + fmtLatLonNum(got.lon);
+    lastNavigate = {
+      point: item && item.name,
+      lat: got.lat,
+      lon: got.lon,
+      source: got.source,
+      zone: got.zone || "",
+      units: got.units || "",
+      dirUrl: dir,
+      viewUrl: view,
+      copyText: pair
+    };
+    var how = got.source === "geographic"
+      ? "Using the stored latitude and longitude. No conversion."
+      : ("Converted from N " + (item.n || item.raw.n) + ", E " + (item.e || item.raw.e) +
+        " with " + zoneLabel(got.zone) + ", " + unitsLabel(got.units) + ".");
+    var html = '<p class="hint">' + esc(how) + " Positions are NAD 83 on the GRS80 ellipsoid, plotted as-is with no silent datum shift to WGS 84. Google Maps is a WGS 84 map, so a small offset (typically about a metre) is possible.</p>";
+    html += '<p class="nav-ll"><strong>' + esc(pair) + "</strong></p>";
+    html += '<p class="hint">Directions URL</p><div class="nav-url" id="navDirUrl">' + esc(dir) + "</div>";
+    html += '<p class="hint">Map view URL</p><div class="nav-url" id="navViewUrl">' + esc(view) + "</div>";
+    html += '<div class="nav-actions">';
+    html += '<button type="button" class="btn btn-primary" id="navDir">Directions in Google Maps</button>';
+    html += '<button type="button" class="btn" id="navView">Open in map view</button>';
+    html += '<button type="button" class="btn" id="navCopy">Copy lat, lon</button>';
+    html += "</div>";
+    box.innerHTML = html;
+    $("ovFoot").innerHTML = "";
+    if ($("navDir")) $("navDir").onclick = function () { openMapsUrl(dir); };
+    if ($("navView")) $("navView").onclick = function () { openMapsUrl(view); };
+    if ($("navCopy")) $("navCopy").onclick = function () { copyTextValue(pair, "Copied " + pair); };
+  }
+  function zoneLabel(id) {
+    if (!id) return "no zone";
+    var z = FNCrs.spcZone && FNCrs.spcZone(id);
+    return z && z.label ? z.label : id;
+  }
+  function unitsLabel(u) {
+    if (u === "m") return "metres";
+    if (u === "intl-ft") return "international feet";
+    return "US survey feet";
+  }
+
   function kmlFolder(name, placemarks) {
     return "<Folder><name>" + esc(name) + "</name>" + placemarks.join("") + "</Folder>";
   }
@@ -7035,6 +7329,7 @@
         var z = state.header && state.header.crsZone && FNCrs.spcZone && FNCrs.spcZone(state.header.crsZone);
         return z && z.states && z.states[0];
       },
+      openNavigate: openNavigate,
       setJobZone: function (zoneId) {
         var z = FNCrs.spcZone && FNCrs.spcZone(zoneId);
         if (!z) { toast("That zone is not in the SPCS 83 list"); return; }
@@ -7136,6 +7431,7 @@
     var usedN = list.filter(function (p) { return p.used; }).length;
     var html = '<div class="ctrl-toolbar">' +
       '<button type="button" class="btn btn-primary" id="btnImportControl">Import CSV</button>' +
+      '<button type="button" class="btn" id="btnNavControl">Navigate</button>' +
       '<button type="button" class="btn" id="btnExportCtrlKmz">Export KMZ</button>' +
       '<button type="button" class="btn" id="btnExportCtrlKml">Export KML</button>' +
       '<button type="button" class="btn" id="btnExportCtrlCsv">Export CSV</button>' +
@@ -7156,6 +7452,7 @@
     });
     root.innerHTML = html;
     $("btnImportControl").onclick = function () { $("controlInput").click(); };
+    if ($("btnNavControl")) $("btnNavControl").onclick = openNavigate;
     $("btnExportCtrlKmz").onclick = function () { exportControlEarth("kmz"); };
     $("btnExportCtrlKml").onclick = function () { exportControlEarth("kml"); };
     $("btnExportCtrlCsv").onclick = function () {
@@ -8055,6 +8352,7 @@
     if ($("btnCsv")) $("btnCsv").addEventListener("click", downloadCsv);
     if ($("btnImportControl")) $("btnImportControl").addEventListener("click", function () { $("controlInput").click(); });
     if ($("btnImportPoints")) $("btnImportPoints").addEventListener("click", function () { $("pointsInput").click(); });
+    if ($("btnNavigate")) $("btnNavigate").addEventListener("click", openNavigate);
     if ($("btnImportRef")) $("btnImportRef").addEventListener("click", function () { $("refInput").click(); });
     if ($("btnImportJxl")) $("btnImportJxl").addEventListener("click", function () { $("jxlInput").click(); });
   }
@@ -8202,6 +8500,25 @@
           if (!guidedDraft) return;
           guidedDraft.stepIndex = i;
           renderGuidedPhoto();
+        },
+        openNavigate: openNavigate,
+        listNavigatePoints: listNavigatePoints,
+        resolvePointLonLat: resolvePointLonLat,
+        mapsDirUrl: mapsDirUrl,
+        mapsViewUrl: mapsViewUrl,
+        lastNavigate: function () { return lastNavigate; },
+        setImportedPoints: function (list) {
+          state.importedPoints = list || [];
+          fillControlDatalist();
+          updateImportSummary();
+          scheduleSave();
+        },
+        setControlPoints: function (list) {
+          state.controlList = list || [];
+          fillControlDatalist();
+          updateImportSummary();
+          if (currentView === "control") renderControl();
+          scheduleSave();
         }
       };
     }
