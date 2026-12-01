@@ -7047,12 +7047,60 @@
       }
     });
   }
+
+  function listJobCoordPoints() {
+    var out = [], seen = {};
+    function add(name, nVal, eVal, source) {
+      var nm = pointKey(name);
+      if (!nm) return;
+      var nn = num(nVal), ee = num(eVal);
+      if (nn === null || ee === null) return;
+      var key = nm.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ name: nm, n: nn, e: ee, source: source || "" });
+    }
+    function fromObj(p, source) {
+      if (!p) return;
+      add(p.name || p.pt || p.point, p.n, p.e, source);
+    }
+    (state.controlList || []).forEach(function (p) { fromObj(p, p.calculated ? "calculated" : "control"); });
+    (state.importedPoints || []).forEach(function (p) { fromObj(p, p.calculated ? "calculated" : "imported"); });
+    (state.events || []).forEach(function (ev) {
+      var f = ev.fields || {};
+      add(eventPoint(ev), f.n || ev.n, f.e || ev.e, ev.type || "event");
+    });
+    out.sort(function (a, b) { return a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }); });
+    return out;
+  }
+  function codebookHasCode(code) {
+    var want = String(code || "").trim().toLowerCase();
+    if (!want) return false;
+    var codes = (profile && profile.codebook && profile.codebook.codes) || [];
+    return codes.some(function (c) {
+      var v = typeof c === "string" ? c : (c && (c.code || c.id || c.name) || "");
+      return String(v).trim().toLowerCase() === want;
+    });
+  }
   function mountTools() {
     if (!window.FNTools || !$("toolsHome")) return;
     FNTools.mount($("toolsHome"), $("toolsScreen"), {
       toast: toast,
       esc: esc,
       getCrs: crsObj,
+      listPoints: listJobCoordPoints,
+      codeAllowed: function (code) { return !codebookHasCode(code); },
+      addCalculatedPoint: function (pt) {
+        if (!activeJobId || !activeDayId || !state) return { error: "Open a job day first to save a point" };
+        if (!pt || !pointKey(pt.name)) return { error: "Enter a point name first" };
+        state.importedPoints = state.importedPoints || [];
+        state.importedPoints.push(pt);
+        fillControlDatalist();
+        updateImportSummary();
+        saveNow();
+        if (pt.name) setCurrentPoint(pt.name);
+        return { ok: true };
+      },
       addControl: function (pt) {
         state.controlList = state.controlList || [];
         state.controlList.push(pt);
@@ -8108,6 +8156,8 @@
         setFieldBookStyle: applyFieldBookStyle,
         fieldBookSettings: function () { return fieldbookSettings; },
         exportFieldBookHandBlob: exportFieldBookHandBlob,
+        openTools: function (id) { showView("tools"); if (id && window.FNTools) FNTools.open(id); },
+        listJobCoordPoints: listJobCoordPoints,
         fieldBookLegacyFlags: function () { return fieldBookLegacyFlags.slice(); },
         setDayPackaged: function (on) {
           var days = daysByJob[activeJobId] || [];

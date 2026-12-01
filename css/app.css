@@ -398,6 +398,10 @@ input::placeholder, textarea::placeholder { color: #8a887e; opacity: 1; }
 .tool-result, .opus-summary { margin-top: 12px; padding: 10px 12px; background: #faf8f2; border: 1px solid var(--rule); border-radius: 8px; font-size: 14px; }
 .tool-result .row, .opus-summary .row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
 .tool-result .row span:last-child, .opus-summary .row span:last-child { font-family: var(--mono); font-size: 13px; text-align: right; }
+.bi-pt { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px 4px; margin: 10px 0; }
+.bi-pt legend { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 0 4px; }
+.bi-fig { display: block; margin: 10px auto 4px; background: #faf8f2; border: 1px solid var(--rule); border-radius: 8px; max-width: 100%; height: auto; }
+#biSelfTest { font-weight: 650; }
 .opus-kicker { font-weight: 750; margin-bottom: 8px; }
 .opus-flags { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
 .opus-flag { padding: 8px 10px; border-radius: 8px; font-size: 13px; background: #efece4; }

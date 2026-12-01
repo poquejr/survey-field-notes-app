@@ -8,6 +8,7 @@
     { id: "units", label: "Units", sub: "Feet, chains, metres, DMS, slope" },
     { id: "inverse", label: "Inverse", sub: "Bearing and distance between two points" },
     { id: "traverse", label: "Traverse / COGO", sub: "New point by bearing and distance" },
+    { id: "bisector", label: "Bisector", sub: "Bearing and point on the angle bisector" },
     { id: "curve", label: "Curve", sub: "Circular curve elements" },
     { id: "level", label: "Level loop", sub: "Closure and simple adjustment" },
     { id: "area", label: "Area", sub: "Area from coordinate list" },
@@ -198,6 +199,7 @@
     if (id === "units") body = unitsHtml();
     else if (id === "inverse") body = inverseHtml();
     else if (id === "traverse") body = traverseHtml();
+    else if (id === "bisector") body = bisectorHtml();
     else if (id === "curve") body = curveHtml();
     else if (id === "level") body = levelHtml();
     else if (id === "area") body = areaHtml();
@@ -209,6 +211,7 @@
     if (id === "units") bindUnits();
     if (id === "inverse") bindInverse();
     if (id === "traverse") bindTraverse();
+    if (id === "bisector") bindBisector();
     if (id === "curve") bindCurve();
     if (id === "level") bindLevel();
     if (id === "area") bindArea();
@@ -218,7 +221,7 @@
     bindToolLengths(id);
   }
   function toolBareUnit(id) {
-    var selId = { units: "uFrom", inverse: "invUnits", traverse: "trUnits", curve: "cuUnits", spc: "spUnits" }[id];
+    var selId = { units: "uFrom", inverse: "invUnits", traverse: "trUnits", bisector: "biUnits", curve: "cuUnits", spc: "spUnits" }[id];
     if (selId && $(selId)) return (global.FNUnits && FNUnits.canonical($(selId).value)) || $(selId).value || "sft";
     return (global.FNUnits && FNUnits.canonical(jobUnits())) || jobUnits() || "sft";
   }
@@ -640,6 +643,331 @@
     };
   }
 
+  function angToDms(deg) {
+    if (deg == null || !isFinite(deg)) return "—";
+    var x = Math.abs(Number(deg));
+    var d = Math.floor(x + 1e-12);
+    var mFull = (x - d) * 60;
+    var m = Math.floor(mFull + 1e-12);
+    var s = (mFull - m) * 60;
+    if (s >= 59.995) { s = 0; m += 1; }
+    if (m >= 60) { m = 0; d += 1; }
+    function pad(n, w) { return String(n).padStart(w, "0"); }
+    return d + "° " + pad(m, 2) + "' " + s.toFixed(2) + '"';
+  }
+  function vlen(dn, de) { return Math.sqrt(dn * dn + de * de); }
+  function computeBisector(A, B, C, opts) {
+    opts = opts || {};
+    if (!A || !B || !C || !isFinite(A.n) || !isFinite(A.e) || !isFinite(B.n) || !isFinite(B.e) || !isFinite(C.n) || !isFinite(C.e)) {
+      return { ok: false, error: "Enter northing and easting for all three points." };
+    }
+    var dnA = A.n - B.n, deA = A.e - B.e;
+    var dnC = C.n - B.n, deC = C.e - B.e;
+    var lenA = vlen(dnA, deA), lenC = vlen(dnC, deC);
+    if (lenA < 1e-8 || lenC < 1e-8) {
+      return { ok: false, error: "Two of those points are in the same place. The back, corner, and ahead points must be distinct." };
+    }
+    var uAn = dnA / lenA, uAe = deA / lenA;
+    var uCn = dnC / lenC, uCe = deC / lenC;
+    var dot = uAn * uCn + uAe * uCe;
+    if (dot > 1) dot = 1;
+    if (dot < -1) dot = -1;
+    var interior = Math.acos(dot) * 180 / Math.PI;
+    var sumN = uAn + uCn, sumE = uAe + uCe;
+    var sumL = vlen(sumN, sumE);
+    if (sumL < 1e-8 || interior > 180 - 1e-6) {
+      return { ok: false, error: "Those three points are collinear (180°). There is no unique bisector.", interior: interior };
+    }
+    var iN = sumN / sumL, iE = sumE / sumL;
+    var dN = uAn - uCn, dE = uAe - uCe;
+    var dL = vlen(dN, dE);
+    var exterior = !!opts.exterior;
+    var bN, bE;
+    if (exterior) {
+      if (dL < 1e-8) {
+        return { ok: false, error: "Points A and C are in the same direction from the corner, so the exterior bisector is not defined.", interior: interior };
+      }
+      bN = dN / dL;
+      bE = dE / dL;
+    } else {
+      bN = iN;
+      bE = iE;
+    }
+    var az = ((Math.atan2(bE, bN) * 180 / Math.PI) + 360) % 360;
+    return {
+      ok: true,
+      interior: interior,
+      exteriorAngle: 360 - interior,
+      az: az,
+      bearing: azToBearing(az),
+      dirN: bN,
+      dirE: bE,
+      mode: exterior ? "exterior" : "interior",
+      A: { n: A.n, e: A.e, name: A.name || "" },
+      B: { n: B.n, e: B.e, name: B.name || "" },
+      C: { n: C.n, e: C.e, name: C.name || "" }
+    };
+  }
+  function pointOnBisector(res, dist) {
+    if (!res || !res.ok || dist == null || !isFinite(dist)) return null;
+    return { n: res.B.n + dist * res.dirN, e: res.B.e + dist * res.dirE };
+  }
+  function bisectorSelfTest() {
+    var rows = [];
+    function close(a, b, tol) { return Math.abs(a - b) <= (tol == null ? 1e-8 : tol); }
+    /* SAMPLE 90° corner, independently: B is east of A and south of C; interior 90°; bisector N 45° W (az 315°). */
+    var r = computeBisector({ n: 1000, e: 1000 }, { n: 1000, e: 2000 }, { n: 2000, e: 2000 }, {});
+    var p = pointOnBisector(r, 100);
+    var rad = 315 * Math.PI / 180;
+    var expN = 1000 + 100 * Math.cos(rad);
+    var expE = 2000 + 100 * Math.sin(rad);
+    rows.push({
+      name: "SAMPLE 90° corner → 45° bisector and point at 100",
+      pass: !!(r && r.ok && close(r.interior, 90) && close(r.az, 315) && r.bearing.indexOf("N") === 0 && r.bearing.indexOf("W") >= 0 && p && close(p.n, expN) && close(p.e, expE)),
+      detail: r && r.ok ? ("interior " + r.interior.toFixed(8) + "°  az " + r.az.toFixed(8) + "°  " + r.bearing + (p ? ("  P N " + p.n.toFixed(8) + "  E " + p.e.toFixed(8)) : "")) : ((r && r.error) || "failed")
+    });
+    var r180 = computeBisector({ n: 0, e: 0 }, { n: 0, e: 100 }, { n: 0, e: 200 }, {});
+    rows.push({ name: "collinear 180° is rejected", pass: !!(!r180.ok && /180/.test(r180.error || "")), detail: r180.error || "no error" });
+    var r0 = computeBisector({ n: 5, e: 5 }, { n: 5, e: 5 }, { n: 8, e: 9 }, {});
+    rows.push({ name: "coincident points are rejected", pass: !!(!r0.ok && /same place/.test(r0.error || "")), detail: r0.error || "no error" });
+    var ok = rows.every(function (row) { return row.pass; });
+    return { ok: ok, rows: rows };
+  }
+
+  function jobPointOptions(selName) {
+    var pts = (api && api.listPoints) ? (api.listPoints() || []) : [];
+    var html = '<option value="">Type N/E, or pick a job point</option>';
+    pts.forEach(function (p) {
+      var lab = (p.name || "") + "  (N " + fmt(p.n, 4) + "  E " + fmt(p.e, 4) + (p.source ? ", " + p.source : "") + ")";
+      html += '<option value="' + esc(p.name) + '"' + (selName && selName === p.name ? " selected" : "") + ">" + esc(lab) + "</option>";
+    });
+    return html;
+  }
+  function pointPicker(prefix, title) {
+    return '<fieldset class="bi-pt"><legend>' + esc(title) + "</legend><div class=\"grid g2\">" +
+      fld(prefix + "Pick", "Job point", { type: "select", options: jobPointOptions(""), span: true }) +
+      fld(prefix + "N", "Northing", { dec: true, len: 4 }) +
+      fld(prefix + "E", "Easting", { dec: true, len: 4 }) +
+      "</div></fieldset>";
+  }
+  function bisectorHtml() {
+    return '<p class="hint">The bisector is computed from three grid points: back (A), the corner (B), and ahead (C). Pick each from the job, or type northing and easting. Units follow the job unless you change them below. Nothing is filled in for you.</p>' +
+      '<div class="card">' +
+      fld("biUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
+      pointPicker("biA", "Back / Point A") +
+      pointPicker("biB", "Center / Corner B") +
+      pointPicker("biC", "Ahead / Point C") +
+      '<label class="chk"><input type="checkbox" id="biExterior"> Exterior bisector</label>' +
+      '<p class="hint">The interior angle at B (the smaller angle between A–B and C–B, 0–180°) is bisected by default.</p>' +
+      '<p class="hint"><button type="button" class="btn btn-sm" id="biSample">Load SAMPLE 90° example</button> Uses SAMPLE numbers only, not field measurements.</p>' +
+      resultBox('<p class="hint">Enter all three points.</p>', "biResult") +
+      "<h3>Point on the bisector</h3>" +
+      '<p class="hint">Optional. Distance is from the corner along the chosen bisector (positive in the bisector direction shown).</p>' +
+      '<div class="grid g2">' +
+      fld("biDist", "Distance from corner", { dec: true, len: 4, ph: "or 2m" }) +
+      fld("biPtName", "Point name (to save)", { ph: "Required only to save" }) +
+      "</div>" +
+      resultBox('<p class="hint">Enter a distance to get northing and easting.</p>', "biPtBox") +
+      '<div class="actions" id="biActions" hidden>' +
+      '<button type="button" class="btn btn-primary" id="biSave">Save calculated point</button>' +
+      '<button type="button" class="btn" id="biCopy">Copy</button>' +
+      "</div></div>";
+  }
+  function readBiPoint(prefix) {
+    var N = n($(prefix + "N") && $(prefix + "N").value);
+    var E = n($(prefix + "E") && $(prefix + "E").value);
+    if (N == null || E == null) return null;
+    var pick = $(prefix + "Pick");
+    return { n: N, e: E, name: pick && pick.value ? pick.value : "" };
+  }
+  function bisectorDiagram(res, pt) {
+    if (!res || !res.ok) return "";
+    var pts = [res.A, res.B, res.C];
+    if (pt) pts.push(pt);
+    var minN = pts[0].n, maxN = pts[0].n, minE = pts[0].e, maxE = pts[0].e;
+    pts.forEach(function (q) {
+      if (q.n < minN) minN = q.n;
+      if (q.n > maxN) maxN = q.n;
+      if (q.e < minE) minE = q.e;
+      if (q.e > maxE) maxE = q.e;
+    });
+    var span = Math.max(maxN - minN, maxE - minE, 1);
+    var pad = span * 0.28;
+    minN -= pad; maxN += pad; minE -= pad; maxE += pad;
+    var W = 280, H = 280;
+    function x(e) { return ((e - minE) / (maxE - minE)) * W; }
+    function y(nn) { return H - ((nn - minN) / (maxN - minN)) * H; }
+    var ray = span * 0.9;
+    var bx = x(res.B.e), by = y(res.B.n);
+    var ax = x(res.A.e), ay = y(res.A.n);
+    var cx = x(res.C.e), cy = y(res.C.n);
+    var rx = x(res.B.e + res.dirE * ray), ry = y(res.B.n + res.dirN * ray);
+    function dot(px, py, label) {
+      return '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="4" fill="#1a1a1a"></circle>' +
+        '<text x="' + (px + 6).toFixed(1) + '" y="' + (py - 6).toFixed(1) + '" font-size="11" font-family="sans-serif">' + esc(label) + "</text>";
+    }
+    var extra = "";
+    if (pt) extra = dot(x(pt.e), y(pt.n), "P");
+    return '<svg class="bi-fig" viewBox="0 0 ' + W + " " + H + '" width="280" height="280" aria-hidden="true">' +
+      '<line x1="' + bx.toFixed(1) + '" y1="' + by.toFixed(1) + '" x2="' + ax.toFixed(1) + '" y2="' + ay.toFixed(1) + '" stroke="#444" stroke-width="1.6"></line>' +
+      '<line x1="' + bx.toFixed(1) + '" y1="' + by.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + cy.toFixed(1) + '" stroke="#444" stroke-width="1.6"></line>' +
+      '<line x1="' + bx.toFixed(1) + '" y1="' + by.toFixed(1) + '" x2="' + rx.toFixed(1) + '" y2="' + ry.toFixed(1) + '" stroke="#1d3b70" stroke-width="1.6" stroke-dasharray="5 4"></line>' +
+      dot(ax, ay, res.A.name || "A") + dot(bx, by, res.B.name || "B") + dot(cx, cy, res.C.name || "C") + extra +
+      "</svg>";
+  }
+  function bindBisector() {
+    var last = { res: null, pt: null, dist: null };
+    function fillFromPick(prefix) {
+      var sel = $(prefix + "Pick");
+      if (!sel || !sel.value || !api || !api.listPoints) return;
+      var found = (api.listPoints() || []).filter(function (p) { return p.name === sel.value; })[0];
+      if (!found) return;
+      if ($(prefix + "N")) $(prefix + "N").value = fmt(found.n, 4);
+      if ($(prefix + "E")) $(prefix + "E").value = fmt(found.e, 4);
+    }
+    function run() {
+      var A = readBiPoint("biA"), B = readBiPoint("biB"), C = readBiPoint("biC");
+      var box = $("biResult"), pbox = $("biPtBox"), acts = $("biActions");
+      if (!box) return;
+      if (!A || !B || !C) {
+        last = { res: null, pt: null, dist: null };
+        box.innerHTML = '<p class="hint">Enter all three points.</p>';
+        if (pbox) pbox.innerHTML = '<p class="hint">Enter a distance to get northing and easting.</p>';
+        if (acts) acts.hidden = true;
+        return;
+      }
+      var res = computeBisector(A, B, C, { exterior: !!($("biExterior") && $("biExterior").checked) });
+      last.res = res;
+      if (!res.ok) {
+        last.pt = null;
+        box.innerHTML = '<p class="hint">' + esc(res.error) + "</p>";
+        if (pbox) pbox.innerHTML = '<p class="hint">Fix the three points first.</p>';
+        if (acts) acts.hidden = true;
+        return;
+      }
+      var which = res.mode === "exterior" ? "Exterior angle at B (bisected)" : "Interior angle at B (bisected)";
+      var html = "<div class=\"row\"><span>Interior angle at B</span><span>" + esc(angToDms(res.interior)) + "  (" + fmt(res.interior, 6) + "°)</span></div>";
+      if (res.mode === "exterior") {
+        html += "<div class=\"row\"><span>Exterior angle at B</span><span>" + esc(angToDms(res.exteriorAngle)) + "  (" + fmt(res.exteriorAngle, 6) + "°)</span></div>";
+      }
+      html += "<div class=\"row\"><span>Bisector azimuth</span><span>" + fmt(res.az, 6) + "°</span></div>" +
+        "<div class=\"row\"><span>Bisector bearing from B</span><span>" + esc(res.bearing) + "</span></div>" +
+        '<p class="hint">' + esc(which) + ". Azimuth is degrees from north, clockwise.</p>";
+      var dist = n($("biDist") && $("biDist").value);
+      var pt = pointOnBisector(res, dist);
+      last.pt = pt;
+      last.dist = dist;
+      html += bisectorDiagram(res, pt);
+      box.innerHTML = html;
+      if (pbox) {
+        if (dist == null) {
+          pbox.innerHTML = '<p class="hint">Enter a distance to get northing and easting.</p>';
+          if (acts) acts.hidden = true;
+        } else {
+          var u = unitLabel($("biUnits") ? $("biUnits").value : jobUnits());
+          pbox.innerHTML = "<div class=\"row\"><span>Calculated North</span><span>" + fmt(pt.n, 4) + "</span></div>" +
+            "<div class=\"row\"><span>Calculated East</span><span>" + fmt(pt.e, 4) + "</span></div>" +
+            "<div class=\"row\"><span>Distance from B</span><span>" + fmt(dist, 4) + " " + esc(u) + "</span></div>";
+          if (acts) acts.hidden = false;
+        }
+      }
+    }
+    function loadSample() {
+      function setPt(prefix, nn, ee) {
+        if ($(prefix + "Pick")) $(prefix + "Pick").value = "";
+        if ($(prefix + "N")) $(prefix + "N").value = String(nn);
+        if ($(prefix + "E")) $(prefix + "E").value = String(ee);
+      }
+      setPt("biA", 1000, 1000);
+      setPt("biB", 1000, 2000);
+      setPt("biC", 2000, 2000);
+      if ($("biDist")) $("biDist").value = "100";
+      if ($("biExterior")) $("biExterior").checked = false;
+      if ($("biPtName")) $("biPtName").value = "";
+      run();
+      var test = bisectorSelfTest();
+      var box = $("biResult");
+      if (box) {
+        var line = '<p class="hint" id="biSelfTest">' + (test.ok
+          ? "SAMPLE self-test passed: a 90° corner gives a 45° bisector (N 45° 00' 00.00\" W, azimuth 315°) and the point at 100 checks against an independent computation."
+          : "SAMPLE self-test failed.") + "</p>";
+        box.innerHTML += line;
+      }
+    }
+    function copyText() {
+      var res = last.res, pt = last.pt, dist = last.dist;
+      if (!res || !res.ok) { toast("Nothing to copy yet"); return; }
+      var u = unitLabel($("biUnits") ? $("biUnits").value : jobUnits());
+      var lines = [
+        "Bisector bearing from corner: " + res.bearing,
+        "Azimuth: " + fmt(res.az, 6) + "°",
+        "Interior angle at B: " + angToDms(res.interior) + " (" + fmt(res.interior, 6) + "°)"
+      ];
+      if (res.mode === "exterior") lines.push("Exterior angle at B: " + angToDms(res.exteriorAngle) + " (" + fmt(res.exteriorAngle, 6) + "°)");
+      if (pt) {
+        lines.push("Distance from corner: " + fmt(dist, 4) + " " + u);
+        lines.push("Calculated North: " + fmt(pt.n, 4));
+        lines.push("Calculated East: " + fmt(pt.e, 4));
+      }
+      var text = lines.join("\n");
+      function ok() { toast("Copied"); }
+      function fallback() {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); ok(); } catch (e) { toast("Could not copy"); }
+        document.body.removeChild(ta);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(ok, fallback);
+      } else fallback();
+    }
+    function savePt() {
+      if (!last.res || !last.res.ok || !last.pt) { toast("Enter a distance first"); return; }
+      if (!api || !api.addCalculatedPoint) { toast("Open a job first to save a point"); return; }
+      var name = ($("biPtName") && $("biPtName").value.trim()) || "";
+      if (!name) { toast("Enter a point name first"); return; }
+      var u = unitLabel($("biUnits") ? $("biUnits").value : jobUnits());
+      var res = last.res;
+      var bits = [
+        "Calculated point on the " + res.mode + " bisector",
+        "of " + (res.A.name || "A") + "–" + (res.B.name || "B") + "–" + (res.C.name || "C"),
+        "at " + fmt(last.dist, 4) + " " + u + " from the corner"
+      ];
+      var code = "";
+      if (api.codeAllowed && api.codeAllowed("BISECT CALC")) code = "BISECT CALC";
+      var pt = {
+        name: name,
+        n: fmt(last.pt.n, 4),
+        e: fmt(last.pt.e, 4),
+        z: "",
+        desc: bits.join(" "),
+        code: code,
+        calculated: true,
+        source: "bisector",
+        importedFrom: "Bisector calculator"
+      };
+      var out = api.addCalculatedPoint(pt);
+      if (out && out.error) { toast(out.error); return; }
+      toast("Saved " + name + " as a calculated point" + (code ? " (" + code + ")" : ""));
+    }
+    ["biAPick", "biBPick", "biCPick"].forEach(function (id) {
+      if ($(id)) $(id).addEventListener("change", function () {
+        fillFromPick(id.replace("Pick", ""));
+        run();
+      });
+    });
+    ["biAN","biAE","biBN","biBE","biCN","biCE","biUnits","biDist","biExterior"].forEach(function (id) {
+      if (!$(id)) return;
+      $(id).addEventListener("input", run);
+      $(id).addEventListener("change", run);
+    });
+    if ($("biSample")) $("biSample").onclick = loadSample;
+    if ($("biCopy")) $("biCopy").onclick = copyText;
+    if ($("biSave")) $("biSave").onclick = savePt;
+  }
+
   function mount(home, screen, hooks) {
     homeEl = home;
     screenEl = screen;
@@ -647,5 +975,5 @@
     renderHome();
   }
 
-  global.FNTools = { mount: mount, list: TOOLS, open: function (id) { openTool(id); }, renderHome: renderHome, parseAzimuth: parseAzimuth, parseSlope: parseSlope, solveGrade: solveGrade };
+  global.FNTools = { mount: mount, list: TOOLS, open: function (id) { openTool(id); }, renderHome: renderHome, parseAzimuth: parseAzimuth, parseSlope: parseSlope, solveGrade: solveGrade, computeBisector: computeBisector, pointOnBisector: pointOnBisector, bisectorSelfTest: bisectorSelfTest, azToBearing: azToBearing };
 })(window);
