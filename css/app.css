@@ -720,7 +720,7 @@ body.fb-open main { max-width: none; padding: 8px 10px 16px; }
 .fb-cover-sub { font-size: 16px; letter-spacing: .18em; margin: 10px 0 28px; opacity: .85; }
 .fb-cover-meta { font-size: 15px; line-height: 1.55; }
 .fb-head {
-  min-height: var(--fb-header-h, 72px); padding: 6px 10px 4px; display: grid;
+  flex-shrink: 0; min-height: var(--fb-header-h, 72px); padding: 6px 10px 4px; display: grid;
   grid-template-columns: 1fr 1.5fr 1fr; gap: 2px 8px; align-items: start;
   font-size: var(--fb-head-font, 13px); letter-spacing: .02em; position: relative; z-index: 2;
   background: var(--fb-paper, #f3eee0); box-sizing: border-box;
@@ -728,9 +728,10 @@ body.fb-open main { max-width: none; padding: 8px 10px 16px; }
 .fb-head-left { text-align: left; min-width: 0; }
 .fb-head-center { text-align: center; min-width: 0; }
 .fb-head-right { text-align: right; min-width: 0; }
-.fb-h-date, .fb-h-crew, .fb-h-jobno, .fb-pgno { font-size: var(--fb-head-font, 13px); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fb-h-project { font-size: 1.5em; line-height: 1.1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fb-h-type { font-size: 11px; line-height: 1.15; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-h-date, .fb-h-crew, .fb-h-jobno, .fb-pgno { font-size: var(--fb-head-font, 13px); line-height: 1.2; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.fb-pgno { white-space: nowrap; overflow-wrap: normal; }
+.fb-h-project { font-size: 1.5em; line-height: 1.15; font-weight: 600; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.fb-h-type { font-size: 11px; line-height: 1.15; margin-top: 2px; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .fb-head .fb-pgno { display: block; margin-left: 0; }
 .fb-rule-body { flex: 1; display: flex; flex-direction: column; padding: 0 10px 0 0; }
 .fb-row { height: var(--fb-row-h, 24px); display: grid; grid-template-columns: 25% 1fr; align-items: end; padding: 0 8px 2px 8px; font-size: var(--fb-row-font, 16px); line-height: 1; }

@@ -107,6 +107,75 @@
     return lines.length ? lines : [""];
   }
 
+  function headerSlots(geo) {
+    var inner = Math.max(40, (geo.w || 475) - (geo.pad || 12) * 2);
+    var gap = 8;
+    var unit = (inner - 2 * gap) / 3.5;
+    return { leftW: unit, midW: unit * 1.5, rightW: unit, gap: gap };
+  }
+  function measureTextWidth(text, family, sizePx, weight, tracking) {
+    var ctx = measureCtx();
+    ctx.font = (weight ? weight + " " : "") + sizePx + "px \"" + family + "\", cursive";
+    var s = String(text || "");
+    var w = ctx.measureText(s).width;
+    if (tracking && s.length > 1) w += tracking * sizePx * (s.length - 1);
+    return w;
+  }
+  function breakLongWord(word, family, sizePx, maxW, weight, tracking) {
+    var parts = [], rest = String(word || "");
+    if (!rest) return [];
+    while (rest.length) {
+      if (measureTextWidth(rest, family, sizePx, weight, tracking) <= maxW) { parts.push(rest); break; }
+      var lo = 1, hi = rest.length, mid;
+      while (lo < hi) {
+        mid = Math.ceil((lo + hi) / 2);
+        if (measureTextWidth(rest.slice(0, mid), family, sizePx, weight, tracking) <= maxW) lo = mid;
+        else hi = mid - 1;
+      }
+      if (lo < 1) lo = 1;
+      parts.push(rest.slice(0, lo));
+      rest = rest.slice(lo);
+    }
+    return parts;
+  }
+  function wrapLines(text, family, sizePx, maxW, weight, tracking) {
+    var words = String(text || "").split(/\s+/).filter(Boolean);
+    var lines = [], line = "", i, j, chunks, chunk, joiner, next, w;
+    if (!words.length) return [];
+    for (i = 0; i < words.length; i++) {
+      if (measureTextWidth(words[i], family, sizePx, weight, tracking) > maxW) chunks = breakLongWord(words[i], family, sizePx, maxW, weight, tracking);
+      else chunks = [words[i]];
+      for (j = 0; j < chunks.length; j++) {
+        chunk = chunks[j];
+        joiner = (line && j === 0) ? " " : "";
+        next = line ? line + joiner + chunk : chunk;
+        w = measureTextWidth(next, family, sizePx, weight, tracking);
+        if (w > maxW && line) {
+          lines.push(line);
+          line = chunk;
+        } else line = next;
+      }
+    }
+    if (line) lines.push(line);
+    return lines.length ? lines : [String(text || "")];
+  }
+  function fitProjectTitle(text, family, maxW, maxFont, tracking) {
+    var raw = String(text || "");
+    if (!raw) return { font: maxFont || 20, lines: [] };
+    var maxF = maxFont || 20;
+    var minF = Math.max(13, Math.round(maxF * 0.7));
+    var hardMin = 11;
+    var sz, lines;
+    for (sz = maxF; sz >= minF - 0.01; sz -= 0.5) {
+      if (measureTextWidth(raw, family, sz, "600", tracking) <= maxW) return { font: sz, lines: [raw] };
+    }
+    for (sz = minF; sz >= hardMin - 0.01; sz -= 0.5) {
+      lines = wrapLines(raw, family, sz, maxW, "600", tracking);
+      if (lines.length <= 2) return { font: sz, lines: lines };
+    }
+    return { font: hardMin, lines: wrapLines(raw, family, hardMin, maxW, "600", tracking) };
+  }
+
   function paginate(model) {
     model = model || {};
     var settings = model.settings || loadSettings();
@@ -128,10 +197,17 @@
       var notes = [];
       var startLen = pages.length;
       var photoBuf = [];
+      function pageHeaderH(no) {
+        return planHeader({ header: header, pageNo: no }, settings).headerH;
+      }
+      function pageRows(no) {
+        return rowsForHeader(geo, pageHeaderH(no));
+      }
       function tag(p) {
         p.jobId = sec.jobId || "";
         p.dayId = sec.dayId || "";
         p.date = sec.date || header.date || "";
+        p.headerH = pageHeaderH(p.pageNo);
         return p;
       }
       function flushNotes(moreAfter, force) {
@@ -141,9 +217,10 @@
       }
       function pushNote(left, right) {
         var lines = wrapText(caps(right), font.family, 17, rightW);
-        var i, leftText;
+        var i, leftText, cap;
         for (i = 0; i < lines.length; i++) {
-          if (notes.length >= geo.rows) flushNotes(true, false);
+          cap = pageRows(pageNo);
+          if (notes.length >= cap) flushNotes(true, false);
           leftText = i === 0 ? caps(left) : "";
           notes.push({ left: leftText, right: lines[i] });
         }
@@ -198,21 +275,49 @@
     if (L.jobNo) bits.push(L.jobNo);
     return bits;
   }
-  function fitHeadText(ctx, text, maxW) {
-    if (!text) return "";
-    if (ctx.measureText(text).width <= maxW) return text;
-    var t = String(text);
-    while (t.length > 1 && ctx.measureText(t + "...").width > maxW) t = t.slice(0, -1);
-    return t + "...";
+  function planHeader(page, settings) {
+    var geo = geoFor(settings);
+    var family = fontById((settings && settings.font) || "patrick").family;
+    var L = headerLayout(page && page.header);
+    var slots = headerSlots(geo);
+    var title = fitProjectTitle(L.project, family, slots.midW, geo.projectFont || 20);
+    var headPx = geo.headFont || 13;
+    var y1 = geo.pad + 16;
+    var dateLines = L.date ? wrapLines(L.date, family, headPx, slots.leftW) : [];
+    var crewLines = L.crew ? wrapLines(L.crew, family, headPx, slots.leftW) : [];
+    var typeLines = L.surveyType ? wrapLines(L.surveyType, family, 11, slots.midW) : [];
+    var jobLines = L.jobNo ? wrapLines(L.jobNo, family, headPx, slots.rightW) : [];
+    var leftY = y1 + (dateLines.length + crewLines.length) * headPx * 1.2;
+    var midY = y1;
+    if (title.lines.length) midY += title.lines.length * title.font * 1.15;
+    if (typeLines.length) midY += 2 + typeLines.length * 11 * 1.15;
+    var rightY = y1 + jobLines.length * headPx * 1.2 + ((page && page.pageNo) ? headPx * 1.2 : 0);
+    var bottom = Math.max(leftY, midY, rightY) + 4;
+    return {
+      geo: geo, family: family, L: L, slots: slots, title: title, headPx: headPx, y1: y1,
+      dateLines: dateLines, crewLines: crewLines, typeLines: typeLines, jobLines: jobLines,
+      headerH: Math.max(geo.headerH, Math.ceil(bottom - geo.pad))
+    };
   }
-  function headerHtml(page) {
+  function rowsForHeader(geo, headerH) {
+    var body = geo.h - geo.pad * 2 - headerH - geo.footerH;
+    return Math.max(1, Math.floor(body / geo.rowH));
+  }
+
+  function headerHtml(page, settings) {
+    var geo = geoFor(settings);
+    var font = fontById((settings && settings.font) || "patrick");
     var L = headerLayout(page.header);
+    var midW = headerSlots(geo).midW;
+    var title = fitProjectTitle(L.project, font.family, midW, geo.projectFont || 20, 0.02);
     var html = '<div class="fb-head">';
     html += '<div class="fb-head-left">';
     if (L.date) html += '<div class="fb-h-date">' + escapeHtml(L.date) + "</div>";
     if (L.crew) html += '<div class="fb-h-crew">' + escapeHtml(L.crew) + "</div>";
     html += '</div><div class="fb-head-center">';
-    if (L.project) html += '<div class="fb-h-project">' + escapeHtml(L.project) + "</div>";
+    if (title.lines.length) {
+      html += '<div class="fb-h-project" style="font-size:' + title.font + 'px">' + title.lines.map(escapeHtml).join("<br>") + "</div>";
+    }
     if (L.surveyType) html += '<div class="fb-h-type">' + escapeHtml(L.surveyType) + "</div>";
     html += '</div><div class="fb-head-right">';
     if (L.jobNo) html += '<div class="fb-h-jobno">' + escapeHtml(L.jobNo) + "</div>";
@@ -220,34 +325,74 @@
     html += "</div></div>";
     return html;
   }
-  function drawHeader(ctx, page, W, s, inkFont, geo) {
-    geo = geo || geoFor();
+  function applyHeaderFit(el, page, settings) {
+    if (!el || !page || page.kind === "cover") return;
+    var geo = geoFor(settings);
+    var font = fontById((settings && settings.font) || "patrick");
     var L = headerLayout(page.header);
+    var center = el.querySelector(".fb-head-center");
+    var proj = el.querySelector(".fb-h-project");
+    if (proj && L.project && center) {
+      var midW = center.clientWidth || headerSlots(geo).midW;
+      if (midW > 8) {
+        var title = fitProjectTitle(L.project, font.family, midW, geo.projectFont || 20, 0.02);
+        proj.style.fontSize = title.font + "px";
+        proj.innerHTML = title.lines.map(escapeHtml).join("<br>");
+      }
+    }
+    var typ = el.querySelector(".fb-h-type");
+    if (typ && L.surveyType && center && center.clientWidth > 8) {
+      typ.innerHTML = wrapLines(L.surveyType, font.family, 11, center.clientWidth, "", 0.02).map(escapeHtml).join("<br>");
+    }
+    var head = el.querySelector(".fb-head");
+    if (head) {
+      var h = Math.max(geo.headerH, Math.ceil(head.getBoundingClientRect().height));
+      el.style.setProperty("--fb-header-h", h + "px");
+    }
+  }
+
+  function drawWrapped(ctx, lines, x, y, align, lineH) {
+    var i, xi = x;
+    ctx.textAlign = align || "left";
+    for (i = 0; i < lines.length; i++) ctx.fillText(lines[i], xi, y + i * lineH);
+    return y + lines.length * lineH;
+  }
+  function drawHeader(ctx, page, W, s, inkFont, geo, family, settings) {
+    var plan = planHeader(page, settings || { font: "patrick" });
+    geo = geo || plan.geo;
+    var L = plan.L;
     var leftX = geo.pad * s;
     var rightX = W - geo.pad * s;
     var midX = W / 2;
-    var colW = (W - geo.pad * 2 * s) / 3 - 4 * s;
-    var y1 = (geo.pad + 18) * s;
-    var y2 = (geo.pad + 36) * s;
-    inkFont(geo.headFont || 13);
+    var y1 = plan.y1 * s;
+    var headLH = plan.headPx * 1.2 * s;
+    var title = plan.title;
+    inkFont(plan.headPx);
     ctx.textAlign = "left";
-    if (L.date) ctx.fillText(fitHeadText(ctx, L.date, colW), leftX, y1);
-    if (L.crew) ctx.fillText(fitHeadText(ctx, L.crew, colW), leftX, y2);
+    var leftY = y1;
+    if (plan.dateLines.length) leftY = drawWrapped(ctx, plan.dateLines, leftX, leftY, "left", headLH);
+    if (plan.crewLines.length) leftY = drawWrapped(ctx, plan.crewLines, leftX, leftY, "left", headLH);
     ctx.textAlign = "center";
-    if (L.project) {
-      inkFont(geo.projectFont || 20);
-      ctx.fillText(fitHeadText(ctx, L.project, colW * 1.35), midX, y1 + 2 * s);
+    var midY = y1;
+    if (title.lines.length) {
+      inkFont(title.font, "600");
+      midY = drawWrapped(ctx, title.lines, midX, midY, "center", title.font * 1.15 * s);
     }
-    if (L.surveyType) {
+    if (plan.typeLines.length) {
       inkFont(11);
-      ctx.fillText(fitHeadText(ctx, L.surveyType, colW * 1.35), midX, y1 + 20 * s);
+      midY = drawWrapped(ctx, plan.typeLines, midX, midY + 2 * s, "center", 11 * 1.15 * s);
     }
     ctx.textAlign = "right";
-    inkFont(13);
+    inkFont(plan.headPx);
     var ry = y1;
-    if (L.jobNo) { ctx.fillText(fitHeadText(ctx, L.jobNo, colW), rightX, ry); ry += 16 * s; }
-    if (page.pageNo) ctx.fillText(String(page.pageNo), rightX, ry);
+    if (plan.jobLines.length) ry = drawWrapped(ctx, plan.jobLines, rightX, ry, "right", headLH);
+    if (page.pageNo) {
+      inkFont(plan.headPx);
+      ctx.textAlign = "right";
+      ctx.fillText(String(page.pageNo), rightX, ry);
+    }
     ctx.textAlign = "left";
+    return plan.headerH;
   }
 
   function pageEl(page, settings) {
@@ -278,7 +423,7 @@
       if (bits.length) html += '<div class="fb-cover-meta">' + bits.map(function (b) { return "<div>" + escapeHtml(b) + "</div>"; }).join("") + "</div>";
       html += "</div>";
     } else {
-      html += headerHtml(page);
+      html += headerHtml(page, settings);
       if (page.kind === "notes") {
         html += '<div class="fb-rule-body">';
         (page.rows || []).forEach(function (r) {
@@ -335,6 +480,7 @@
       var el = pageEl(pages[pi], settings);
       stage.appendChild(el);
       var page = pages[pi];
+      applyHeaderFit(el, page, settings);
       if (page.kind === "grid" && typeof loadImage === "function") {
         (page.items || []).forEach(function (it, ii) {
           if (!it.fileId && !(it.sketchObjects && it.sketchObjects.length)) return;
@@ -410,7 +556,8 @@
     }
     /* paper rules / grid */
     var gutterX = geo.pad * s + (W - geo.pad * 2 * s) * geo.gutter;
-    var headBottom = (geo.pad + geo.headerH) * s;
+    var usedHeaderH = page.headerH || planHeader(page, settings).headerH;
+    var headBottom = (geo.pad + usedHeaderH) * s;
     if (page.kind === "notes") {
       ctx.strokeStyle = paper.rule;
       ctx.lineWidth = Math.max(1, 0.8 * s);
@@ -447,7 +594,7 @@
       ctx.stroke();
     }
     /* header */
-    drawHeader(ctx, page, W, s, inkFont, geo);
+    drawHeader(ctx, page, W, s, inkFont, geo, font.family, settings);
     if (page.kind === "notes") {
       inkFont(geo.rowFont || 17);
       (page.rows || []).forEach(function (row, ri) {
@@ -564,6 +711,10 @@
     renderVisible: renderVisible,
     waitFonts: waitFonts,
     drawPageCanvas: drawPageCanvas,
-    exportPdf: exportPdf
+    exportPdf: exportPdf,
+    fitProjectTitle: fitProjectTitle,
+    wrapLines: wrapLines,
+    headerSlots: headerSlots,
+    planHeader: planHeader
   };
 })(window);
