@@ -36,6 +36,7 @@
   var activeJobId = "";
   var activeDayId = "";
   var toolsFrom = "menu";
+  var fieldFrom = "";
   var defaultEquipment = emptyEquipment();
 
   function $(id) { return document.getElementById(id); }
@@ -487,7 +488,10 @@
       activeDayId = dayId;
       applyJobFieldsToHeader(state.header, job);
       applyDayToUi();
-      if (!opts.stay) showView("field");
+      if (!opts.stay) {
+        fieldFrom = "";
+        showView(opts.view || "collect");
+      }
       return FNIdb.kvSet(ACTIVE_JOB_KEY, jobId).then(function () { return FNIdb.kvSet(ACTIVE_DAY_KEY, dayId); });
     }).catch(function () { toast("Could not open that day"); });
   }
@@ -607,6 +611,125 @@
   function startNewDay(job) {
     startOrContinueToday(job);
   }
+  function renderCollectHub() {
+    var job = findJob(activeJobId);
+    if ($("collectTitle")) $("collectTitle").textContent = "Collection";
+    if ($("collectHint")) {
+      var bits = [];
+      if (job) bits.push(jobTitle(job));
+      if (state && state.header && state.header.date) bits.push(state.header.date);
+      bits.push("Field Action still has setups, checks, sketches, and the rest.");
+      $("collectHint").textContent = bits.join(" · ");
+    }
+  }
+  function openMeasurePoint(existing) {
+    var ev = existing || null;
+    var f = (ev && ev.fields) || {};
+    var last = ev ? (ev.pointNo || "") : (bumpPoint(lastUsedPointNo()) || lastUsedPointNo() || "");
+    openOverlay("Measure Point", ev ? "Edit" : "Log");
+    $("ovBody").innerHTML = '<p class="hint">Log one point as entered. Nothing else is filled in. A photo is optional and uses the same stamp as other photos.</p><div class="grid g2">' +
+      fieldHtml("mpTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
+      fieldHtml("mpPt", "Point number", ev ? ev.pointNo : last, { ph: "Required", list: "ctrlList" }) +
+      fieldHtml("mpCode", "Code / description", f.code || ev && ev.code || f.description || "", { ph: "As entered", span: true }) +
+      fieldHtml("mpNotes", "Notes", ev ? ev.notes : "", { span: true, type: "textarea" }) +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpSavePhoto">Log and take picture</button><button type="button" class="btn btn-primary" id="mpSave">Log point</button>';
+    function saveMeasure(thenPhoto) {
+      var pt = String(($("mpPt") && $("mpPt").value) || "").trim();
+      if (!pt) { toast("Enter a point number"); return; }
+      var rec = ev || { id: uid(), type: "point_log", ts: isoNow(), fields: {} };
+      rec.type = "point_log";
+      rec.time = String(($("mpTime") && $("mpTime").value) || nowTime());
+      rec.pointNo = pt;
+      rec.notes = String(($("mpNotes") && $("mpNotes").value) || "").trim();
+      rec.fields = rec.fields || {};
+      rec.fields.code = String(($("mpCode") && $("mpCode").value) || "").trim();
+      if (!ev) state.events.push(rec);
+      state.currentPoint = pt;
+      scheduleSave();
+      renderTimeline();
+      closeOverlay();
+      toast("Point " + pt + " logged");
+      if (thenPhoto) openPhoto();
+    }
+    $("mpSave").onclick = function () { saveMeasure(false); };
+    $("mpSavePhoto").onclick = function () { saveMeasure(true); };
+  }
+  function openPointRange(existing) {
+    var ev = existing || null;
+    var f = (ev && ev.fields) || {};
+    openOverlay("Point Range", ev ? "Edit" : "TOPO POINTS");
+    $("ovBody").innerHTML = '<p class="hint">This records a range of numbers you declare as one Field Book line, not individual measured points. Nothing in the range is invented or measured for you.</p><div class="grid g2">' +
+      fieldHtml("prTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
+      fieldHtml("prStart", "Start", f.startPt || "", { ph: "e.g. 70000" }) +
+      fieldHtml("prEnd", "End", f.endPt || "", { ph: "e.g. 70054" }) +
+      fieldHtml("prRange", "Or type the range", (f.startPt && f.endPt) ? (f.startPt + "-" + f.endPt) : (f.range || ""), { ph: "70000-70054", span: true }) +
+      fieldHtml("prLabel", "Label", f.label || "TOPO POINTS", { ph: "TOPO POINTS", span: true }) +
+      fieldHtml("prNotes", "Notes", ev ? ev.notes : "", { span: true, type: "textarea" }) +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn" id="prSavePhoto">Log and add photo</button><button type="button" class="btn btn-primary" id="prSave">Log range</button>';
+    function saveRange(thenPhoto) {
+      var parsed = parsePointRange(($("prStart") && $("prStart").value) || "", ($("prEnd") && $("prEnd").value) || "", ($("prRange") && $("prRange").value) || "");
+      if (parsed.error) { toast(parsed.error); return; }
+      if (parsed.count >= 200) {
+        if (!confirm("This range is " + parsed.count + " numbers (" + parsed.range + "). It will be recorded as one line, not " + parsed.count + " measured points. Continue?")) return;
+      }
+      var label = String(($("prLabel") && $("prLabel").value) || "").trim() || "TOPO POINTS";
+      var rec = ev || { id: uid(), type: "point_range", ts: isoNow(), fields: {} };
+      rec.type = "point_range";
+      rec.time = String(($("prTime") && $("prTime").value) || nowTime());
+      rec.notes = String(($("prNotes") && $("prNotes").value) || "").trim();
+      rec.pointNo = "";
+      rec.fields = rec.fields || {};
+      rec.fields.startPt = parsed.start;
+      rec.fields.endPt = parsed.end;
+      rec.fields.range = parsed.range;
+      rec.fields.label = label;
+      rec.fields.count = parsed.count;
+      if (!ev) state.events.push(rec);
+      scheduleSave();
+      renderTimeline();
+      closeOverlay();
+      toast(parsed.range + " " + label + " — one line");
+      if (thenPhoto) {
+        openPhoto(null, parsed.range);
+      }
+    }
+    $("prSave").onclick = function () { saveRange(false); };
+    $("prSavePhoto").onclick = function () { saveRange(true); };
+  }
+  function openStakeout(existing) {
+    var ev = existing || null;
+    var f = (ev && ev.fields) || {};
+    openOverlay("Stakeout", ev ? "Edit" : "As entered");
+    $("ovBody").innerHTML = '<p class="hint">The code and the three values are written on the Field Book exactly as you type them. Nothing is computed or renamed.</p><div class="grid g2">' +
+      fieldHtml("soTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
+      fieldHtml("soCode", "Code", f.codeLine || "", { ph: "CHK / 70010", span: true }) +
+      fieldHtml("soN", "Northing =", f.northing || "", { ph: "As entered", len: true, span: true }) +
+      fieldHtml("soE", "Easting =", f.easting || "", { ph: "As entered", len: true, span: true }) +
+      fieldHtml("soV", "Vertical distance =", f.verticalDistance || "", { ph: "As entered", len: true, span: true }) +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="soSave">Save stakeout</button>';
+    $("soSave").onclick = function () {
+      var code = String(($("soCode") && $("soCode").value) || "").trim();
+      if (!code) { toast("Enter the code line"); return; }
+      var rec = ev || { id: uid(), type: "stakeout", ts: isoNow(), fields: {} };
+      rec.type = "stakeout";
+      rec.time = String(($("soTime") && $("soTime").value) || nowTime());
+      rec.fields = rec.fields || {};
+      rec.fields.codeLine = code;
+      rec.fields.northing = String(($("soN") && $("soN").value) || "").trim();
+      rec.fields.easting = String(($("soE") && $("soE").value) || "").trim();
+      rec.fields.verticalDistance = String(($("soV") && $("soV").value) || "").trim();
+      rec.notes = "";
+      if (!ev) state.events.push(rec);
+      scheduleSave();
+      renderTimeline();
+      closeOverlay();
+      toast("Stakeout logged as entered");
+    };
+  }
+
   function equipmentFieldsHtml(equip, prefix) {
     equip = equip || emptyEquipment();
     prefix = prefix || "def";
@@ -818,6 +941,8 @@
     if (ev.type === "ts_setup") return tsSummary(ev) || "";
     if (ev.type === "field_collection") return collectionSummary(ev);
     if (ev.type === "stake_point") return stakeSummary(ev);
+    if (ev.type === "stakeout") return stakeoutSummary(ev);
+    if (ev.type === "point_range") return pointRangeSummary(ev);
     if (ev.type === "photo") return [ev.filename || "", ev.fields && ev.fields.photoMode, ev.fields && ev.fields.part].filter(Boolean).join(" ");
     return "";
   }
@@ -847,6 +972,47 @@
     if (String(f.dOff || "").trim()) parts.push("dOff " + f.dOff);
     return parts.join(" · ");
   }
+  function stakeoutSummary(ev) {
+    var f = (ev && ev.fields) || {};
+    var parts = [];
+    if (String(f.codeLine || ev.notes || "").trim()) parts.push(String(f.codeLine || ev.notes || "").trim());
+    if (String(f.northing || "").trim()) parts.push("Northing = " + String(f.northing).trim());
+    if (String(f.easting || "").trim()) parts.push("Easting = " + String(f.easting).trim());
+    if (String(f.verticalDistance || "").trim()) parts.push("Vertical distance = " + String(f.verticalDistance).trim());
+    return parts.join(" · ");
+  }
+  function pointRangeText(ev) {
+    var f = (ev && ev.fields) || {};
+    var a = String(f.startPt || "").trim();
+    var b = String(f.endPt || "").trim();
+    if (a && b) return a + "-" + b;
+    return String(f.range || ev.pointNo || "").trim();
+  }
+  function pointRangeSummary(ev) {
+    var f = (ev && ev.fields) || {};
+    var label = String(f.label || ev.notes || "TOPO POINTS").trim() || "TOPO POINTS";
+    var rng = pointRangeText(ev);
+    return rng ? (rng + " " + label) : label;
+  }
+  function parsePointRange(start, end, combined) {
+    var a = String(start || "").trim();
+    var b = String(end || "").trim();
+    var comb = String(combined || "").trim();
+    if (comb && (!a || !b)) {
+      var m = comb.match(/^(.+?)\s*[-–—]\s*(.+)$/);
+      if (!m) return { error: "Enter a range like 70000-70054" };
+      a = m[1].trim();
+      b = m[2].trim();
+    }
+    if (!a || !b) return { error: "Enter a start and end point number" };
+    if (!/^-?\d+$/.test(a) || !/^-?\d+$/.test(b)) return { error: "Start and end must be whole numbers as you declare them" };
+    var na = Number(a), nb = Number(b);
+    if (nb < na) return { error: "End must be the same as or after the start" };
+    var count = nb - na + 1;
+    if (count > 10000) return { error: "That range is " + count + " numbers. Check the start and end — it will not be logged." };
+    return { start: a, end: b, count: count, range: a + "-" + b };
+  }
+
   function bumpPoint(pt) {
     var s = String(pt || "").trim();
     if (/^\d+$/.test(s)) return String(Number(s) + 1);
@@ -1179,7 +1345,7 @@
   }
   function openToolsFromDay() {
     closeFab();
-    toolsFrom = "day";
+    toolsFrom = (currentView === "collect" || fieldFrom === "collect") ? "collect" : "day";
     showView("tools");
   }
   function openToolsFromJob() {
@@ -1252,7 +1418,7 @@
     else if (action === "manhole") showView("manhole");
     else if (action === "bs") openBsCheck();
     else if (action === "tools") openToolsFromDay();
-    else if (action === "fieldbook") openFieldBook("field");
+    else if (action === "fieldbook") openFieldBook(currentView === "collect" ? "collect" : "field");
     else if (action === "navigate") openNavigate();
   }
   function bindFab() {
@@ -1272,7 +1438,8 @@
     if (currentView === "books" || currentView === "scan") { showView("menu"); return; }
     if (currentView === "maps") { showView(toolsFrom === "io" ? "io" : "tools"); return; }
     if (currentView === "tools") {
-      if (toolsFrom === "day" && activeJobId) showView("field");
+      if (toolsFrom === "collect" && activeJobId) showView("collect");
+      else if (toolsFrom === "day" && activeJobId) showView("field");
       else if (toolsFrom === "job" && activeJobId) showView("job");
       else showView("menu");
       return;
@@ -1280,6 +1447,11 @@
     if (currentView === "control" || currentView === "reports") {
       if (activeJobId && toolsFrom === "io") { showView("io"); return; }
     }
+    if ((currentView === "field" || currentView === "level" || currentView === "daily" || currentView === "manhole" || currentView === "control" || currentView === "reports") && fieldFrom === "collect") {
+      showView("collect");
+      return;
+    }
+    if (currentView === "collect") { showView("job"); return; }
     if (currentView === "io" || currentView === "days") { showView("job"); return; }
     if (currentView === "job") { showView("open"); return; }
     if (currentView === "open") { showView("menu"); return; }
@@ -1289,7 +1461,7 @@
 
   function showView(name) {
     currentView = name;
-    ["menu", "open", "job", "days", "io", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "books"].forEach(function (v) {
+    ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "books"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -1302,11 +1474,15 @@
       else if (name === "open") backLab = "Home";
       else if (name === "scan") backLab = "Home";
       else if (name === "days" || name === "io") backLab = "Project";
+      else if (name === "collect") backLab = "Project";
+      else if (name === "field" && fieldFrom === "collect") backLab = "Collection";
       else if (name === "fieldbook" && (fieldbookFrom === "books" || fieldbookMode === "month")) backLab = "Field Books";
       else if (name === "fieldbook" && fieldbookFrom === "reports") backLab = "Reports";
       else if (name === "fieldbook" && fieldbookFrom === "job") backLab = "Days";
       else if (name === "fieldbook" && fieldbookFrom === "io") backLab = "Imports";
+      else if (name === "fieldbook" && fieldbookFrom === "collect") backLab = "Collection";
       else if (toDay) backLab = "Back to day";
+      else if (name === "tools" && toolsFrom === "collect") backLab = "Collection";
       else if (name === "tools" && toolsFrom === "job") backLab = "Project";
       else if (name === "tools" || name === "job") backLab = (name === "job" ? "Projects" : "Home");
       else backLab = activeJobId ? "Project" : "Home";
@@ -1326,6 +1502,7 @@
     if (name === "job") { updateMenuLine(); renderProjectHub(); }
     if (name === "days") renderJobDays();
     if (name === "io") renderProjectIO();
+    if (name === "collect") renderCollectHub();
     if (name === "books") renderBooksShelf();
     updateFab();
   }
@@ -1698,6 +1875,8 @@
     if (type === "jxl") return "Imported from JXL";
     if (type === "field_collection") return "Field collection";
     if (type === "stake_point") return "Stake point";
+    if (type === "stakeout") return "Stakeout";
+    if (type === "point_range") return "Point range";
     return type || "Event";
   }
   function eventPoint(ev) {
@@ -1763,6 +1942,8 @@
         else if (ev.type === "bs_check") openBsCheck(ev);
         else if (ev.type === "field_collection") openCollection(ev);
         else if (ev.type === "stake_point") openStake(ev);
+        else if (ev.type === "stakeout") openStakeout(ev);
+        else if (ev.type === "point_range") openPointRange(ev);
         else openEventEditor(ev);
       });
       if (del) del.addEventListener("click", function () {
@@ -2099,7 +2280,8 @@
     var evs = state.events || [];
     for (var i = evs.length - 1; i >= 0; i--) {
       var ev = evs[i];
-      if (ev && ev.pointNo) return String(ev.pointNo);
+      if (ev && ev.type === "point_range") continue;
+      if (ev && ev.pointNo && !/^\d+\s*-\s*\d+$/.test(String(ev.pointNo))) return String(ev.pointNo);
       if (ev && ev.type === "sketch" && ev.fields && Array.isArray(ev.fields.sketchObjects)) {
         var objs = ev.fields.sketchObjects;
         for (var j = objs.length - 1; j >= 0; j--) {
@@ -3058,14 +3240,14 @@
     });
   }
 
-  function openPhoto(existing) {
+  function openPhoto(existing, presetPt) {
     if (existing && existing.fields && (existing.fields.photoMode === "pole" || existing.fields.photoMode === "monument")) {
       openGuidedPhoto(existing.fields.photoMode, existing.fields.setId);
       return;
     }
     if (!existing) {
       openOverlay("Photo", "Point number");
-      var last = lastUsedPointNo();
+      var last = presetPt || lastUsedPointNo();
       $("ovBody").innerHTML = '<p class="hint">Enter the point number first. The photo is named from it (1045_1.jpg, 1045_2.jpg, …). The last point used is filled in when there is one — nothing is invented.</p>' +
         fieldHtml("pPromptPt", "Point number", last, { ph: "e.g. 1045", list: "ctrlList", span: true });
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="pPromptGo">Continue</button>';
@@ -7819,6 +8001,11 @@
     };
   }
   function fieldBookLeft(ev) {
+    if (ev && ev.type === "point_range") {
+      var tm = ev.time ? String(ev.time) : "";
+      return /^\d{2}:\d{2}/.test(tm) ? tm.slice(0, 5) : "";
+    }
+    if (ev && ev.type === "stakeout") return "";
     var pt = eventPoint(ev);
     if (pt) return pt;
     var tm = ev && ev.time ? String(ev.time) : "";
@@ -7857,6 +8044,14 @@
     if (isPointLogEntry(ev)) {
       var desc = enteredPointDescription(ev);
       if (desc) parts.push(desc);
+    } else if (ev.type === "point_range") {
+      parts.push(pointRangeSummary(ev));
+    } else if (ev.type === "stakeout") {
+      var sf = ev.fields || {};
+      if (String(sf.codeLine || "").trim()) parts.push(String(sf.codeLine).trim());
+      if (String(sf.northing || "").trim()) parts.push("Northing = " + String(sf.northing).trim());
+      if (String(sf.easting || "").trim()) parts.push("Easting = " + String(sf.easting).trim());
+      if (String(sf.verticalDistance || "").trim()) parts.push("Vertical distance = " + String(sf.verticalDistance).trim());
     } else if (ev.type === "bs_check" || ev.type === "rover_check") {
       var pt = eventPoint(ev);
       parts.push(pt ? ("CHK/" + pt) : "CHK");
@@ -7881,18 +8076,31 @@
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
       return String(eventTime(a)).localeCompare(String(eventTime(b)));
     });
-    return evs.map(function (ev) {
+    var items = [];
+    evs.forEach(function (ev) {
       var left = fieldBookLeft(ev);
       var right = fieldBookRight(ev);
+      if (ev.type === "stakeout") {
+        var sf = ev.fields || {};
+        var code = String(sf.codeLine || "").trim();
+        if (code) items.push({ kind: "line", left: ev.time ? String(ev.time).slice(0, 5) : "", right: code });
+        if (String(sf.northing || "").trim()) items.push({ kind: "line", left: "", right: "Northing = " + String(sf.northing).trim() });
+        if (String(sf.easting || "").trim()) items.push({ kind: "line", left: "", right: "Easting = " + String(sf.easting).trim() });
+        if (String(sf.verticalDistance || "").trim()) items.push({ kind: "line", left: "", right: "Vertical distance = " + String(sf.verticalDistance).trim() });
+        return;
+      }
       if (ev.type === "sketch") {
         var objs = ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
-        return { kind: (ev.fileId || (objs && objs.length)) ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "", sketchObjects: objs, media: "sketch" };
+        items.push({ kind: (ev.fileId || (objs && objs.length)) ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "", sketchObjects: objs, media: "sketch" });
+        return;
       }
       if (ev.type === "photo") {
-        return { kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: "", caption: ev.notes || "", fileId: ev.fileId || "" };
+        items.push({ kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: "", caption: ev.notes || "", fileId: ev.fileId || "" });
+        return;
       }
-      return { kind: "line", left: left, right: right };
+      items.push({ kind: "line", left: left, right: right });
     });
+    return items;
   }
   function revokeFieldBookUrls() {
     fieldbookObjectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
@@ -8210,6 +8418,8 @@
     if (fieldbookFrom === "books" || fieldbookMode === "month") dest = "books";
     else if (fieldbookFrom === "reports") dest = "reports";
     else if (fieldbookFrom === "job") dest = "job";
+    else if (fieldbookFrom === "io") dest = "io";
+    else if (fieldbookFrom === "collect") dest = "collect";
     else dest = "field";
     fieldbookMode = "day";
     showView(dest);
@@ -8639,6 +8849,11 @@
     if ($("ioFieldBook")) $("ioFieldBook").addEventListener("click", function () { ioEnsureThen(function () { openFieldBook("io"); }); });
     if ($("ioExportZip")) $("ioExportZip").addEventListener("click", function () { ioEnsureThen(function () { openFinishDay(); }); });
     if ($("ioReports")) $("ioReports").addEventListener("click", function () { ioEnsureThen(function () { toolsFrom = "io"; showView("reports"); }); });
+    if ($("btnMeasurePoint")) $("btnMeasurePoint").addEventListener("click", function () { openMeasurePoint(); });
+    if ($("btnPointRange")) $("btnPointRange").addEventListener("click", function () { openPointRange(); });
+    if ($("btnStakeout")) $("btnStakeout").addEventListener("click", function () { openStakeout(); });
+    if ($("btnCollectFieldBook")) $("btnCollectFieldBook").addEventListener("click", function () { openFieldBook("collect"); });
+    if ($("btnCollectDayInfo")) $("btnCollectDayInfo").addEventListener("click", function () { fieldFrom = "collect"; showView("field"); });
     if ($("surveyType")) $("surveyType").addEventListener("change", function () { syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap"); });
     if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
@@ -8845,7 +9060,14 @@
         jobsList: function () { return jobsList.slice(); },
         daysFor: function (jobId) { return (daysByJob[jobId] || []).slice(); },
         pkgRootName: pkgRootName,
-        createJob: createJob
+        createJob: createJob,
+        openMeasurePoint: openMeasurePoint,
+        openPointRange: openPointRange,
+        openStakeout: openStakeout,
+        parsePointRange: parsePointRange,
+        fieldBookItems: fieldBookItems,
+        fieldBookLeft: fieldBookLeft,
+        fieldBookRight: fieldBookRight
       };
     }
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
