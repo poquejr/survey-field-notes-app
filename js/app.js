@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 45;
+  var APP_VERSION = 46;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -6528,6 +6528,7 @@
         return '<button type="button" class="btn sk-tool" data-sktool="' + t[0] + '">' + t[1] + "</button>";
       }).join("") +
       '<button type="button" class="btn sk-tool" id="skUndo">Undo</button>' +
+      '<button type="button" class="btn sk-tool" id="skRedo">Redo</button>' +
       '<button type="button" class="btn sk-tool" id="skClear">Clear</button>' +
       '<div class="sk-size-wrap">' +
         '<button type="button" class="btn sk-tool" id="skSizeBtn" aria-haspopup="true" aria-expanded="false" title="Symbol, line, and label size">Size</button>' +
@@ -6543,6 +6544,7 @@
       "</div>";
     toolsHtml += '<div class="sk-mode-row" id="skModeRow">' +
       '<span class="sk-mode-lab" id="skModeLab">Select</span>' +
+      '<button type="button" class="btn btn-sm sk-tool hidden" id="skSelectAll">Select all</button>' +
       '<button type="button" class="btn btn-sm sk-tool hidden" id="skDone">Done</button>' +
       '<label class="sk-keep hidden" id="skKeepPlacingWrap"><input type="checkbox" id="skKeepPlacing"> Keep placing</label>' +
       "</div>";
@@ -6570,6 +6572,8 @@
       '<button type="button" class="btn sk-tool" id="skSelEdit">Edit</button>' +
       '<button type="button" class="btn sk-tool" id="skSelDelete">Delete</button>' +
       '<span class="sk-rotate-lab hidden" id="skRotateLab">Rotate</span>' +
+      '<button type="button" class="btn sk-tool hidden" id="skRot90" title="Rotate the selection 90 degrees">90°</button>' +
+      '<button type="button" class="btn sk-tool hidden" id="skRot15" title="Snap rotation to 15 degrees">15°</button>' +
       '<button type="button" class="btn sk-tool hidden" id="skRotSnap" title="Hold this on, or long-press the handle, to snap to 45 degrees">45°</button>' +
       '<button type="button" class="btn sk-tool hidden" id="skRotReset" title="Reset rotation">Reset</button>' +
       '<button type="button" class="btn sk-tool hidden" id="skRotAlign" title="Align the symbol to a nearby line">Align to line</button>' +
@@ -6620,6 +6624,11 @@
     var guyStyle = "anchor";
     var markRemoved = false;
     var selected = null;
+    var selection = [];
+    var marquee = null;
+    var snap15 = false;
+    var undoStack = [];
+    var redoStack = [];
     var rotDrag = null;
     var moveDrag = null;
     var selectCandidate = null;
@@ -6648,6 +6657,7 @@
       var fromW = canvas.width, fromH = canvas.height;
       var sz = sketchPageSizeOf(next, next === orientation ? ev : null);
       if (remap && (fromW !== sz.w || fromH !== sz.h) && (objects.length || current)) {
+        pushUndo();
         objects = transformSketchObjects(objects, fromW, fromH, sz.w, sz.h);
         if (current) current = transformSketchObject(current, Math.min(sz.w / fromW, sz.h / fromH), (sz.w - fromW * Math.min(sz.w / fromW, sz.h / fromH)) / 2, (sz.h - fromH * Math.min(sz.w / fromW, sz.h / fromH)) / 2);
         selected = null;
@@ -6755,7 +6765,8 @@
         lab.textContent = sketchToolLabel();
         lab.setAttribute("data-mode", tool);
       }
-      if ($("skDone")) $("skDone").classList.toggle("hidden", tool === "select");
+      if ($("skDone")) $("skDone").classList.toggle("hidden", tool === "select" && !selection.length);
+      if ($("skSelectAll")) $("skSelectAll").classList.toggle("hidden", tool !== "select");
       if ($("skKeepPlacingWrap")) $("skKeepPlacingWrap").classList.toggle("hidden", tool !== "symbol");
       syncSketchHighlights();
     }
@@ -6824,7 +6835,11 @@
         else if (current) drawSketchObject(ctx, current);
         if (hover) ghost(hover);
         objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
-        if (selected && !exportMode) drawSelectChrome(ctx, selected);
+        if (!exportMode) {
+          if (selection.length) drawGroupChrome(ctx);
+          else if (selected) drawSelectChrome(ctx, selected);
+          if (marquee) drawMarquee(ctx, marquee);
+        }
         ctx.restore();
       });
     }
@@ -6934,7 +6949,251 @@
         (o.points || []).forEach(function (pt) { pt.x += dx; pt.y += dy; });
       }
     }
-    function drawSelectChrome(ctx, obj) {
+    function cloneSketchObjects(list) {
+      return (list || []).map(function (o) { return stripSketchMeta(o); });
+    }
+    function pushUndo() {
+      undoStack.push(cloneSketchObjects(objects));
+      if (undoStack.length > 50) undoStack.shift();
+      redoStack = [];
+    }
+    function restoreSketchObjects(list) {
+      objects = cloneSketchObjects(list);
+      selection = [];
+      selected = null;
+      marquee = null;
+      syncRotateBar();
+      redraw();
+    }
+    function undoSketchEdit() {
+      if (!undoStack.length) { toast("Nothing to undo"); return; }
+      redoStack.push(cloneSketchObjects(objects));
+      restoreSketchObjects(undoStack.pop());
+    }
+    function redoSketchEdit() {
+      if (!redoStack.length) { toast("Nothing to redo"); return; }
+      undoStack.push(cloneSketchObjects(objects));
+      restoreSketchObjects(redoStack.pop());
+    }
+    function isSelected(obj) {
+      var i;
+      for (i = 0; i < selection.length; i++) if (selection[i] === obj) return true;
+      return false;
+    }
+    function normRect(r) {
+      return {
+        x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1),
+        x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1)
+      };
+    }
+    function pointInRect(x, y, r) {
+      var b = normRect(r);
+      return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
+    }
+    function segsHit(ax, ay, bx, by, cx, cy, dx, dy) {
+      var den = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+      if (Math.abs(den) < 1e-8) return false;
+      var t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / den;
+      var u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / den;
+      return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+    }
+    function segHitsRect(x1, y1, x2, y2, r) {
+      var b = normRect(r);
+      if (pointInRect(x1, y1, b) || pointInRect(x2, y2, b)) return true;
+      return segsHit(x1, y1, x2, y2, b.x0, b.y0, b.x1, b.y0) ||
+        segsHit(x1, y1, x2, y2, b.x1, b.y0, b.x1, b.y1) ||
+        segsHit(x1, y1, x2, y2, b.x1, b.y1, b.x0, b.y1) ||
+        segsHit(x1, y1, x2, y2, b.x0, b.y1, b.x0, b.y0);
+    }
+    function objectBounds(o) {
+      if (!o) return { x: 0, y: 0, w: 0, h: 0 };
+      var pad, minx, miny, maxx, maxy;
+      if (o.type === "symbol") {
+        pad = (o.size || 18) + 10;
+        return { x: (o.x || 0) - pad, y: (o.y || 0) - pad, w: pad * 2, h: pad * 2 };
+      }
+      if (o.type === "circle") {
+        pad = (o.r || 0) + 6;
+        return { x: (o.x || 0) - pad, y: (o.y || 0) - pad, w: pad * 2, h: pad * 2 };
+      }
+      if (o.type === "text") {
+        var tw = Math.max(40, String(o.text || o.label || "").length * 10);
+        return { x: (o.x || 0) - 8, y: (o.y || 0) - 18, w: tw + 16, h: 26 };
+      }
+      if (o.type === "line" || o.type === "guy") {
+        minx = Math.min(o.x1, o.x2); maxx = Math.max(o.x1, o.x2);
+        miny = Math.min(o.y1, o.y2); maxy = Math.max(o.y1, o.y2);
+        return { x: minx - 4, y: miny - 4, w: Math.max(8, maxx - minx + 8), h: Math.max(8, maxy - miny + 8) };
+      }
+      if (o.type === "stroke" || o.type === "erase") {
+        var pts = o.points || [];
+        if (!pts.length) return { x: 0, y: 0, w: 0, h: 0 };
+        minx = maxx = pts[0].x; miny = maxy = pts[0].y;
+        pts.forEach(function (pt) {
+          if (pt.x < minx) minx = pt.x; if (pt.x > maxx) maxx = pt.x;
+          if (pt.y < miny) miny = pt.y; if (pt.y > maxy) maxy = pt.y;
+        });
+        return { x: minx - 4, y: miny - 4, w: Math.max(8, maxx - minx + 8), h: Math.max(8, maxy - miny + 8) };
+      }
+      return { x: (o.x || 0) - 8, y: (o.y || 0) - 8, w: 16, h: 16 };
+    }
+    function objectTouchesRect(o, r) {
+      if (!o || o.type === "erase") return false;
+      if (o.type === "line" || o.type === "guy") return segHitsRect(o.x1, o.y1, o.x2, o.y2, r);
+      if (o.type === "stroke") {
+        var pts = o.points || [], i;
+        if (pts.some(function (pt) { return pointInRect(pt.x, pt.y, r); })) return true;
+        for (i = 1; i < pts.length; i++) {
+          if (segHitsRect(pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, r)) return true;
+        }
+        return false;
+      }
+      if (o.type === "symbol" || o.type === "text" || o.type === "circle") {
+        if (pointInRect(o.x || 0, o.y || 0, r)) return true;
+      }
+      var b = objectBounds(o);
+      var box = { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h };
+      var q = normRect(r);
+      return !(box.x1 < q.x0 || box.x0 > q.x1 || box.y1 < q.y0 || box.y0 > q.y1);
+    }
+    function objectsInRect(r) {
+      return objects.filter(function (o) { return objectTouchesRect(o, r); });
+    }
+    function selectionBounds() {
+      var i, b, minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      for (i = 0; i < selection.length; i++) {
+        b = objectBounds(selection[i]);
+        if (b.x < minx) minx = b.x;
+        if (b.y < miny) miny = b.y;
+        if (b.x + b.w > maxx) maxx = b.x + b.w;
+        if (b.y + b.h > maxy) maxy = b.y + b.h;
+      }
+      if (!isFinite(minx)) return { x: 0, y: 0, w: 0, h: 0 };
+      return { x: minx, y: miny, w: maxx - minx, h: maxy - miny };
+    }
+    function selectionCenter() {
+      var b = selectionBounds();
+      return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    }
+    function translateSelection(dx, dy) {
+      selection.forEach(function (o) { translateObject(o, dx, dy); });
+    }
+    function rotateObjectAround(o, cx, cy, deg) {
+      if (!o || !deg) return;
+      var rad = deg * Math.PI / 180;
+      function rp(x, y) {
+        var dx = x - cx, dy = y - cy;
+        return { x: cx + dx * Math.cos(rad) - dy * Math.sin(rad), y: cy + dx * Math.sin(rad) + dy * Math.cos(rad) };
+      }
+      var p, q, pts, i;
+      if (o.type === "symbol" || o.type === "text" || o.type === "circle") {
+        p = rp(o.x || 0, o.y || 0);
+        o.x = p.x; o.y = p.y;
+        if (o.type === "symbol") o.angle = normalizeDeg((o.angle || 0) + deg);
+        if (o.labelDx != null || o.labelDy != null) {
+          q = { x: o.labelDx || 0, y: o.labelDy || 0 };
+          o.labelDx = q.x * Math.cos(rad) - q.y * Math.sin(rad);
+          o.labelDy = q.x * Math.sin(rad) + q.y * Math.cos(rad);
+        }
+      } else if (o.type === "line" || o.type === "guy") {
+        p = rp(o.x1, o.y1); q = rp(o.x2, o.y2);
+        o.x1 = p.x; o.y1 = p.y; o.x2 = q.x; o.y2 = q.y;
+      } else if (o.type === "stroke" || o.type === "erase") {
+        pts = o.points || [];
+        for (i = 0; i < pts.length; i++) {
+          p = rp(pts[i].x, pts[i].y);
+          pts[i].x = p.x; pts[i].y = p.y;
+        }
+      }
+    }
+    function rotateSelection(deg) {
+      if (!selection.length || !deg) return;
+      var c = selectionCenter();
+      selection.forEach(function (o) { rotateObjectAround(o, c.x, c.y, deg); });
+    }
+    function clampSelectionToCanvas() {
+      if (!selection.length) return false;
+      var b = selectionBounds(), dx = 0, dy = 0, pad = 4;
+      var W = canvas.width, H = canvas.height;
+      if (b.x < pad) dx = pad - b.x;
+      if (b.y < pad) dy = pad - b.y;
+      if (b.x + b.w > W - pad) dx = Math.min(dx, (W - pad) - (b.x + b.w));
+      if (b.y + b.h > H - pad) dy = Math.min(dy, (H - pad) - (b.y + b.h));
+      /* If both sides overflow (group larger than canvas), prefer keeping the origin inside. */
+      if (b.w > W - pad * 2) dx = pad - b.x;
+      if (b.h > H - pad * 2) dy = pad - b.y;
+      if (dx || dy) {
+        translateSelection(dx, dy);
+        return true;
+      }
+      return false;
+    }
+    function groupHandlePos() {
+      if (!selection.length) return null;
+      var c = selectionCenter();
+      var b = selectionBounds();
+      return { x: c.x, y: b.y - 24, cx: c.x, cy: c.y };
+    }
+    function groupHandleAtPoint(p, reach) {
+      var h = groupHandlePos();
+      if (!h || !p) return null;
+      if (Math.hypot((p.x || 0) - h.x, (p.y || 0) - h.y) <= (reach || 20)) return h;
+      return null;
+    }
+    function selectObjects(list) {
+      selection = (list || []).filter(function (o) { return o && o.type !== "erase"; });
+      selected = selection.length ? selection[selection.length - 1] : null;
+      syncRotateBar();
+      redraw();
+    }
+    function selectAllSketch() {
+      selectObjects(objects.slice());
+    }
+    function drawMarquee(ctx, r) {
+      if (!r) return;
+      var b = normRect(r);
+      ctx.save();
+      ctx.strokeStyle = "#1d3b70";
+      ctx.fillStyle = "rgba(29,59,112,0.12)";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 3]);
+      ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      ctx.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0);
+      ctx.restore();
+    }
+    function drawGroupChrome(ctx) {
+      if (!selection.length) return;
+      var b = selectionBounds();
+      var h = groupHandlePos();
+      var c = selectionCenter();
+      ctx.save();
+      ctx.strokeStyle = "#1d3b70";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
+      ctx.setLineDash([]);
+      if (h) {
+        ctx.beginPath();
+        ctx.moveTo(c.x, c.y);
+        ctx.lineTo(h.x, h.y);
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 11, 0, Math.PI * 2);
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+        ctx.strokeStyle = "#1d3b70";
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, 5, -0.9, Math.PI + 0.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+      selection.forEach(function (o) { drawSelectChrome(ctx, o, true); });
+    }
+    function drawSelectChrome(ctx, obj, asGroupItem) {
       if (!obj) return;
       ctx.save();
       ctx.strokeStyle = "#1d3b70";
@@ -6945,7 +7204,7 @@
         ctx.arc(obj.x, obj.y, (obj.size || 18) + 10, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
-        drawRotateChrome(ctx, obj);
+        if (!asGroupItem && selection.length <= 1) drawRotateChrome(ctx, obj);
         return;
       }
       if (obj.type === "line" || obj.type === "guy") {
@@ -6969,26 +7228,41 @@
       }
       ctx.restore();
     }
-    function selectSymbol(obj) {
-      selected = obj || null;
+    function selectSymbol(obj, add) {
+      if (!obj) { clearSelection(); return; }
+      if (add) {
+        if (!isSelected(obj)) selection.push(obj);
+        selected = obj;
+      } else {
+        selection = [obj];
+        selected = obj;
+      }
       syncRotateBar();
       redraw();
     }
     function clearSelection() {
       selected = null;
+      selection = [];
       rotDrag = null;
       moveDrag = null;
       selectCandidate = null;
+      marquee = null;
       syncRotateBar();
     }
     function syncRotateBar() {
       var bar = $("skSelectBar") || $("skRotateBar");
       if (!bar) return;
-      var on = !!selected;
+      var n = selection.length;
+      var on = n > 0;
       bar.classList.toggle("hidden", !on);
-      var isSym = !!(selected && isPointSymbol(selected));
-      var canEdit = isSym || (selected && selected.type === "text");
+      var isSym = n === 1 && !!(selected && isPointSymbol(selected));
+      var canEdit = n === 1 && (isSym || (selected && selected.type === "text"));
       if ($("skSelEdit")) $("skSelEdit").classList.toggle("hidden", !canEdit);
+      if ($("skSelMove")) $("skSelMove").classList.toggle("hidden", !on);
+      ["skRot90", "skRot15"].forEach(function (id) {
+        if ($(id)) $(id).classList.toggle("hidden", !on);
+      });
+      if ($("skRot15")) $("skRot15").classList.toggle("on", snap15);
       ["skRotSnap", "skRotReset", "skRotateLab", "skRotNotes"].forEach(function (id) {
         if ($(id)) $(id).classList.toggle("hidden", !isSym);
       });
@@ -6997,7 +7271,8 @@
       if (align) align.classList.toggle("hidden", !(isSym && nearbyLine(selected)));
       if ($("skSelectLab")) {
         var name = "Selected";
-        if (isSym) {
+        if (n > 1) name = n + " selected";
+        else if (isSym) {
           var it = sketchItemById(selected.kind);
           name = (it && it.label) || "Symbol";
         } else if (selected) {
@@ -7005,10 +7280,13 @@
         }
         $("skSelectLab").textContent = name;
       }
+      if ($("skDone")) $("skDone").classList.toggle("hidden", !(tool !== "select" || n > 0));
+      if ($("skSelectAll")) $("skSelectAll").classList.toggle("hidden", tool !== "select");
     }
     function deleteSelected() {
-      if (!selected) return;
-      objects = objects.filter(function (o) { return o !== selected; });
+      if (!selection.length) return;
+      pushUndo();
+      objects = objects.filter(function (o) { return !isSelected(o); });
       clearSelection();
       redraw();
     }
@@ -7140,6 +7418,7 @@
       editTarget = null;
       pressStart = null;
       var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved, angle: 0 });
+      pushUndo();
       objects.push(s);
       sketchRemember(symbolKind);
       if (!keepPlacing) {
@@ -7159,10 +7438,27 @@
       pressStart = p;
       editTarget = null;
       selectCandidate = null;
+      if (selection.length && groupHandleAtPoint(p, 20)) {
+        var g = groupHandlePos();
+        var handleAng = Math.atan2(p.y - g.cy, p.x - g.cx) * 180 / Math.PI;
+        rotDrag = {
+          group: true, start: p, origin: 0, handle0: handleAng, lastDeg: 0,
+          cx: g.cx, cy: g.cy, snap: snap15, moved: false, timer: null,
+          before: cloneSketchObjects(objects),
+          selIdx: selection.map(function (o) { return objects.indexOf(o); })
+        };
+        drawing = false;
+        placing = false;
+        current = null;
+        hover = null;
+        canvas.style.cursor = "grabbing";
+        redraw();
+        return;
+      }
       if (handleAtPoint(p, 18)) {
         var startAng = symbolAngleDeg(selected);
         var handleAng = Math.atan2(p.y - selected.y, p.x - selected.x) * 180 / Math.PI;
-        rotDrag = { obj: selected, start: p, origin: startAng, handle0: handleAng, snap: snap45, moved: false, timer: null };
+        rotDrag = { obj: selected, start: p, origin: startAng, handle0: handleAng, snap: snap45, moved: false, timer: null, before: cloneSketchObjects(objects) };
         rotDrag.timer = setTimeout(function () {
           if (!rotDrag || rotDrag.moved) return;
           rotDrag.snap = true;
@@ -7183,17 +7479,28 @@
         var hit = objectAtPoint(p) || annSel;
         if (annSel && (!hit || hit === annSel)) hit = annSel;
         if (hit) {
-          var already = selected === hit;
-          selectSymbol(hit);
+          var already = isSelected(hit);
+          if (already) {
+            selected = hit;
+            syncRotateBar();
+          } else if (selection.length) {
+            selectSymbol(hit, true);
+          } else {
+            selectSymbol(hit, false);
+          }
           var anc = annotationAnchor(hit);
-          if (annSel === hit && Math.hypot(p.x - anc.x, p.y - anc.y) > (anc.r || 10)) {
+          if (annSel === hit && selection.length === 1 && Math.hypot(p.x - anc.x, p.y - anc.y) > (anc.r || 10)) {
             if (hit._ann && hit.labelDx == null) {
               hit.labelDx = hit._ann.x - anc.x;
               hit.labelDy = hit._ann.y - anc.y;
             }
             annDrag = { obj: hit, start: p, last: p, moved: false };
           } else {
-            moveDrag = { obj: hit, start: p, last: p, moved: false, already: already };
+            moveDrag = {
+              group: true, start: p, last: p, moved: false, already: already,
+              before: cloneSketchObjects(objects),
+              selIdx: selection.map(function (o) { return objects.indexOf(o); })
+            };
           }
           drawing = false;
           placing = false;
@@ -7202,7 +7509,11 @@
           redraw();
           return;
         }
-        clearSelection();
+        marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        drawing = false;
+        placing = false;
+        current = null;
+        hover = null;
         redraw();
         return;
       }
@@ -7268,6 +7579,7 @@
         var pointHit = nearestPointSymbol(p, 24);
         if (pointHit) { askPoleNotes(pointHit, true); return; }
         var txt = sized({ type: "text", x: p.x, y: p.y, text: "" });
+        pushUndo();
         objects.push(txt);
         askLabel(txt, "Text label", true);
         return;
@@ -7279,19 +7591,41 @@
       if (rotDrag) {
         e.preventDefault();
         if (Math.hypot(p.x - rotDrag.start.x, p.y - rotDrag.start.y) > 4) rotDrag.moved = true;
-        var now = Math.atan2(p.y - rotDrag.obj.y, p.x - rotDrag.obj.x) * 180 / Math.PI;
-        var next = rotDrag.origin + (now - rotDrag.handle0);
-        setSymbolAngle(rotDrag.obj, next, rotDrag.snap);
+        if (rotDrag.group) {
+          var nowG = Math.atan2(p.y - rotDrag.cy, p.x - rotDrag.cx) * 180 / Math.PI;
+          var nextG = rotDrag.origin + (nowG - rotDrag.handle0);
+          if (rotDrag.snap) nextG = Math.round(nextG / 15) * 15;
+          objects = cloneSketchObjects(rotDrag.before);
+          selection = (rotDrag.selIdx || []).map(function (i) { return objects[i]; }).filter(Boolean);
+          selected = selection.length ? selection[selection.length - 1] : null;
+          rotateSelection(nextG);
+          clampSelectionToCanvas();
+          rotDrag.lastDeg = nextG;
+        } else {
+          var now = Math.atan2(p.y - rotDrag.obj.y, p.x - rotDrag.obj.x) * 180 / Math.PI;
+          var next = rotDrag.origin + (now - rotDrag.handle0);
+          setSymbolAngle(rotDrag.obj, next, rotDrag.snap);
+        }
         canvas.style.cursor = "grabbing";
+        redraw();
         return;
       }
       if (moveDrag) {
         e.preventDefault();
         var dx = p.x - moveDrag.last.x, dy = p.y - moveDrag.last.y;
-        translateObject(moveDrag.obj, dx, dy);
+        if (moveDrag.group) translateSelection(dx, dy);
+        else translateObject(moveDrag.obj, dx, dy);
         moveDrag.last = p;
         if (Math.hypot(p.x - moveDrag.start.x, p.y - moveDrag.start.y) > 4) moveDrag.moved = true;
         canvas.style.cursor = "move";
+        redraw();
+        return;
+      }
+      if (marquee) {
+        e.preventDefault();
+        marquee.x1 = p.x;
+        marquee.y1 = p.y;
+        canvas.style.cursor = "crosshair";
         redraw();
         return;
       }
@@ -7326,7 +7660,7 @@
         return;
       }
       if (!drawing && !pending && !placing) {
-        if (handleAtPoint(p, 18)) {
+        if (groupHandleAtPoint(p, 20) || handleAtPoint(p, 18)) {
           canvas.style.cursor = "grab";
           if (hover) { hover = null; redraw(); }
           return;
@@ -7362,7 +7696,21 @@
       if (e) e.preventDefault();
       if (rotDrag) {
         if (rotDrag.timer) clearTimeout(rotDrag.timer);
+        var rot = rotDrag;
         rotDrag = null;
+        if (rot.moved && rot.before) {
+          var afterRot = cloneSketchObjects(objects);
+          objects = cloneSketchObjects(rot.before);
+          undoStack.push(cloneSketchObjects(objects));
+          if (undoStack.length > 50) undoStack.shift();
+          redoStack = [];
+          objects = afterRot;
+          if (rot.selIdx) {
+            selection = rot.selIdx.map(function (i) { return objects[i]; }).filter(Boolean);
+            selected = selection.length ? selection[selection.length - 1] : null;
+          }
+          if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+        }
         canvas.style.cursor = tool === "select" ? "default" : "crosshair";
         syncRotateBar();
         redraw();
@@ -7373,7 +7721,33 @@
         moveDrag = null;
         drawing = false;
         canvas.style.cursor = "default";
-        if (!drag.moved && drag.already && isPointSymbol(drag.obj)) askPoleNotes(drag.obj, true);
+        if (drag.moved && drag.before) {
+          if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+          var afterMove = cloneSketchObjects(objects);
+          undoStack.push(cloneSketchObjects(drag.before));
+          if (undoStack.length > 50) undoStack.shift();
+          redoStack = [];
+          objects = afterMove;
+          if (drag.selIdx) {
+            selection = drag.selIdx.map(function (i) { return objects[i]; }).filter(Boolean);
+            selected = selection.length ? selection[selection.length - 1] : null;
+          }
+        } else if (drag.already && selection.length === 1 && isPointSymbol(selected)) {
+          askPoleNotes(selected, true);
+        }
+        syncRotateBar();
+        redraw();
+        return;
+      }
+      if (marquee) {
+        var box = marquee;
+        marquee = null;
+        var w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
+        if (w < 8 && h < 8) {
+          clearSelection();
+        } else {
+          selectObjects(objectsInRect(box));
+        }
         redraw();
         return;
       }
@@ -7418,6 +7792,7 @@
         keep = false;
       }
       if (keep) {
+        pushUndo();
         objects.push(current);
         if (current.type === "guy") sketchRemember("guy:" + (current.guyStyle || "anchor"));
       }
@@ -7430,6 +7805,7 @@
       if (e) e.preventDefault();
       if (rotDrag) { if (rotDrag.timer) clearTimeout(rotDrag.timer); rotDrag = null; redraw(); return; }
       if (moveDrag) { moveDrag = null; drawing = false; redraw(); return; }
+      if (marquee) { marquee = null; redraw(); return; }
       if (selectCandidate) { selectCandidate = null; redraw(); return; }
       if (annDrag) { annDrag = null; drawing = false; redraw(); return; }
       if (placing) {
@@ -7478,6 +7854,7 @@
       });
     });
     if ($("skSizeAll")) $("skSizeAll").addEventListener("click", function () {
+      pushUndo();
       objects.forEach(function (o) { applySketchScale(o, currentScale()); });
       ev.fields.sketchSize = sizeKey;
       redraw();
@@ -7512,25 +7889,44 @@
       syncRotateBar();
     });
     if ($("skRotReset")) $("skRotReset").addEventListener("click", function () {
-      if (selected) setSymbolAngle(selected, 0, false);
+      if (selected) { pushUndo(); setSymbolAngle(selected, 0, false); }
     });
     if ($("skRotAlign")) $("skRotAlign").addEventListener("click", function () {
       if (!selected) return;
       var line = nearbyLine(selected);
       if (!line) { toast("No nearby line to align to"); return; }
       var lineDeg = Math.atan2(line.y2 - line.y1, line.x2 - line.x1) * 180 / Math.PI;
+      pushUndo();
       setSymbolAngle(selected, alignAngleToLine(symbolAngleDeg(selected), lineDeg), snap45);
     });
     if ($("skRotNotes")) $("skRotNotes").addEventListener("click", function () {
       if (selected) askPoleNotes(selected, true);
     });
-    if ($("skDone")) $("skDone").addEventListener("click", function () { hidePrompt(); setTool("select"); });
+    if ($("skDone")) $("skDone").addEventListener("click", function () {
+      hidePrompt();
+      if (tool === "select" && selection.length) { clearSelection(); redraw(); return; }
+      setTool("select");
+    });
+    if ($("skSelectAll")) $("skSelectAll").addEventListener("click", function () { hidePrompt(); setTool("select"); selectAllSketch(); });
+    if ($("skRot90")) $("skRot90").addEventListener("click", function () {
+      if (!selection.length) return;
+      pushUndo();
+      rotateSelection(90);
+      if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+      syncRotateBar();
+      redraw();
+    });
+    if ($("skRot15")) $("skRot15").addEventListener("click", function () {
+      snap15 = !snap15;
+      if ($("skRot15")) $("skRot15").classList.toggle("on", snap15);
+      toast(snap15 ? "Snapping rotation to 15°" : "Free rotation");
+    });
     if ($("skKeepPlacing")) $("skKeepPlacing").addEventListener("change", function () {
       keepPlacing = !!$("skKeepPlacing").checked;
     });
     if ($("skSelMove")) $("skSelMove").addEventListener("click", function () {
-      if (!selected) return;
-      toast("Drag the selected item to move it");
+      if (!selection.length) return;
+      toast("Drag the selection to move it, or use the handle or 90° to rotate");
     });
     if ($("skSelEdit")) $("skSelEdit").addEventListener("click", function () { editSelected(); });
     if ($("skSelDelete")) $("skSelDelete").addEventListener("click", function () { hidePrompt(); deleteSelected(); });
@@ -7539,16 +7935,22 @@
       hover = null;
       current = null;
       placing = false;
-      if (!objects.length) { toast("Nothing to undo"); return; }
-      var gone = objects.pop();
-      if (selected === gone) clearSelection();
-      redraw();
+      undoSketchEdit();
     };
-    $("skClear").onclick = function () {
+    if ($("skRedo")) $("skRedo").onclick = function () {
       hidePrompt();
       hover = null;
       current = null;
       placing = false;
+      redoSketchEdit();
+    };
+    $("skClear").onclick = function () {
+      if (!objects.length && !baseImage) return;
+      hidePrompt();
+      hover = null;
+      current = null;
+      placing = false;
+      pushUndo();
       objects = [];
       baseImage = null;
       clearSelection();
@@ -7594,8 +7996,29 @@
       window.__fnTest.redrawSketch = redraw;
       window.__fnTest.selectSketchObject = function (i) { selectSymbol(objects[i]); };
       window.__fnTest.selectedSketch = function () { return selected; };
+      window.__fnTest.sketchSelection = function () { return selection.slice(); };
+      window.__fnTest.sketchSelectAll = function () { selectAllSketch(); };
+      window.__fnTest.sketchSelectRect = function (x0, y0, x1, y1) { selectObjects(objectsInRect({ x0: x0, y0: y0, x1: x1, y1: y1 })); };
+      window.__fnTest.sketchMoveSelection = function (dx, dy) {
+        if (!selection.length) return;
+        pushUndo();
+        translateSelection(dx, dy);
+        if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+        redraw();
+      };
+      window.__fnTest.sketchRotateSelection = function (deg) {
+        if (!selection.length) return;
+        pushUndo();
+        rotateSelection(deg);
+        if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+        redraw();
+      };
+      window.__fnTest.sketchUndo = function () { undoSketchEdit(); };
+      window.__fnTest.sketchRedo = function () { redoSketchEdit(); };
+      window.__fnTest.selectionBounds = function () { return selectionBounds(); };
       window.__fnTest.setSketchTool = function (id, sym) { setTool(id, sym); };
       window.__fnTest.setSnap45 = function (on) { snap45 = !!on; syncRotateBar(); };
+      window.__fnTest.setSnap15 = function (on) { snap15 = !!on; syncRotateBar(); };
     }
     function exportSketchPng() {
       return new Promise(function (resolve) {
