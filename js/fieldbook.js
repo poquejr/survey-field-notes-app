@@ -239,8 +239,8 @@
           pushNote(it.left || "", it.right || "");
         } else if (it.kind === "sketch") {
           flushPhotos();
-          pushNote(it.left || "", it.right || "SKETCH");
-          pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch" }]);
+          if (String(it.right || "").trim()) pushNote(it.left || "", it.right);
+          pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape" }]);
         } else if (it.kind === "photo") {
           pushNote(it.left || "", it.right || "PHOTO");
         }

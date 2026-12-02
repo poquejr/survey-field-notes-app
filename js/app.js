@@ -5344,6 +5344,67 @@
   }
   var SKETCH_STYLE = { ink: "#2a2a2a", halo: "#fff", paper: "", weight: 1.08 };
   var SKETCH_PAGE_W = 800, SKETCH_PAGE_H = 560;
+  var SKETCH_PAGE_SIZES = {
+    landscape: { w: 800, h: 560 },
+    portrait: { w: 560, h: 800 }
+  };
+  function sketchOrientationOf(src) {
+    var f = src && src.fields ? src.fields : src;
+    if (f && f.sketchOrientation === "portrait") return "portrait";
+    if (f && f.sketchOrientation === "landscape") return "landscape";
+    var w = f && Number(f.sketchPageW), h = f && Number(f.sketchPageH);
+    if (w > 0 && h > 0 && h > w) return "portrait";
+    return "landscape";
+  }
+  function sketchPageSizeOf(orient, src) {
+    var f = src && src.fields ? src.fields : src;
+    if (f && Number(f.sketchPageW) > 0 && Number(f.sketchPageH) > 0) {
+      if (!orient || sketchOrientationOf(f) === orient) {
+        return { w: Number(f.sketchPageW), h: Number(f.sketchPageH) };
+      }
+    }
+    return SKETCH_PAGE_SIZES[orient === "portrait" ? "portrait" : "landscape"];
+  }
+  function transformSketchObject(obj, scale, ox, oy) {
+    var o = stripSketchMeta(obj || {}), k;
+    function mapX(v) { return v * scale + ox; }
+    function mapY(v) { return v * scale + oy; }
+    if (o.x != null && isFinite(Number(o.x))) o.x = mapX(Number(o.x));
+    if (o.y != null && isFinite(Number(o.y))) o.y = mapY(Number(o.y));
+    if (o.x1 != null && isFinite(Number(o.x1))) o.x1 = mapX(Number(o.x1));
+    if (o.y1 != null && isFinite(Number(o.y1))) o.y1 = mapY(Number(o.y1));
+    if (o.x2 != null && isFinite(Number(o.x2))) o.x2 = mapX(Number(o.x2));
+    if (o.y2 != null && isFinite(Number(o.y2))) o.y2 = mapY(Number(o.y2));
+    if (o.r != null && isFinite(Number(o.r))) o.r = Number(o.r) * scale;
+    if (o.size != null && isFinite(Number(o.size))) o.size = Number(o.size) * scale;
+    if (o.width != null && isFinite(Number(o.width))) o.width = Number(o.width) * scale;
+    if (o.fontSize != null && isFinite(Number(o.fontSize))) o.fontSize = Number(o.fontSize) * scale;
+    if (o.labelDx != null && isFinite(Number(o.labelDx))) o.labelDx = Number(o.labelDx) * scale;
+    if (o.labelDy != null && isFinite(Number(o.labelDy))) o.labelDy = Number(o.labelDy) * scale;
+    if (Array.isArray(o.points)) {
+      o.points = o.points.map(function (pt) {
+        var q = {};
+        for (k in pt) if (Object.prototype.hasOwnProperty.call(pt, k)) q[k] = pt[k];
+        if (q.x != null && isFinite(Number(q.x))) q.x = mapX(Number(q.x));
+        if (q.y != null && isFinite(Number(q.y))) q.y = mapY(Number(q.y));
+        return q;
+      });
+    }
+    return o;
+  }
+  function transformSketchObjects(list, fromW, fromH, toW, toH) {
+    fromW = Number(fromW) || 0;
+    fromH = Number(fromH) || 0;
+    toW = Number(toW) || fromW;
+    toH = Number(toH) || fromH;
+    if (!fromW || !fromH || (fromW === toW && fromH === toH)) {
+      return (list || []).map(function (o) { return stripSketchMeta(o); });
+    }
+    var scale = Math.min(toW / fromW, toH / fromH);
+    var ox = (toW - fromW * scale) / 2;
+    var oy = (toH - fromH * scale) / 2;
+    return (list || []).map(function (o) { return transformSketchObject(o, scale, ox, oy); });
+  }
   var SKETCH_PAPER = "#f3eee0";
   var SKETCH_GRID = "#6aa0d0";
   function sketchInk() { return (SKETCH_STYLE && SKETCH_STYLE.ink) || "#2a2a2a"; }
@@ -6316,9 +6377,14 @@
     });
     return c;
   }
-  function renderSketchForFieldBook(objects) {
-    var src = renderSketchCanvas(objects, { width: SKETCH_PAGE_W, height: SKETCH_PAGE_H, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
-    var b = sketchContentBounds(objects, SKETCH_PAGE_W, SKETCH_PAGE_H, 44);
+  function renderSketchForFieldBook(objects, opts) {
+    opts = opts || {};
+    var orient = opts.orientation === "portrait" ? "portrait" : "landscape";
+    var sz = opts.width && opts.height ? { w: opts.width, h: opts.height } : sketchPageSizeOf(orient, opts.fields);
+    var src = renderSketchCanvas(objects, { width: sz.w, height: sz.h, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
+    /* Portrait uses the full page so it fills the Field Book sheet vertically. Landscape keeps the wide cropped shape. */
+    if (orient === "portrait") return src;
+    var b = sketchContentBounds(objects, sz.w, sz.h, 44);
     var out = document.createElement("canvas");
     out.width = b.w; out.height = b.h;
     out.getContext("2d").drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
@@ -6459,7 +6525,7 @@
         return '<button type="button" class="btn sk-tool" data-guystyle="' + g.id + '">' + esc(g.label) + "</button>";
       }).join("") +
       '<span class="hint" style="margin:0">Drag from a pole</span></div>';
-    toolsHtml += '<div class="sk-picker" id="skPicker">' +
+    var pickerHtml = '<div class="sk-picker" id="skPicker">' +
       '<div class="sk-recent-wrap hidden" id="skRecentWrap"><span class="sk-cat-lab">Recent</span><div class="sk-recent" id="skRecent"></div></div>' +
       '<div class="sk-cats" id="skCats">' +
       SKETCH_SYMBOL_CATS.map(function (cat) {
@@ -6496,12 +6562,20 @@
       '<div class="sk-prompt-actions">' +
       '<button type="button" class="btn btn-primary" id="skPromptOk">Add</button>' +
       '<button type="button" class="btn" id="skPromptSkip">Skip</button></div></div>' +
-      '<canvas id="sketchPad" width="800" height="560"></canvas>' +
+      '<div class="sk-orient" id="skOrient">' +
+      '<span class="sk-orient-lab">Page</span>' +
+      '<button type="button" class="btn sk-tool" data-skorient="portrait">Portrait</button>' +
+      '<button type="button" class="btn sk-tool" data-skorient="landscape">Landscape</button>' +
+      "</div>" +
+      '<canvas id="sketchPad" width="560" height="800"></canvas>' +
+      pickerHtml +
       '<p class="hint">Select is the default. Tap a symbol, line, guy, or label to move, edit, delete, or rotate it. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
     $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
     var ctx = canvas.getContext("2d");
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
+    var orientation = existing && (ev.fields.sketchOrientation || ev.fields.sketchPageW) ? sketchOrientationOf(ev) : "portrait";
+    ev.fields.sketchOrientation = orientation;
     var baseImage = null;
     var tool = "select";
     var dashed = false;
@@ -6523,6 +6597,34 @@
     var hover = null;
     var pending = null;
     var sizeKey = ev.fields.sketchSize === "s" || ev.fields.sketchSize === "l" ? ev.fields.sketchSize : "m";
+    function syncOrientButtons() {
+      document.querySelectorAll("[data-skorient]").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-skorient") === orientation);
+      });
+      canvas.classList.toggle("sk-pad-portrait", orientation === "portrait");
+      canvas.classList.toggle("sk-pad-landscape", orientation !== "portrait");
+    }
+    function applySketchOrientation(next, remap) {
+      next = next === "landscape" ? "landscape" : "portrait";
+      var fromW = canvas.width, fromH = canvas.height;
+      var sz = sketchPageSizeOf(next, next === orientation ? ev : null);
+      if (remap && (fromW !== sz.w || fromH !== sz.h) && (objects.length || current)) {
+        objects = transformSketchObjects(objects, fromW, fromH, sz.w, sz.h);
+        if (current) current = transformSketchObject(current, Math.min(sz.w / fromW, sz.h / fromH), (sz.w - fromW * Math.min(sz.w / fromW, sz.h / fromH)) / 2, (sz.h - fromH * Math.min(sz.w / fromW, sz.h / fromH)) / 2);
+        selected = null;
+      }
+      orientation = next;
+      ev.fields.sketchOrientation = orientation;
+      ev.fields.sketchPageW = sz.w;
+      ev.fields.sketchPageH = sz.h;
+      if (canvas.width !== sz.w || canvas.height !== sz.h) {
+        canvas.width = sz.w;
+        canvas.height = sz.h;
+      }
+      syncOrientButtons();
+      if (remap && typeof redraw === "function") redraw();
+    }
+    applySketchOrientation(orientation, false);
     var pressStart = null;
     var editTarget = null;
     function sketchButtonHtml(it) {
@@ -7308,6 +7410,11 @@
     document.querySelectorAll("[data-skstyle]").forEach(function (b) {
       b.addEventListener("click", function () { setDashed(b.getAttribute("data-skstyle") === "dashed"); });
     });
+    document.querySelectorAll("[data-skorient]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        applySketchOrientation(btn.getAttribute("data-skorient"), true);
+      });
+    });
     if ($("skSizeBtn")) $("skSizeBtn").addEventListener("click", function (e) {
       e.stopPropagation();
       var pop = $("skSizePop");
@@ -7425,6 +7532,9 @@
     if (window.__fnTest) {
       window.__fnTest.setSketchLayout = function (mode) { layoutMode = mode || "auto"; redraw(); };
       window.__fnTest.sketchObjects = function () { return objects; };
+      window.__fnTest.sketchOrientation = function () { return orientation; };
+      window.__fnTest.sketchCanvasSize = function () { return { w: canvas.width, h: canvas.height }; };
+      window.__fnTest.setSketchOrientation = function (next) { applySketchOrientation(next, true); };
       window.__fnTest.redrawSketch = redraw;
       window.__fnTest.selectSketchObject = function (i) { selectSymbol(objects[i]); };
       window.__fnTest.selectedSketch = function () { return selected; };
@@ -7463,6 +7573,9 @@
       ev.type = "sketch";
       ev.fields = ev.fields || {};
       ev.fields.sketchSize = sizeKey;
+      ev.fields.sketchOrientation = orientation;
+      ev.fields.sketchPageW = canvas.width;
+      ev.fields.sketchPageH = canvas.height;
       ev.fields.sketchObjects = objects.map(stripSketchMeta);
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
@@ -8069,7 +8182,6 @@
       parts.push(pfn ? ("PHOTO  " + pfn) : "PHOTO");
       if (ev.notes) parts.push(ev.notes);
     } else if (ev.type === "sketch") {
-      parts.push("SKETCH");
       if (ev.notes) parts.push(ev.notes);
     } else if (ev.notes) {
       parts.push(ev.notes);
@@ -8099,7 +8211,21 @@
       }
       if (ev.type === "sketch") {
         var objs = ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
-        items.push({ kind: (ev.fileId || (objs && objs.length)) ? "sketch" : "line", left: left, right: right || "SKETCH", title: "", caption: ev.notes || "", fileId: ev.fileId || "", sketchObjects: objs, media: "sketch" });
+        var hasMedia = !!(ev.fileId || (objs && objs.length));
+        var notes = String(ev.notes || "").trim();
+        items.push({
+          kind: hasMedia ? "sketch" : "line",
+          left: notes ? left : "",
+          right: notes,
+          title: "",
+          caption: notes,
+          fileId: ev.fileId || "",
+          sketchObjects: objs,
+          media: "sketch",
+          orientation: sketchOrientationOf(ev),
+          sketchPageW: ev.fields && ev.fields.sketchPageW,
+          sketchPageH: ev.fields && ev.fields.sketchPageH
+        });
         return;
       }
       if (ev.type === "photo") {
@@ -8130,7 +8256,7 @@
     var fileId = typeof it === "string" ? it : ((it && it.fileId) || "");
     var objs = (typeof it === "object" && it && it.sketchObjects && it.sketchObjects.length) ? it.sketchObjects : null;
     var isSketch = !!(objs || (it && it.media === "sketch"));
-    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs));
+    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs, { orientation: (it && it.orientation) || sketchOrientationOf(it), fields: it }));
     if (!fileId || !window.FNIdb) return Promise.resolve("");
     return FNIdb.fileGet(fileId).then(function (rec) {
       if (!rec || !rec.blob) return "";
@@ -8677,7 +8803,7 @@
   function sketchEventToJpegU8(ev) {
     var objs = ev && ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
     if (objs && objs.length) {
-      return canvasToJpegU8Simple(compositeOnWhite(renderSketchForFieldBook(objs)));
+      return canvasToJpegU8Simple(compositeOnWhite(renderSketchForFieldBook(objs, { orientation: sketchOrientationOf(ev), fields: ev && ev.fields })));
     }
     if (!ev || !ev.fileId) return Promise.resolve(null);
     return FNIdb.fileGet(ev.fileId).then(function (rec) {
@@ -8728,11 +8854,17 @@
           doc.para(line, true);
           return;
         }
-        line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
-        doc.para(line, true);
-        var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
-        if (det) doc.para(det);
-        if (ev.notes) doc.para(ev.notes);
+        if (ev.type === "sketch") {
+          var skBits = [ev.notes || "", ev.time || "", eventPoint(ev) ? "Pt " + eventPoint(ev) : "", ev.status || ""].filter(Boolean);
+          /* Do not print an automatic "Sketch" title; only entered notes (and point/time if present). */
+          if (String(ev.notes || "").trim() || eventPoint(ev)) doc.para(skBits.join("  "), true);
+        } else {
+          line = eventLabel(ev) + "  " + (ev.time || "") + (eventPoint(ev) ? "  Pt " + eventPoint(ev) : "") + (ev.status ? "  " + ev.status : "");
+          doc.para(line, true);
+          var det = ev.type === "photo" ? "" : eventDetails(ev);
+          if (det) doc.para(det);
+          if (ev.notes) doc.para(ev.notes);
+        }
         if (ev.type !== "sketch") return;
         return sketchEventToJpegU8(ev).then(function (bytes) {
           if (bytes) doc.imageJpeg(bytes, 480);
@@ -9065,6 +9197,7 @@
           });
         },
         fieldBookPages: function () { return fieldbookPages; },
+        setFieldBookPage: function (i) { fieldbookIndex = Math.max(0, i || 0); paintFieldBook(); },
         fieldBookRight: fieldBookRight,
         enteredPointDescription: enteredPointDescription,
         fieldBookIndex: function () { return fieldbookIndex; },
@@ -9164,6 +9297,10 @@
         fieldBookItems: fieldBookItems,
         fieldBookLeft: fieldBookLeft,
         fieldBookRight: fieldBookRight,
+        openSketch: openSketch,
+        sketchOrientationOf: sketchOrientationOf,
+        sketchPageSizeOf: sketchPageSizeOf,
+        transformSketchObjects: transformSketchObjects,
         openPhotoReport: openPhotoReport,
         photoReportSheets: function () { return photoReportSheetsFor(); },
         exportPhotoReportBlob: exportPhotoReportBlob,

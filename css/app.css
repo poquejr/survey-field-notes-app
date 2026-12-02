@@ -435,7 +435,12 @@ input[type="number"] { font-variant-numeric: tabular-nums; font-family: var(--mo
 .pkg-item .sub { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
 .pkg-item.unavailable { opacity: 0.45; background: var(--paper-2); }
 .pkg-item.unavailable .lab { font-weight: 650; }
-#sketchPad { width: 100%; height: auto; border: 1px solid var(--line); background: #f3eee0; touch-action: none; display: block; }
+#sketchPad { width: 100%; height: auto; border: 1px solid var(--line); background: #f3eee0; touch-action: none; display: block; margin: 0 auto; }
+#sketchPad.sk-pad-landscape { aspect-ratio: 800 / 560; }
+#sketchPad.sk-pad-portrait { width: auto; max-width: 100%; max-height: min(40dvh, 340px); aspect-ratio: 560 / 800; }
+.sk-orient { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 10px; }
+.sk-orient-lab { font-size: 13px; font-weight: 650; }
+.sk-orient .sk-tool { flex: 1; min-width: 120px; }
 
 input::placeholder, textarea::placeholder { color: #8a887e; opacity: 1; }
 
