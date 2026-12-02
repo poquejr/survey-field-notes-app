@@ -20,33 +20,68 @@
     <button type="button" class="btn btn-ghost hidden" id="btnBack" title="Main menu">Menu</button>
     <div class="wordmark" id="productName">Field Notes</div>
     <div class="summary" id="headerSummary">New day</div>
+    <button type="button" class="btn btn-ghost" id="btnMore" title="More">More</button>
   </header>
 
   <main>
   <section id="view-menu" class="view">
-    <p class="menu-job" id="menuJobLine">Jobs on this device</p>
-    <button type="button" class="hero" id="btnNewJob">New job<span class="sub">Job number and name, then today’s field book</span></button>
-    <div id="jobsList" class="jobs-list"></div>
-    <div class="menu-small-row">
-      <button type="button" class="btn tools-small" id="btnFieldBooks">Field Books<span class="sub">monthly books</span></button>
-      <button type="button" class="btn tools-small" id="tileTools" data-view="tools">Tools <span class="sub">calculators · OPUS · Map Library</span></button>
+    <div class="home-stack">
+      <button type="button" class="hero home-hero" id="btnNewJob">New Project<span class="sub">Name the project. A number can be added later.</span></button>
+      <button type="button" class="hero home-hero" id="btnOpenJob">Open Project<span class="sub">Projects already on this phone</span></button>
+      <button type="button" class="btn btn-equip" id="btnDefaultEquip">Default equipment</button>
     </div>
-    <p class="menu-more">
-      <button type="button" class="btn-link" id="btnSettings">Settings</button>
-      <button type="button" class="btn-link" id="tileScan" data-view="scan">Scanning Notes — coming in V2</button>
-    </p>
     <p class="install-hint" id="installHint"></p>
   </section>
 
+  <section id="view-open" class="view hidden">
+    <p class="menu-job" id="menuJobLine">Projects on this device</p>
+    <div id="jobsList" class="jobs-list"></div>
+  </section>
+
   <section id="view-job" class="view hidden">
-    <div class="card" id="jobMetaCard">
-      <h2>Job</h2>
-      <h3 id="jobScreenTitle">Untitled job</h3>
-      <p class="hint" id="jobScreenHint">Days stay on this phone. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
-      <button type="button" class="btn btn-sm" id="btnEditJob" style="margin-top:8px">Edit job</button>
+    <div class="project-head">
+      <h2 id="jobScreenTitle">Untitled project</h2>
+      <p class="hint" id="jobScreenHint">Days stay in this project. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
+      <button type="button" class="btn btn-sm" id="btnEditJob">Edit project</button>
     </div>
-    <button type="button" class="hero" id="btnNewDay">New day<span class="sub">Start a field book for a new date</span></button>
+    <div class="project-actions" id="projectActions">
+      <button type="button" class="hero project-hero" id="btnStartToday">Start today’s field book<span class="sub" id="btnStartTodaySub">Crew first, then today’s notes</span></button>
+      <button type="button" class="hero project-hero" id="btnJobDays">Days<span class="sub">Past days and this project’s Field Books</span></button>
+      <button type="button" class="hero project-hero" id="btnJobIO">Imports &amp; Exports<span class="sub">Control, point files, maps, and the day’s package</span></button>
+      <button type="button" class="hero project-hero" id="btnJobTools">Tools<span class="sub">Calculators, OPUS, and Map Library</span></button>
+    </div>
+  </section>
+
+  <section id="view-days" class="view hidden">
+    <div class="card" id="jobMetaCard">
+      <h2>Days</h2>
+      <p class="hint">Every day in this project. Open a day, preview its Field Book, or export that day’s zip. Data stays in this project.</p>
+    </div>
     <div id="jobDays" class="jobs-list"></div>
+  </section>
+
+  <section id="view-io" class="view hidden">
+    <div class="card">
+      <h2>Imports &amp; Exports</h2>
+      <p class="hint">Imports and exports belong to a day inside this project. They are not mixed with other projects. Choose a day, then import or export.</p>
+      <label class="fld"><span>Day</span><select id="ioDay"></select></label>
+      <p class="hint" id="ioDayHint"></p>
+      <h3>Import</h3>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn" id="ioControl">Control list</button>
+        <button type="button" class="btn" id="ioPoints">Import points CSV/TXT</button>
+        <button type="button" class="btn" id="ioJxl">Import Trimble JobXML (.jxl)</button>
+        <button type="button" class="btn" id="ioRef">Attach reference PDF/image</button>
+        <button type="button" class="btn" id="ioMaps">Map Library</button>
+      </div>
+      <div id="ioImportSummary" class="hint" style="margin-top:8px"></div>
+      <h3 style="margin-top:16px">Export</h3>
+      <div class="actions" style="margin-top:0">
+        <button type="button" class="btn" id="ioFieldBook">Field Book</button>
+        <button type="button" class="btn" id="ioExportZip">Export day’s zip</button>
+        <button type="button" class="btn" id="ioReports">Reports</button>
+      </div>
+    </div>
   </section>
 
   <section id="view-field" class="view hidden">
@@ -77,13 +112,6 @@
           </select>
         </label>
         <label class="fld hidden" id="surveyTypeOtherWrap"><span>Other type</span><input id="surveyTypeOther" type="text" maxlength="80" autocomplete="off" placeholder="Type of survey"></label>
-        <label class="fld"><span>Assigned points — start</span><input id="pointStart" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1000"></label>
-        <label class="fld"><span>Assigned points — end</span><input id="pointEnd" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1250"></label>
-        <div class="fld span-row" id="pointRangeBox">
-          <span>Actual range used</span>
-          <div id="pointRangeUsed" class="hint">None yet — computed from logged and imported points</div>
-          <div id="pointRangeWarn" class="warn-text hidden"></div>
-        </div>
         <label class="fld span-row"><span>Weather</span>
           <div style="display:flex;gap:6px;align-items:flex-start">
             <input id="weather" type="text" placeholder="e.g. Sunny, 75°F — or fetch automatically" style="flex:1">
@@ -151,8 +179,15 @@
           <label class="fld"><span>Party chief</span><input id="partyChief" type="text" placeholder="Party chief"></label>
           <label class="fld"><span>Chainman</span><input id="chainman" type="text" placeholder="Chainman"></label>
           <label class="fld"><span>Other crew</span><input id="crew" type="text" placeholder="Other crew"></label>
-          <label class="fld"><span>Start</span><input id="startTime" type="time"></label>
-          <label class="fld"><span>End</span><input id="endTime" type="time"></label>
+          <label class="fld"><span>Start (optional)</span><input id="startTime" type="time"></label>
+          <label class="fld"><span>End (optional)</span><input id="endTime" type="time"></label>
+          <label class="fld"><span>Assigned points — start (optional)</span><input id="pointStart" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1000"></label>
+          <label class="fld"><span>Assigned points — end (optional)</span><input id="pointEnd" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 1250"></label>
+          <div class="fld span-row" id="pointRangeBox">
+            <span>Actual range used</span>
+            <div id="pointRangeUsed" class="hint">None yet — computed from logged and imported points</div>
+            <div id="pointRangeWarn" class="warn-text hidden"></div>
+          </div>
         </div>
         <h2 style="margin-top:14px">Conditions</h2>
         <div class="grid g2">
@@ -164,6 +199,7 @@
           <label class="fld span-row"><span>Condition notes</span><input id="conditionsNotes" type="text" placeholder="Condition notes"></label>
         </div>
         <h2 style="margin-top:14px">Equipment</h2>
+        <p class="hint">New days start with your default equipment. Change it here for this day only, or edit the defaults from the main page.</p>
         <div class="grid g2">
           <label class="fld"><span>Instrument</span><input id="instMake" type="text" placeholder="Make / model"></label>
           <label class="fld"><span>Instrument serial</span><input id="instSN" type="text" placeholder="Serial no."></label>
