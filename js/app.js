@@ -7389,6 +7389,9 @@
       addCalculatedPoint: function (pt) {
         if (!activeJobId || !activeDayId || !state) return { error: "Open a job day first to save a point" };
         if (!pt || !pointKey(pt.name)) return { error: "Enter a point name first" };
+        var key = pointKey(pt.name).toLowerCase();
+        var taken = listJobCoordPoints().some(function (p) { return pointKey(p.name).toLowerCase() === key; });
+        if (taken) return { error: "A point named " + pointKey(pt.name) + " is already on this job. Calculated points are not allowed to overwrite imported, control, or logged points. Use a different name." };
         state.importedPoints = state.importedPoints || [];
         state.importedPoints.push(pt);
         fillControlDatalist();

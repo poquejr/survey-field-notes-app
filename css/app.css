@@ -401,6 +401,12 @@ input::placeholder, textarea::placeholder { color: #8a887e; opacity: 1; }
 .bi-pt { border: 1px solid var(--rule); border-radius: 8px; padding: 8px 10px 4px; margin: 10px 0; }
 .bi-pt legend { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); padding: 0 4px; }
 .bi-fig { display: block; margin: 10px auto 4px; background: #faf8f2; border: 1px solid var(--rule); border-radius: 8px; max-width: 100%; height: auto; }
+.tool-table-wrap { overflow-x: auto; margin: 10px 0 4px; }
+.tool-table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--mono); }
+.tool-table th, .tool-table td { border-bottom: 1px solid var(--rule); padding: 4px 6px; text-align: right; white-space: nowrap; }
+.tool-table th:first-child, .tool-table td:first-child { text-align: left; }
+.tr-leg { position: relative; }
+.tr-leg .tr-del { margin: 4px 0 8px; }
 #biSelfTest { font-weight: 650; }
 .opus-kicker { font-weight: 750; margin-bottom: 8px; }
 .opus-flags { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
