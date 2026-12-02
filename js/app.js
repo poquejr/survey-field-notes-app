@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 46;
+  var APP_VERSION = 47;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -6545,6 +6545,7 @@
     toolsHtml += '<div class="sk-mode-row" id="skModeRow">' +
       '<span class="sk-mode-lab" id="skModeLab">Select</span>' +
       '<button type="button" class="btn btn-sm sk-tool hidden" id="skSelectAll">Select all</button>' +
+      '<button type="button" class="btn btn-sm sk-tool hidden" id="skWindow" title="Drag a box on empty space to select items">Window</button>' +
       '<button type="button" class="btn btn-sm sk-tool hidden" id="skDone">Done</button>' +
       '<label class="sk-keep hidden" id="skKeepPlacingWrap"><input type="checkbox" id="skKeepPlacing"> Keep placing</label>' +
       "</div>";
@@ -6571,6 +6572,7 @@
       '<button type="button" class="btn sk-tool" id="skSelMove">Move</button>' +
       '<button type="button" class="btn sk-tool" id="skSelEdit">Edit</button>' +
       '<button type="button" class="btn sk-tool" id="skSelDelete">Delete</button>' +
+      '<button type="button" class="btn sk-tool" id="skSelClear">Clear</button>' +
       '<span class="sk-rotate-lab hidden" id="skRotateLab">Rotate</span>' +
       '<button type="button" class="btn sk-tool hidden" id="skRot90" title="Rotate the selection 90 degrees">90°</button>' +
       '<button type="button" class="btn sk-tool hidden" id="skRot15" title="Snap rotation to 15 degrees">15°</button>' +
@@ -6609,9 +6611,10 @@
       "</div>" +
       '<canvas id="sketchPad" width="560" height="800"></canvas>' +
       pickerHtml +
-      '<p class="hint">Select is the default. Tap a symbol, line, guy, or label to move, edit, delete, or rotate it. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
+      '<p class="hint">Select is the default. Tap an item to select it, tap more items to add them, tap a selected item again to unselect it. Clear or Done clears the selection; tapping empty space does not. Drag a selected item to move everything selected. Turn on Window to drag a selection box. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
     $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
     var canvas = $("sketchPad");
+    canvas.style.touchAction = "none";
     var ctx = canvas.getContext("2d");
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
     var orientation = existing && (ev.fields.sketchOrientation || ev.fields.sketchPageW) ? sketchOrientationOf(ev) : "portrait";
@@ -6626,6 +6629,13 @@
     var selected = null;
     var selection = [];
     var marquee = null;
+    var windowSelect = false;
+    var sceneCache = null;
+    var sceneCacheValid = false;
+    var dragBaseCache = null;
+    var dragBaseValid = false;
+    var pendingFrame = 0;
+    var pendingOverlay = false;
     var snap15 = false;
     var undoStack = [];
     var redoStack = [];
@@ -6673,8 +6683,10 @@
       if (canvas.width !== sz.w || canvas.height !== sz.h) {
         canvas.width = sz.w;
         canvas.height = sz.h;
+        if (typeof invalidateScene === "function") invalidateScene();
       }
       syncOrientButtons();
+      if (remap && typeof invalidateScene === "function") invalidateScene();
       if (remap && typeof redraw === "function") redraw();
     }
     applySketchOrientation(orientation, false);
@@ -6767,6 +6779,11 @@
       }
       if ($("skDone")) $("skDone").classList.toggle("hidden", tool === "select" && !selection.length);
       if ($("skSelectAll")) $("skSelectAll").classList.toggle("hidden", tool !== "select");
+      if ($("skWindow")) {
+        $("skWindow").classList.toggle("hidden", tool !== "select");
+        $("skWindow").classList.toggle("on", windowSelect);
+      }
+      if ($("skSelClear")) $("skSelClear").classList.toggle("hidden", tool !== "select" || !selection.length);
       if ($("skKeepPlacingWrap")) $("skKeepPlacingWrap").classList.toggle("hidden", tool !== "symbol");
       syncSketchHighlights();
     }
@@ -6796,6 +6813,76 @@
     }
     var layoutMode = "auto";
     var annDrag = null;
+    function invalidateScene() {
+      sceneCacheValid = false;
+      dragBaseValid = false;
+    }
+    function ensureOffscreen(buf, w, h) {
+      if (!buf || buf.width !== w || buf.height !== h) {
+        buf = document.createElement("canvas");
+        buf.width = w;
+        buf.height = h;
+      }
+      return buf;
+    }
+    function screenSketchStyle() {
+      var paper = SKETCH_PAPER;
+      return { ink: "#2a2a2a", halo: paper, paper: paper, weight: 1.08 };
+    }
+    function unselectedObjects() {
+      var out = [], i, o;
+      for (i = 0; i < objects.length; i++) {
+        o = objects[i];
+        if (o && !isSelected(o)) out.push(o);
+      }
+      return out;
+    }
+    function paintBase(target, list, doLayout) {
+      var w = canvas.width, h = canvas.height, paper = SKETCH_PAPER;
+      withSketchStyle(screenSketchStyle(), function () {
+        target.save();
+        target.setTransform(1, 0, 0, 1, 0, 0);
+        target.globalCompositeOperation = "source-over";
+        target.globalAlpha = 1;
+        target.setLineDash([]);
+        target.fillStyle = paper;
+        target.fillRect(0, 0, w, h);
+        drawSketchPaperGrid(target, w, h);
+        if (baseImage) target.drawImage(baseImage, 0, 0, w, h);
+        if (doLayout) layoutSketchAnnotations(target, list, { w: w, h: h, mode: layoutMode, extras: [] });
+        list.forEach(function (o) { drawSketchObject(target, o); });
+        list.forEach(function (o) { drawSketchAnnotation(target, o); });
+        target.restore();
+      });
+    }
+    function bakeScene() {
+      sceneCache = ensureOffscreen(sceneCache, canvas.width, canvas.height);
+      paintBase(sceneCache.getContext("2d"), objects, true);
+      sceneCacheValid = true;
+    }
+    function bakeDragBase() {
+      dragBaseCache = ensureOffscreen(dragBaseCache, canvas.width, canvas.height);
+      paintBase(dragBaseCache.getContext("2d"), unselectedObjects(), true);
+      dragBaseValid = true;
+    }
+    function flushRedraw() {
+      if (!pendingFrame) return;
+      cancelAnimationFrame(pendingFrame);
+      pendingFrame = 0;
+      var o = pendingOverlay;
+      pendingOverlay = false;
+      redraw({ overlay: o });
+    }
+    function requestRedraw(overlay) {
+      if (overlay) pendingOverlay = true;
+      if (pendingFrame) return;
+      pendingFrame = requestAnimationFrame(function () {
+        pendingFrame = 0;
+        var o = pendingOverlay;
+        pendingOverlay = false;
+        redraw({ overlay: o });
+      });
+    }
     function redraw(opts) {
       opts = opts || {};
       var exportMode = !!opts.export;
@@ -6804,16 +6891,69 @@
       var style = exportMode
         ? { ink: "#2a2a2a", halo: transparent ? "" : "#fff", paper: transparent ? "" : "#fff", weight: 1.08 }
         : { ink: "#2a2a2a", halo: paper, paper: paper, weight: 1.08 };
+      function ghost(obj) {
+        if (!obj) return;
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.globalCompositeOperation = "source-over";
+        drawSketchObject(ctx, obj);
+        ctx.restore();
+      }
+      function paintChromeAndGhosts() {
+        if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
+        else if (current) drawSketchObject(ctx, current);
+        if (hover) ghost(hover);
+        if (selection.length) drawGroupChrome(ctx);
+        else if (selected) drawSelectChrome(ctx, selected);
+        if (marquee) drawMarquee(ctx, marquee);
+      }
+      var dragging = !!(moveDrag || rotDrag || marquee);
+      var overlay = !exportMode && (opts.overlay || dragging);
+      if (overlay) {
+        if (!dragBaseValid) bakeDragBase();
+        withSketchStyle(style, function () {
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalCompositeOperation = "source-over";
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([]);
+          ctx.drawImage(dragBaseCache, 0, 0);
+          layoutSketchAnnotations(ctx, selection, {
+            w: canvas.width,
+            h: canvas.height,
+            mode: layoutMode,
+            extras: current && current.type !== "text" ? [current] : []
+          });
+          selection.forEach(function (o) { drawSketchObject(ctx, o); });
+          selection.forEach(function (o) { drawSketchAnnotation(ctx, o); });
+          paintChromeAndGhosts();
+          ctx.restore();
+        });
+        return;
+      }
+      if (!exportMode) {
+        if (!sceneCacheValid) bakeScene();
+        withSketchStyle(style, function () {
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalCompositeOperation = "source-over";
+          ctx.globalAlpha = 1;
+          ctx.setLineDash([]);
+          ctx.drawImage(sceneCache, 0, 0);
+          paintChromeAndGhosts();
+          ctx.restore();
+        });
+        return;
+      }
       withSketchStyle(style, function () {
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.setLineDash([]);
-        if (exportMode && transparent) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (transparent) ctx.clearRect(0, 0, canvas.width, canvas.height);
         else {
-          ctx.fillStyle = exportMode ? "#fff" : paper;
+          ctx.fillStyle = "#fff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          if (!exportMode) drawSketchPaperGrid(ctx, canvas.width, canvas.height);
         }
         if (baseImage) ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
         layoutSketchAnnotations(ctx, objects, {
@@ -6823,23 +6963,7 @@
           extras: current && current.type !== "text" ? [current] : []
         });
         objects.forEach(function (o) { drawSketchObject(ctx, o); });
-        function ghost(obj) {
-          if (!obj) return;
-          ctx.save();
-          ctx.globalAlpha = 0.55;
-          ctx.globalCompositeOperation = "source-over";
-          drawSketchObject(ctx, obj);
-          ctx.restore();
-        }
-        if (current && (current.type === "line" || current.type === "circle" || current.type === "symbol" || current.type === "guy")) ghost(current);
-        else if (current) drawSketchObject(ctx, current);
-        if (hover) ghost(hover);
         objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
-        if (!exportMode) {
-          if (selection.length) drawGroupChrome(ctx);
-          else if (selected) drawSelectChrome(ctx, selected);
-          if (marquee) drawMarquee(ctx, marquee);
-        }
         ctx.restore();
       });
     }
@@ -6914,10 +7038,11 @@
       if (o.type === "circle") return Math.abs(Math.hypot(p.x - (o.x || 0), p.y - (o.y || 0)) - (o.r || 0));
       if (o.type === "line" || o.type === "guy") return distPointToSeg(p.x, p.y, o.x1, o.y1, o.x2, o.y2);
       if (o.type === "stroke" || o.type === "erase") {
-        var best = 1e9, i, pt, pts = o.points || [];
-        for (i = 0; i < pts.length; i++) {
-          pt = pts[i];
-          var d = Math.hypot((pt.x || 0) - p.x, (pt.y || 0) - p.y);
+        var best = 1e9, i, pts = o.points || [];
+        if (!pts.length) return best;
+        if (pts.length === 1) return Math.hypot((pts[0].x || 0) - p.x, (pts[0].y || 0) - p.y);
+        for (i = 1; i < pts.length; i++) {
+          var d = distPointToSeg(p.x, p.y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y);
           if (d < best) best = d;
         }
         return best;
@@ -6925,19 +7050,33 @@
       return 1e9;
     }
     function hitReach(o) {
-      if (o.type === "symbol") return (o.size || 18) + 16;
-      if (o.type === "text") return 22;
-      if (o.type === "circle") return 14;
-      if (o.type === "line" || o.type === "guy") return 14;
-      return 12;
+      var min = 24;
+      if (o.type === "symbol") return Math.max((o.size || 18) + 16, min);
+      if (o.type === "text") return min;
+      if (o.type === "circle") return min;
+      if (o.type === "line" || o.type === "guy" || o.type === "stroke") return min;
+      return min;
+    }
+    function annDist(o, p) {
+      var a = o && o._ann;
+      if (!a) return 1e9;
+      var dx = 0, dy = 0;
+      if (p.x < a.x) dx = a.x - p.x;
+      else if (p.x > a.x + a.w) dx = p.x - (a.x + a.w);
+      if (p.y < a.y) dy = a.y - p.y;
+      else if (p.y > a.y + a.h) dy = p.y - (a.y + a.h);
+      return Math.hypot(dx, dy);
     }
     function objectAtPoint(p) {
-      var best = null, bestD = 1e9, i, o, d;
+      var best = null, bestD = 1e9, i, o, d, reach;
       for (i = objects.length - 1; i >= 0; i--) {
         o = objects[i];
         if (!o || o.type === "erase") continue;
         d = distToObject(o, p);
-        if (d <= hitReach(o) && d < bestD) { best = o; bestD = d; }
+        reach = hitReach(o);
+        if (d <= reach && d < bestD) { best = o; bestD = d; }
+        d = annDist(o, p);
+        if (d <= 16 && d < bestD) { best = o; bestD = d; }
       }
       return best;
     }
@@ -6949,8 +7088,28 @@
         (o.points || []).forEach(function (pt) { pt.x += dx; pt.y += dy; });
       }
     }
+    function cloneSketchObject(o) {
+      var c = stripSketchMeta(o);
+      if (c.points) c.points = c.points.map(function (pt) { return { x: pt.x, y: pt.y }; });
+      return c;
+    }
     function cloneSketchObjects(list) {
-      return (list || []).map(function (o) { return stripSketchMeta(o); });
+      return (list || []).map(cloneSketchObject);
+    }
+    function snapshotSelectionGeom() {
+      return selection.map(function (o) { return { obj: o, data: cloneSketchObject(o) }; });
+    }
+    function restoreSelectionGeom(snap) {
+      var i, s, k;
+      if (!snap) return;
+      for (i = 0; i < snap.length; i++) {
+        s = snap[i];
+        if (!s || !s.obj || !s.data) continue;
+        for (k in s.data) if (Object.prototype.hasOwnProperty.call(s.data, k)) {
+          if (k === "points") s.obj.points = s.data.points.map(function (pt) { return { x: pt.x, y: pt.y }; });
+          else s.obj[k] = s.data[k];
+        }
+      }
     }
     function pushUndo() {
       undoStack.push(cloneSketchObjects(objects));
@@ -6962,6 +7121,7 @@
       selection = [];
       selected = null;
       marquee = null;
+      invalidateScene();
       syncRotateBar();
       redraw();
     }
@@ -7197,11 +7357,13 @@
       if (!obj) return;
       ctx.save();
       ctx.strokeStyle = "#1d3b70";
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = "rgba(29,59,112,0.16)";
+      ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       if (isPointSymbol(obj)) {
         ctx.beginPath();
         ctx.arc(obj.x, obj.y, (obj.size || 18) + 10, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
         ctx.restore();
         if (!asGroupItem && selection.length <= 1) drawRotateChrome(ctx, obj);
@@ -7216,15 +7378,27 @@
         ctx.fillStyle = "#1d3b70";
         [[obj.x1, obj.y1], [obj.x2, obj.y2]].forEach(function (pt) {
           ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 4, 0, Math.PI * 2);
+          ctx.arc(pt[0], pt[1], 5, 0, Math.PI * 2);
           ctx.fill();
         });
       } else if (obj.type === "circle") {
         ctx.beginPath();
-        ctx.arc(obj.x, obj.y, (obj.r || 0) + 6, 0, Math.PI * 2);
+        ctx.arc(obj.x, obj.y, (obj.r || 0) + 8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
       } else if (obj.type === "text") {
-        ctx.strokeRect((obj.x || 0) - 8, (obj.y || 0) - 18, 86, 24);
+        var tw = Math.max(48, String(obj.text || "").length * 8 + 16);
+        ctx.fillRect((obj.x || 0) - 8, (obj.y || 0) - 18, tw, 24);
+        ctx.strokeRect((obj.x || 0) - 8, (obj.y || 0) - 18, tw, 24);
+      } else if (obj.type === "stroke") {
+        var pts = obj.points || [], i;
+        if (pts.length) {
+          ctx.lineWidth = (obj.width || 2) + 8;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -7269,24 +7443,20 @@
       if ($("skRotSnap")) $("skRotSnap").classList.toggle("on", snap45);
       var align = $("skRotAlign");
       if (align) align.classList.toggle("hidden", !(isSym && nearbyLine(selected)));
-      if ($("skSelectLab")) {
-        var name = "Selected";
-        if (n > 1) name = n + " selected";
-        else if (isSym) {
-          var it = sketchItemById(selected.kind);
-          name = (it && it.label) || "Symbol";
-        } else if (selected) {
-          name = selected.type === "guy" ? "Guy" : (selected.type === "line" ? "Line" : (selected.type === "circle" ? "Circle" : (selected.type === "text" ? "Text" : (selected.type === "stroke" ? "Linework" : "Item"))));
-        }
-        $("skSelectLab").textContent = name;
-      }
+      if ($("skSelectLab")) $("skSelectLab").textContent = n ? (n + " selected") : "Selected";
       if ($("skDone")) $("skDone").classList.toggle("hidden", !(tool !== "select" || n > 0));
       if ($("skSelectAll")) $("skSelectAll").classList.toggle("hidden", tool !== "select");
+      if ($("skWindow")) {
+        $("skWindow").classList.toggle("hidden", tool !== "select");
+        $("skWindow").classList.toggle("on", windowSelect);
+      }
+      if ($("skSelClear")) $("skSelClear").classList.toggle("hidden", tool !== "select" || !n);
     }
     function deleteSelected() {
       if (!selection.length) return;
       pushUndo();
       objects = objects.filter(function (o) { return !isSelected(o); });
+      invalidateScene();
       clearSelection();
       redraw();
     }
@@ -7420,6 +7590,7 @@
       var s = sized({ type: "symbol", kind: symbolKind, x: p.x, y: p.y, size: 18, label: "", removed: markRemoved, angle: 0 });
       pushUndo();
       objects.push(s);
+      invalidateScene();
       sketchRemember(symbolKind);
       if (!keepPlacing) {
         setTool("select");
@@ -7438,13 +7609,15 @@
       pressStart = p;
       editTarget = null;
       selectCandidate = null;
-      if (selection.length && groupHandleAtPoint(p, 20)) {
+      if (selection.length && groupHandleAtPoint(p, 22)) {
         var g = groupHandlePos();
         var handleAng = Math.atan2(p.y - g.cy, p.x - g.cx) * 180 / Math.PI;
+        bakeDragBase();
         rotDrag = {
           group: true, start: p, origin: 0, handle0: handleAng, lastDeg: 0,
           cx: g.cx, cy: g.cy, snap: snap15, moved: false, timer: null,
           before: cloneSketchObjects(objects),
+          geom: snapshotSelectionGeom(),
           selIdx: selection.map(function (o) { return objects.indexOf(o); })
         };
         drawing = false;
@@ -7452,13 +7625,14 @@
         current = null;
         hover = null;
         canvas.style.cursor = "grabbing";
-        redraw();
+        requestRedraw(true);
         return;
       }
-      if (handleAtPoint(p, 18)) {
+      if (handleAtPoint(p, 22)) {
         var startAng = symbolAngleDeg(selected);
         var handleAng = Math.atan2(p.y - selected.y, p.x - selected.x) * 180 / Math.PI;
-        rotDrag = { obj: selected, start: p, origin: startAng, handle0: handleAng, snap: snap45, moved: false, timer: null, before: cloneSketchObjects(objects) };
+        bakeDragBase();
+        rotDrag = { obj: selected, start: p, origin: startAng, handle0: handleAng, snap: snap45, moved: false, timer: null, before: cloneSketchObjects(objects), geom: snapshotSelectionGeom() };
         rotDrag.timer = setTimeout(function () {
           if (!rotDrag || rotDrag.moved) return;
           rotDrag.snap = true;
@@ -7475,46 +7649,33 @@
         return;
       }
       if (tool === "select") {
-        var annSel = annotationAtPoint(p, objects, 6);
-        var hit = objectAtPoint(p) || annSel;
-        if (annSel && (!hit || hit === annSel)) hit = annSel;
+        var hit = objectAtPoint(p);
         if (hit) {
           var already = isSelected(hit);
-          if (already) {
-            selected = hit;
-            syncRotateBar();
-          } else if (selection.length) {
-            selectSymbol(hit, true);
-          } else {
-            selectSymbol(hit, false);
-          }
-          var anc = annotationAnchor(hit);
-          if (annSel === hit && selection.length === 1 && Math.hypot(p.x - anc.x, p.y - anc.y) > (anc.r || 10)) {
-            if (hit._ann && hit.labelDx == null) {
-              hit.labelDx = hit._ann.x - anc.x;
-              hit.labelDy = hit._ann.y - anc.y;
-            }
-            annDrag = { obj: hit, start: p, last: p, moved: false };
-          } else {
-            moveDrag = {
-              group: true, start: p, last: p, moved: false, already: already,
-              before: cloneSketchObjects(objects),
-              selIdx: selection.map(function (o) { return objects.indexOf(o); })
-            };
-          }
+          if (!already) selectSymbol(hit, true);
+          else { selected = hit; syncRotateBar(); }
+          bakeDragBase();
+          moveDrag = {
+            group: true, start: p, last: p, moved: false, already: already, hit: hit,
+            before: cloneSketchObjects(objects),
+            selIdx: selection.map(function (o) { return objects.indexOf(o); })
+          };
           drawing = false;
           placing = false;
           current = null;
           hover = null;
-          redraw();
+          requestRedraw(true);
           return;
         }
-        marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        if (windowSelect) {
+          marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+          bakeDragBase();
+          requestRedraw(true);
+        }
         drawing = false;
         placing = false;
         current = null;
         hover = null;
-        redraw();
         return;
       }
       var annHit = annotationAtPoint(p, objects, 6);
@@ -7581,6 +7742,7 @@
         var txt = sized({ type: "text", x: p.x, y: p.y, text: "" });
         pushUndo();
         objects.push(txt);
+        invalidateScene();
         askLabel(txt, "Text label", true);
         return;
       }
@@ -7595,30 +7757,32 @@
           var nowG = Math.atan2(p.y - rotDrag.cy, p.x - rotDrag.cx) * 180 / Math.PI;
           var nextG = rotDrag.origin + (nowG - rotDrag.handle0);
           if (rotDrag.snap) nextG = Math.round(nextG / 15) * 15;
-          objects = cloneSketchObjects(rotDrag.before);
-          selection = (rotDrag.selIdx || []).map(function (i) { return objects[i]; }).filter(Boolean);
-          selected = selection.length ? selection[selection.length - 1] : null;
+          restoreSelectionGeom(rotDrag.geom);
           rotateSelection(nextG);
-          clampSelectionToCanvas();
           rotDrag.lastDeg = nextG;
-        } else {
+        } else if (rotDrag.obj) {
           var now = Math.atan2(p.y - rotDrag.obj.y, p.x - rotDrag.obj.x) * 180 / Math.PI;
           var next = rotDrag.origin + (now - rotDrag.handle0);
-          setSymbolAngle(rotDrag.obj, next, rotDrag.snap);
+          rotDrag.obj.angle = rotDrag.snap ? snapDeg45(next) : normalizeDeg(next);
         }
         canvas.style.cursor = "grabbing";
-        redraw();
+        requestRedraw(true);
         return;
       }
       if (moveDrag) {
         e.preventDefault();
-        var dx = p.x - moveDrag.last.x, dy = p.y - moveDrag.last.y;
-        if (moveDrag.group) translateSelection(dx, dy);
-        else translateObject(moveDrag.obj, dx, dy);
-        moveDrag.last = p;
-        if (Math.hypot(p.x - moveDrag.start.x, p.y - moveDrag.start.y) > 4) moveDrag.moved = true;
-        canvas.style.cursor = "move";
-        redraw();
+        if (Math.hypot(p.x - moveDrag.start.x, p.y - moveDrag.start.y) > 4) {
+          if (!moveDrag.moved) {
+            moveDrag.moved = true;
+            moveDrag.last = moveDrag.start;
+          }
+          var dx = p.x - moveDrag.last.x, dy = p.y - moveDrag.last.y;
+          if (moveDrag.group) translateSelection(dx, dy);
+          else translateObject(moveDrag.obj, dx, dy);
+          moveDrag.last = p;
+          canvas.style.cursor = "move";
+          requestRedraw(true);
+        }
         return;
       }
       if (marquee) {
@@ -7626,7 +7790,7 @@
         marquee.x1 = p.x;
         marquee.y1 = p.y;
         canvas.style.cursor = "crosshair";
-        redraw();
+        requestRedraw(true);
         return;
       }
       if (selectCandidate && pressStart) {
@@ -7660,18 +7824,13 @@
         return;
       }
       if (!drawing && !pending && !placing) {
-        if (groupHandleAtPoint(p, 20) || handleAtPoint(p, 18)) {
+        if (groupHandleAtPoint(p, 22) || handleAtPoint(p, 22)) {
           canvas.style.cursor = "grab";
-          if (hover) { hover = null; redraw(); }
-          return;
-        }
-        var over = annotationAtPoint(p, objects, 6);
-        if (over) {
-          canvas.style.cursor = "move";
-          if (hover) { hover = null; redraw(); }
+          if (hover) { hover = null; requestRedraw(); }
           return;
         }
         canvas.style.cursor = tool === "select" ? "default" : (tool === "symbol" ? "none" : (tool === "text" ? "cell" : "crosshair"));
+        if (tool === "select") return;
       }
       if (tool === "symbol" && symbolKind && !pending) {
         e.preventDefault();
@@ -7698,18 +7857,13 @@
         if (rotDrag.timer) clearTimeout(rotDrag.timer);
         var rot = rotDrag;
         rotDrag = null;
+        flushRedraw();
         if (rot.moved && rot.before) {
-          var afterRot = cloneSketchObjects(objects);
-          objects = cloneSketchObjects(rot.before);
-          undoStack.push(cloneSketchObjects(objects));
+          undoStack.push(rot.before);
           if (undoStack.length > 50) undoStack.shift();
           redoStack = [];
-          objects = afterRot;
-          if (rot.selIdx) {
-            selection = rot.selIdx.map(function (i) { return objects[i]; }).filter(Boolean);
-            selected = selection.length ? selection[selection.length - 1] : null;
-          }
           if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+          invalidateScene();
         }
         canvas.style.cursor = tool === "select" ? "default" : "crosshair";
         syncRotateBar();
@@ -7721,19 +7875,16 @@
         moveDrag = null;
         drawing = false;
         canvas.style.cursor = "default";
+        flushRedraw();
         if (drag.moved && drag.before) {
           if (clampSelectionToCanvas()) toast("Kept the selection on the page");
-          var afterMove = cloneSketchObjects(objects);
-          undoStack.push(cloneSketchObjects(drag.before));
+          undoStack.push(drag.before);
           if (undoStack.length > 50) undoStack.shift();
           redoStack = [];
-          objects = afterMove;
-          if (drag.selIdx) {
-            selection = drag.selIdx.map(function (i) { return objects[i]; }).filter(Boolean);
-            selected = selection.length ? selection[selection.length - 1] : null;
-          }
-        } else if (drag.already && selection.length === 1 && isPointSymbol(selected)) {
-          askPoleNotes(selected, true);
+          invalidateScene();
+        } else if (drag.already && drag.hit) {
+          selection = selection.filter(function (o) { return o !== drag.hit; });
+          selected = selection.length ? selection[selection.length - 1] : null;
         }
         syncRotateBar();
         redraw();
@@ -7742,13 +7893,10 @@
       if (marquee) {
         var box = marquee;
         marquee = null;
+        flushRedraw();
         var w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
-        if (w < 8 && h < 8) {
-          clearSelection();
-        } else {
-          selectObjects(objectsInRect(box));
-        }
-        redraw();
+        if (w >= 8 || h >= 8) selectObjects(objectsInRect(box));
+        else redraw();
         return;
       }
       if (selectCandidate) {
@@ -7794,6 +7942,7 @@
       if (keep) {
         pushUndo();
         objects.push(current);
+        invalidateScene();
         if (current.type === "guy") sketchRemember("guy:" + (current.guyStyle || "anchor"));
       }
       current = null;
@@ -7856,6 +8005,7 @@
     if ($("skSizeAll")) $("skSizeAll").addEventListener("click", function () {
       pushUndo();
       objects.forEach(function (o) { applySketchScale(o, currentScale()); });
+      invalidateScene();
       ev.fields.sketchSize = sizeKey;
       redraw();
       toast("Applied " + (sizeKey === "s" ? "small" : (sizeKey === "l" ? "large" : "medium")) + " size to all items");
@@ -7908,6 +8058,12 @@
       setTool("select");
     });
     if ($("skSelectAll")) $("skSelectAll").addEventListener("click", function () { hidePrompt(); setTool("select"); selectAllSketch(); });
+    if ($("skSelClear")) $("skSelClear").addEventListener("click", function () { hidePrompt(); clearSelection(); redraw(); });
+    if ($("skWindow")) $("skWindow").addEventListener("click", function () {
+      windowSelect = !windowSelect;
+      $("skWindow").classList.toggle("on", windowSelect);
+      toast(windowSelect ? "Drag a box on empty space to select" : "Tap items to select them");
+    });
     if ($("skRot90")) $("skRot90").addEventListener("click", function () {
       if (!selection.length) return;
       pushUndo();
@@ -7953,12 +8109,13 @@
       pushUndo();
       objects = [];
       baseImage = null;
+      invalidateScene();
       clearSelection();
       redraw();
     };
     function loadBase(blob) {
       var img = new Image();
-      img.onload = function () { baseImage = img; redraw(); };
+      img.onload = function () { baseImage = img; invalidateScene(); redraw(); };
       img.src = URL.createObjectURL(blob);
     }
     if (Array.isArray(ev.fields.sketchObjects)) {
@@ -8004,6 +8161,7 @@
         pushUndo();
         translateSelection(dx, dy);
         if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+        invalidateScene();
         redraw();
       };
       window.__fnTest.sketchRotateSelection = function (deg) {
@@ -8011,6 +8169,7 @@
         pushUndo();
         rotateSelection(deg);
         if (clampSelectionToCanvas()) toast("Kept the selection on the page");
+        invalidateScene();
         redraw();
       };
       window.__fnTest.sketchUndo = function () { undoSketchEdit(); };
@@ -8019,6 +8178,52 @@
       window.__fnTest.setSketchTool = function (id, sym) { setTool(id, sym); };
       window.__fnTest.setSnap45 = function (on) { snap45 = !!on; syncRotateBar(); };
       window.__fnTest.setSnap15 = function (on) { snap15 = !!on; syncRotateBar(); };
+      window.__fnTest.toggleSketchObject = function (i) {
+        var o = objects[i];
+        if (!o) return;
+        if (isSelected(o)) {
+          selection = selection.filter(function (x) { return x !== o; });
+          selected = selection.length ? selection[selection.length - 1] : null;
+        } else {
+          selection.push(o);
+          selected = o;
+        }
+        syncRotateBar();
+        redraw();
+      };
+      window.__fnTest.clearSketchSelection = function () { clearSelection(); redraw(); };
+      window.__fnTest.setWindowSelect = function (on) {
+        windowSelect = !!on;
+        if ($("skWindow")) $("skWindow").classList.toggle("on", windowSelect);
+      };
+      window.__fnTest.hitSketchAt = function (x, y) { return objectAtPoint({ x: x, y: y }); };
+      window.__fnTest.profileRedraw = function (n, kind) {
+        var i, t0, ms;
+        n = n || 20;
+        if (kind === "idle") {
+          t0 = performance.now();
+          for (i = 0; i < n; i++) { sceneCacheValid = false; redraw(); }
+          return (performance.now() - t0) / n;
+        }
+        if (kind === "tap") {
+          if (!sceneCacheValid) bakeScene();
+          t0 = performance.now();
+          for (i = 0; i < n; i++) redraw();
+          return (performance.now() - t0) / n;
+        }
+        if (kind === "drag") {
+          bakeDragBase();
+          t0 = performance.now();
+          for (i = 0; i < n; i++) {
+            translateSelection(1, 0);
+            redraw({ overlay: true });
+          }
+          return (performance.now() - t0) / n;
+        }
+        t0 = performance.now();
+        for (i = 0; i < n; i++) redraw({ force: true });
+        return (performance.now() - t0) / n;
+      };
     }
     function exportSketchPng() {
       return new Promise(function (resolve) {

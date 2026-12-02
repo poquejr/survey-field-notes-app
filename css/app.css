@@ -732,6 +732,7 @@ body.has-quick.has-fab { padding-bottom: calc(150px + env(safe-area-inset-bottom
 .sk-rotate-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
 .sk-rotate-bar.hidden { display: none; }
 .sk-rotate-lab { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #555; margin-right: 2px; }
+#skSelectLab { font-size: 13px; color: #1d3b70; }
 
 /* Field Book preview (handwriting pages). */
 @font-face { font-family: "Patrick Hand"; src: url("../fonts/patrick-hand.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
