@@ -60,7 +60,7 @@
     return FONTS[0];
   }
   function paperById(id) { return PAPERS[id] || PAPERS.cream; }
-  function defaultSettings() { return { font: "patrick", paper: "cream", cover: true, pageSize: "fieldbook" }; }
+  function defaultSettings() { return { font: "patrick", paper: "cream", cover: false, pageSize: "fieldbook" }; }
   function loadSettings() {
     var s = defaultSettings();
     try {
@@ -187,9 +187,9 @@
     }
     var pages = [];
     var pageNo = 1;
-    if (settings.cover) {
-      pages.push({ kind: "cover", pageNo: 0, header: model.coverHeader || {}, coverTitle: model.coverTitle || "", coverSub: model.coverSub || "FIELD BOOK" });
-    }
+    /* v43: the yellow book cover is no longer page 1 of a Field Book
+       (day preview, spread, or PDF). The monthly shelf still uses yellow
+       book icons as a separate view, not as a cover sheet. */
     var rightW = geo.w * (1 - geo.gutter) - geo.pad - 16;
     sections.forEach(function (sec) {
       var header = sec.header || {};
@@ -243,10 +243,6 @@
           pushGrid("sketch", [{ title: it.title || "SKETCH", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch" }]);
         } else if (it.kind === "photo") {
           pushNote(it.left || "", it.right || "PHOTO");
-          if (it.fileId) {
-            photoBuf.push({ title: it.title || "PHOTO", caption: it.caption || "", fileId: it.fileId });
-            if (photoBuf.length >= 2) flushPhotos();
-          }
         }
       }
       flushPhotos();

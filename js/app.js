@@ -1435,6 +1435,7 @@
   function goBack() {
     closeFab();
     if (currentView === "fieldbook") { closeFieldBook(); return; }
+    if (currentView === "photoreport") { closePhotoReport(); return; }
     if (currentView === "books" || currentView === "scan") { showView("menu"); return; }
     if (currentView === "maps") { showView(toolsFrom === "io" ? "io" : "tools"); return; }
     if (currentView === "tools") {
@@ -1461,7 +1462,7 @@
 
   function showView(name) {
     currentView = name;
-    ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "books"].forEach(function (v) {
+    ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "photoreport", "books"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -1481,6 +1482,10 @@
       else if (name === "fieldbook" && fieldbookFrom === "job") backLab = "Days";
       else if (name === "fieldbook" && fieldbookFrom === "io") backLab = "Imports";
       else if (name === "fieldbook" && fieldbookFrom === "collect") backLab = "Collection";
+      else if (name === "photoreport" && photoreportFrom === "collect") backLab = "Collection";
+      else if (name === "photoreport" && photoreportFrom === "reports") backLab = "Reports";
+      else if (name === "photoreport" && photoreportFrom === "io") backLab = "Imports";
+      else if (name === "photoreport") backLab = activeJobId ? "Day" : "Home";
       else if (toDay) backLab = "Back to day";
       else if (name === "tools" && toolsFrom === "collect") backLab = "Collection";
       else if (name === "tools" && toolsFrom === "job") backLab = "Project";
@@ -1503,6 +1508,7 @@
     if (name === "days") renderJobDays();
     if (name === "io") renderProjectIO();
     if (name === "collect") renderCollectHub();
+    if (name === "photoreport" || name === "fieldbook") updateMenuLine();
     if (name === "books") renderBooksShelf();
     updateFab();
   }
@@ -1517,6 +1523,7 @@
     else if (currentView === "open") line = "Open Project";
     else if (currentView === "books") line = "Field Books";
     else if (currentView === "fieldbook" && fieldbookMode === "month") line = fieldbookMonthTitle || "Field Book";
+    else if (currentView === "photoreport") line = "Photo Report";
     else if (currentView === "fieldbook") line = "Field Book preview";
     else if (currentView === "job") line = jobTitle(findJob(activeJobId));
     else if (activeJobId) {
@@ -8058,7 +8065,8 @@
       if (ev.notes) parts.push(ev.notes);
       else if (det) parts.push(det);
     } else if (ev.type === "photo") {
-      parts.push("PHOTO");
+      var pfn = String(ev.filename || "").trim();
+      parts.push(pfn ? ("PHOTO  " + pfn) : "PHOTO");
       if (ev.notes) parts.push(ev.notes);
     } else if (ev.type === "sketch") {
       parts.push("SKETCH");
@@ -8095,7 +8103,7 @@
         return;
       }
       if (ev.type === "photo") {
-        items.push({ kind: ev.fileId ? "photo" : "line", left: left, right: right || "PHOTO", title: "", caption: ev.notes || "", fileId: ev.fileId || "" });
+        items.push({ kind: "line", left: left, right: right || "PHOTO" });
         return;
       }
       items.push({ kind: "line", left: left, right: right });
@@ -8283,6 +8291,81 @@
       btn.addEventListener("click", function () { openMonthBook(btn.getAttribute("data-ym")); });
     });
   }
+  var photoreportFrom = "field";
+  var photoreportIndex = 0;
+  var photoreportSheets = [];
+  function photoReportHeader() {
+    var h = fieldBookHeader();
+    return { project: h.project || "", jobNo: h.jobNo || "", date: h.date || "", crew: h.crew || "" };
+  }
+  function photoReportSheetsFor(st) {
+    st = st || state;
+    if (!window.FNPhotoReport) return [];
+    var photos = FNPhotoReport.listPhotos((st && st.events) || [], {
+      pointOf: eventPoint,
+      lookingLine: lookingLine,
+      formatDate: formatBookDate,
+      headerDate: (st && st.header && st.header.date) || ""
+    });
+    return FNPhotoReport.paginate(photos, photoReportHeader());
+  }
+  function photoReportLoadImage(fileId) {
+    return fieldBookLoadImage(fileId);
+  }
+  function paintPhotoReport() {
+    var stage = $("prStage");
+    var lab = $("prPageLabel");
+    var hint = $("prHint");
+    if (!window.FNPhotoReport || !stage) return;
+    if (!photoreportSheets.length) photoreportSheets = photoReportSheetsFor();
+    if (photoreportIndex < 0) photoreportIndex = 0;
+    if (photoreportIndex >= photoreportSheets.length) photoreportIndex = Math.max(0, photoreportSheets.length - 1);
+    var sheet = photoreportSheets[photoreportIndex];
+    var n = photoreportSheets.length;
+    if (lab) lab.textContent = n ? ("Sheet " + (photoreportIndex + 1) + " of " + n) : "";
+    if (hint) {
+      var count = ((sheet && photoreportSheets.reduce(function (s, sh) { return s + ((sh.photos && sh.photos.length) || 0); }, 0)) || 0);
+      hint.textContent = count ? (count + (count === 1 ? " photo" : " photos") + " on 8.5 × 11 sheets, four per page. Raw files stay in the Photos folder.") : "No photos were logged this day. Raw files stay in the Photos folder when you take them.";
+    }
+    revokeFieldBookUrls();
+    FNPhotoReport.renderSheetToStage(stage, sheet || { sheetNo: 1, sheetCount: 1, photos: [], header: photoReportHeader(), empty: true }, photoReportLoadImage, 2);
+  }
+  function openPhotoReport(from) {
+    closeFab();
+    hideFbPops();
+    photoreportFrom = from || (currentView === "collect" ? "collect" : currentView === "reports" ? "reports" : currentView === "io" ? "io" : "field");
+    photoreportSheets = photoReportSheetsFor();
+    photoreportIndex = 0;
+    showView("photoreport");
+    paintPhotoReport();
+  }
+  function closePhotoReport() {
+    revokeFieldBookUrls();
+    var dest = "field";
+    if (photoreportFrom === "collect") dest = "collect";
+    else if (photoreportFrom === "reports") dest = "reports";
+    else if (photoreportFrom === "io") dest = "io";
+    else if (photoreportFrom === "job") dest = "job";
+    showView(dest);
+  }
+  function photoReportGo(dir) {
+    photoreportIndex = Math.max(0, Math.min(photoreportSheets.length - 1, photoreportIndex + dir));
+    paintPhotoReport();
+  }
+  function exportPhotoReportBlob() {
+    if (!window.FNPhotoReport) return Promise.resolve(null);
+    var sheets = photoReportSheetsFor();
+    return FNPhotoReport.exportPdf(sheets, photoReportLoadImage);
+  }
+  function savePhotoReportPdf() {
+    toast("Building Photo Report PDF\u2026");
+    exportPhotoReportBlob().then(function (blob) {
+      if (!blob) { toast("Could not build the Photo Report PDF"); return; }
+      var name = sanitize((state.header && (state.header.jobNo || state.header.projectTitle)) || "PhotoReport") || "PhotoReport";
+      return FNPlatform.saveBlob(blob, name + "-PhotoReport.pdf");
+    }).then(function () { toast("Photo Report PDF saved"); }).catch(function () { toast("Could not save the Photo Report PDF"); });
+  }
+
   function openFieldBooksShelf() {
     closeFab();
     hideFbPops();
@@ -8503,6 +8586,7 @@
   }
   var FINISH_ITEMS = [
     { id: "fieldBook", label: "Field book", path: "FieldBook.pdf" },
+    { id: "photoReport", label: "Photo report", path: "PhotoReport.pdf" },
     { id: "fieldBookTyped", label: "Typed version", path: "FieldBook-Typed.pdf" },
     { id: "daily", label: "Daily field report", path: "DailyFieldReport.pdf" },
     { id: "points", label: "Points CSV", path: "Points.csv" },
@@ -8516,6 +8600,7 @@
   ];
   function finishHas(id) {
     if (id === "fieldBook") return (state.events || []).length > 0 || !!(state.header.jobNo || state.header.projectTitle || state.header.weather);
+    if (id === "photoReport") return (state.events || []).some(function (e) { return window.FNPhotoReport ? FNPhotoReport.isReportPhoto(e) : (e.type === "photo" && e.fileId); });
     if (id === "fieldBookTyped") return finishHas("fieldBook");
     if (id === "daily") return pkgHasData("daily");
     if (id === "points") return (state.importedPoints || []).length > 0 || (state.events || []).some(function (e) { return e.type === "point_log" || eventPoint(e); });
@@ -8712,6 +8797,9 @@
     if (selected.fieldBook) {
       chain = chain.then(function () { return exportFieldBookHandBlob(); }).then(function (blob) { if (blob) add("FieldBook.pdf", blob); });
     }
+    if (selected.photoReport) {
+      chain = chain.then(function () { return exportPhotoReportBlob(); }).then(function (blob) { if (blob) add("PhotoReport.pdf", blob); });
+    }
     if (selected.fieldBookTyped) {
       chain = chain.then(function () { return Promise.resolve(pdfFieldBook()); }).then(function (blob) { if (blob) add("FieldBook-Typed.pdf", blob); });
     }
@@ -8853,7 +8941,14 @@
     if ($("btnPointRange")) $("btnPointRange").addEventListener("click", function () { openPointRange(); });
     if ($("btnStakeout")) $("btnStakeout").addEventListener("click", function () { openStakeout(); });
     if ($("btnCollectFieldBook")) $("btnCollectFieldBook").addEventListener("click", function () { openFieldBook("collect"); });
+    if ($("btnCollectPhotoReport")) $("btnCollectPhotoReport").addEventListener("click", function () { openPhotoReport("collect"); });
     if ($("btnCollectDayInfo")) $("btnCollectDayInfo").addEventListener("click", function () { fieldFrom = "collect"; showView("field"); });
+    if ($("btnPhotoReport")) $("btnPhotoReport").addEventListener("click", function () { openPhotoReport("field"); });
+    if ($("btnPhotoReportView")) $("btnPhotoReportView").addEventListener("click", function () { openPhotoReport("reports"); });
+    if ($("ioPhotoReport")) $("ioPhotoReport").addEventListener("click", function () { ioEnsureThen(function () { openPhotoReport("io"); }); });
+    if ($("prPrev")) $("prPrev").addEventListener("click", function () { photoReportGo(-1); });
+    if ($("prNext")) $("prNext").addEventListener("click", function () { photoReportGo(1); });
+    if ($("prPdf")) $("prPdf").addEventListener("click", savePhotoReportPdf);
     if ($("btnCollectPhoto")) $("btnCollectPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("surveyType")) $("surveyType").addEventListener("change", function () { syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap"); });
     if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
@@ -9068,7 +9163,11 @@
         parsePointRange: parsePointRange,
         fieldBookItems: fieldBookItems,
         fieldBookLeft: fieldBookLeft,
-        fieldBookRight: fieldBookRight
+        fieldBookRight: fieldBookRight,
+        openPhotoReport: openPhotoReport,
+        photoReportSheets: function () { return photoReportSheetsFor(); },
+        exportPhotoReportBlob: exportPhotoReportBlob,
+        rebuildFieldBookPages: rebuildFieldBookPages
       };
     }
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
