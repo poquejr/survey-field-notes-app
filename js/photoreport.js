@@ -19,7 +19,8 @@
     return (mode === "pole" || mode === "monument") && !isCompositePhoto(ev);
   }
   function isReportPhoto(ev) {
-    return !!(ev && ev.type === "photo" && ev.fileId && !isGuidedSource(ev));
+    /* Every captured photo with a file, including pole/monument A/B/C/D sources and the composite. */
+    return !!(ev && ev.type === "photo" && ev.fileId);
   }
 
   function captionBits(ev, helpers) {

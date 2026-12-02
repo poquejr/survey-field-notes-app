@@ -3,6 +3,7 @@
 (function () {
   "use strict";
 
+  var APP_VERSION = 45;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -775,13 +776,16 @@
         '<button type="button" class="btn" id="moreScan">Scanning Notes V2</button>' +
         '<button type="button" class="btn" id="moreSettings">Settings</button>' +
       "</div>" +
-      '<p class="hint">These used to sit on the home screen. Say if you want any of them somewhere else.</p>';
+      '<p class="hint">These used to sit on the home screen. Say if you want any of them somewhere else.</p>' +
+      '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>' +
+      '<button type="button" class="btn" id="moreCheckUpdate">Check for update</button>';
     $("ovFoot").innerHTML = "";
     $("moreTools").onclick = function () { closeOverlay(); openToolsFromMenu(); };
     $("moreMaps").onclick = function () { closeOverlay(); toolsFrom = "menu"; showView("maps"); };
     $("moreBooks").onclick = function () { closeOverlay(); openFieldBooksShelf(); };
     $("moreScan").onclick = function () { closeOverlay(); showView("scan"); };
     $("moreSettings").onclick = function () { closeOverlay(); openSettings(); };
+    if ($("moreCheckUpdate")) $("moreCheckUpdate").onclick = function () { closeOverlay(); checkForAppUpdate(true); };
   }
 
   function projectFieldsHtml(job, prefix) {
@@ -5405,6 +5409,31 @@
     var oy = (toH - fromH * scale) / 2;
     return (list || []).map(function (o) { return transformSketchObject(o, scale, ox, oy); });
   }
+  function sketchRotationOf(src) {
+    var f = src && src.fields ? src.fields : src;
+    var raw = f && f.sketchRotation;
+    var n = raw === "" || raw == null ? NaN : Number(raw);
+    if (n === 0 || n === 90 || n === 180 || n === 270) return n;
+    /* A landscape drawing fills the portrait Field Book sheet better at 90°. */
+    return sketchOrientationOf(src) === "landscape" ? 90 : 0;
+  }
+  function nextSketchRotation(deg) {
+    return (Number(deg) + 90) % 360;
+  }
+  function rotateSketchCanvas(src, deg) {
+    if (!src) return src;
+    deg = ((Number(deg) % 360) + 360) % 360;
+    if (!deg) return src;
+    var w = src.width, h = src.height;
+    var c = document.createElement("canvas");
+    if (deg === 90 || deg === 270) { c.width = h; c.height = w; }
+    else { c.width = w; c.height = h; }
+    var ctx = c.getContext("2d");
+    ctx.translate(c.width / 2, c.height / 2);
+    ctx.rotate(deg * Math.PI / 180);
+    ctx.drawImage(src, -w / 2, -h / 2);
+    return c;
+  }
   var SKETCH_PAPER = "#f3eee0";
   var SKETCH_GRID = "#6aa0d0";
   function sketchInk() { return (SKETCH_STYLE && SKETCH_STYLE.ink) || "#2a2a2a"; }
@@ -6382,13 +6411,15 @@
     var orient = opts.orientation === "portrait" ? "portrait" : "landscape";
     var sz = opts.width && opts.height ? { w: opts.width, h: opts.height } : sketchPageSizeOf(orient, opts.fields);
     var src = renderSketchCanvas(objects, { width: sz.w, height: sz.h, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
-    /* Portrait uses the full page so it fills the Field Book sheet vertically. Landscape keeps the wide cropped shape. */
-    if (orient === "portrait") return src;
-    var b = sketchContentBounds(objects, sz.w, sz.h, 44);
-    var out = document.createElement("canvas");
-    out.width = b.w; out.height = b.h;
-    out.getContext("2d").drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
-    return out;
+    var painted;
+    if (orient === "portrait") painted = src;
+    else {
+      var b = sketchContentBounds(objects, sz.w, sz.h, 44);
+      painted = document.createElement("canvas");
+      painted.width = b.w; painted.height = b.h;
+      painted.getContext("2d").drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+    }
+    return rotateSketchCanvas(painted, opts.rotation != null ? opts.rotation : sketchRotationOf(opts));
   }
   function detectLegendCropHeight(img) {
     var w = img.width, h = img.height;
@@ -6567,6 +6598,11 @@
       '<button type="button" class="btn sk-tool" data-skorient="portrait">Portrait</button>' +
       '<button type="button" class="btn sk-tool" data-skorient="landscape">Landscape</button>' +
       "</div>" +
+      '<div class="sk-orient" id="skRotateRow">' +
+      '<span class="sk-orient-lab">On Field Book</span>' +
+      '<button type="button" class="btn sk-tool" id="skRotatePage">Rotate 0°</button>' +
+      '<span class="hint" style="margin:0">Turns the drawing on the book sheet only</span>' +
+      "</div>" +
       '<canvas id="sketchPad" width="560" height="800"></canvas>' +
       pickerHtml +
       '<p class="hint">Select is the default. Tap a symbol, line, guy, or label to move, edit, delete, or rotate it. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
@@ -6576,6 +6612,8 @@
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
     var orientation = existing && (ev.fields.sketchOrientation || ev.fields.sketchPageW) ? sketchOrientationOf(ev) : "portrait";
     ev.fields.sketchOrientation = orientation;
+    var rotateTouched = ev.fields.sketchRotation === 0 || ev.fields.sketchRotation === 90 || ev.fields.sketchRotation === 180 || ev.fields.sketchRotation === 270 || ev.fields.sketchRotation === "0" || ev.fields.sketchRotation === "90" || ev.fields.sketchRotation === "180" || ev.fields.sketchRotation === "270";
+    var pageRotation = sketchRotationOf(ev);
     var baseImage = null;
     var tool = "select";
     var dashed = false;
@@ -6603,6 +6641,7 @@
       });
       canvas.classList.toggle("sk-pad-portrait", orientation === "portrait");
       canvas.classList.toggle("sk-pad-landscape", orientation !== "portrait");
+      if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
     }
     function applySketchOrientation(next, remap) {
       next = next === "landscape" ? "landscape" : "portrait";
@@ -6615,6 +6654,10 @@
       }
       orientation = next;
       ev.fields.sketchOrientation = orientation;
+      if (!rotateTouched) {
+        pageRotation = orientation === "landscape" ? 90 : 0;
+        if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
+      }
       ev.fields.sketchPageW = sz.w;
       ev.fields.sketchPageH = sz.h;
       if (canvas.width !== sz.w || canvas.height !== sz.h) {
@@ -7415,6 +7458,12 @@
         applySketchOrientation(btn.getAttribute("data-skorient"), true);
       });
     });
+    if ($("skRotatePage")) $("skRotatePage").addEventListener("click", function () {
+      pageRotation = nextSketchRotation(pageRotation);
+      rotateTouched = true;
+      ev.fields.sketchRotation = pageRotation;
+      if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
+    });
     if ($("skSizeBtn")) $("skSizeBtn").addEventListener("click", function (e) {
       e.stopPropagation();
       var pop = $("skSizePop");
@@ -7535,6 +7584,13 @@
       window.__fnTest.sketchOrientation = function () { return orientation; };
       window.__fnTest.sketchCanvasSize = function () { return { w: canvas.width, h: canvas.height }; };
       window.__fnTest.setSketchOrientation = function (next) { applySketchOrientation(next, true); };
+      window.__fnTest.sketchRotation = function () { return pageRotation; };
+      window.__fnTest.setSketchRotation = function (deg) {
+        pageRotation = (deg === 0 || deg === 90 || deg === 180 || deg === 270) ? deg : nextSketchRotation(pageRotation);
+        rotateTouched = true;
+        ev.fields.sketchRotation = pageRotation;
+        if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
+      };
       window.__fnTest.redrawSketch = redraw;
       window.__fnTest.selectSketchObject = function (i) { selectSymbol(objects[i]); };
       window.__fnTest.selectedSketch = function () { return selected; };
@@ -7574,6 +7630,7 @@
       ev.fields = ev.fields || {};
       ev.fields.sketchSize = sizeKey;
       ev.fields.sketchOrientation = orientation;
+      ev.fields.sketchRotation = pageRotation;
       ev.fields.sketchPageW = canvas.width;
       ev.fields.sketchPageH = canvas.height;
       ev.fields.sketchObjects = objects.map(stripSketchMeta);
@@ -8178,9 +8235,8 @@
       if (ev.notes) parts.push(ev.notes);
       else if (det) parts.push(det);
     } else if (ev.type === "photo") {
-      var pfn = String(ev.filename || "").trim();
-      parts.push(pfn ? ("PHOTO  " + pfn) : "PHOTO");
-      if (ev.notes) parts.push(ev.notes);
+      var pnotes = typeof baseUserNotes === "function" ? baseUserNotes(ev.notes) : ev.notes;
+      if (pnotes) parts.push(pnotes);
     } else if (ev.type === "sketch") {
       if (ev.notes) parts.push(ev.notes);
     } else if (ev.notes) {
@@ -8213,23 +8269,30 @@
         var objs = ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
         var hasMedia = !!(ev.fileId || (objs && objs.length));
         var notes = String(ev.notes || "").trim();
-        items.push({
-          kind: hasMedia ? "sketch" : "line",
-          left: notes ? left : "",
-          right: notes,
-          title: "",
-          caption: notes,
-          fileId: ev.fileId || "",
-          sketchObjects: objs,
-          media: "sketch",
-          orientation: sketchOrientationOf(ev),
-          sketchPageW: ev.fields && ev.fields.sketchPageW,
-          sketchPageH: ev.fields && ev.fields.sketchPageH
-        });
+        if (hasMedia) {
+          items.push({
+            kind: "sketch",
+            left: notes ? left : "",
+            right: notes,
+            title: "",
+            caption: notes,
+            fileId: ev.fileId || "",
+            sketchObjects: objs,
+            media: "sketch",
+            orientation: sketchOrientationOf(ev),
+            rotation: sketchRotationOf(ev),
+            eventId: ev.id || "",
+            sketchPageW: ev.fields && ev.fields.sketchPageW,
+            sketchPageH: ev.fields && ev.fields.sketchPageH
+          });
+        } else if (notes) {
+          items.push({ kind: "line", left: left, right: notes });
+        }
         return;
       }
       if (ev.type === "photo") {
-        items.push({ kind: "line", left: left, right: right || "PHOTO" });
+        var photoNotes = typeof baseUserNotes === "function" ? baseUserNotes(ev.notes) : String(ev.notes || "").trim();
+        if (photoNotes) items.push({ kind: "line", left: left, right: photoNotes });
         return;
       }
       items.push({ kind: "line", left: left, right: right });
@@ -8256,7 +8319,7 @@
     var fileId = typeof it === "string" ? it : ((it && it.fileId) || "");
     var objs = (typeof it === "object" && it && it.sketchObjects && it.sketchObjects.length) ? it.sketchObjects : null;
     var isSketch = !!(objs || (it && it.media === "sketch"));
-    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs, { orientation: (it && it.orientation) || sketchOrientationOf(it), fields: it }));
+    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs, { orientation: (it && it.orientation) || sketchOrientationOf(it), rotation: it && it.rotation, fields: it }));
     if (!fileId || !window.FNIdb) return Promise.resolve("");
     return FNIdb.fileGet(fileId).then(function (rec) {
       if (!rec || !rec.blob) return "";
@@ -8267,7 +8330,8 @@
           if (!out.cropped && out.srcH > 620) {
             fieldBookLegacyFlags.push({ fileId: fileId, reason: "legend-band-not-detected", height: out.srcH });
           }
-          return canvasPngUrl(out.canvas);
+          var rot = it && typeof it === "object" ? (it.rotation != null ? it.rotation : sketchRotationOf(it)) : 0;
+          return canvasPngUrl(rotateSketchCanvas(out.canvas, rot));
         });
       }
       var url = URL.createObjectURL(rec.blob);
@@ -8320,6 +8384,47 @@
       else if (FNFieldBook.isSpread() && fieldbookIndex + 1 < n) lab.textContent = "Pages " + (fieldbookIndex + 1) + "–" + (fieldbookIndex + 2) + " of " + n;
       else lab.textContent = "Page " + (fieldbookIndex + 1) + " of " + n;
     }
+    syncFieldBookRotate();
+  }
+  function currentSketchPage() {
+    var page = fieldbookPages[fieldbookIndex];
+    if (page && page.kind === "grid" && page.mediaKind === "sketch") return page;
+    return null;
+  }
+  function syncFieldBookRotate() {
+    var btn = $("fbRotate");
+    if (!btn) return;
+    var page = currentSketchPage();
+    var show = fieldbookMode !== "month" && !!page;
+    btn.classList.toggle("hidden", !show);
+    btn.hidden = !show;
+    if (show) {
+      var deg = (page.items && page.items[0] && page.items[0].rotation) || 0;
+      btn.textContent = "Rotate " + deg + "°";
+    }
+  }
+  function rotateCurrentFieldBookSketch() {
+    var page = currentSketchPage();
+    if (!page || fieldbookMode === "month") return;
+    var it = (page.items && page.items[0]) || {};
+    var evs = state.events || [];
+    var ev = null, i;
+    for (i = 0; i < evs.length; i++) {
+      if (evs[i] && evs[i].type === "sketch" && it.eventId && evs[i].id === it.eventId) { ev = evs[i]; break; }
+    }
+    if (!ev && it.fileId) {
+      for (i = 0; i < evs.length; i++) {
+        if (evs[i] && evs[i].type === "sketch" && evs[i].fileId === it.fileId) { ev = evs[i]; break; }
+      }
+    }
+    if (!ev) { toast("Could not update that sketch"); return; }
+    ev.fields = ev.fields || {};
+    ev.fields.sketchRotation = nextSketchRotation(sketchRotationOf(ev));
+    upsertEvent(ev);
+    var stay = fieldbookIndex;
+    rebuildFieldBookPages();
+    fieldbookIndex = Math.max(0, Math.min(stay, fieldbookPages.length - 1));
+    paintFieldBook();
   }
   function fillFbSettings() {
     fieldbookSettings = fieldbookSettings || FNFieldBook.loadSettings();
@@ -8679,6 +8784,7 @@
     if ($("fbNext")) $("fbNext").addEventListener("click", function () { fieldBookGo(1); });
     if ($("fbLast")) $("fbLast").addEventListener("click", fieldBookLast);
     if ($("fbPdf")) $("fbPdf").addEventListener("click", saveFieldBookHandPdf);
+    if ($("fbRotate")) $("fbRotate").addEventListener("click", rotateCurrentFieldBookSketch);
     if ($("btnFieldBooks")) $("btnFieldBooks").addEventListener("click", openFieldBooksShelf);
     if ($("fbJumpMonth")) $("fbJumpMonth").addEventListener("click", function () {
       var pop = $("fbMonthPop");
@@ -8803,7 +8909,7 @@
   function sketchEventToJpegU8(ev) {
     var objs = ev && ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
     if (objs && objs.length) {
-      return canvasToJpegU8Simple(compositeOnWhite(renderSketchForFieldBook(objs, { orientation: sketchOrientationOf(ev), fields: ev && ev.fields })));
+      return canvasToJpegU8Simple(compositeOnWhite(renderSketchForFieldBook(objs, { orientation: sketchOrientationOf(ev), rotation: sketchRotationOf(ev), fields: ev && ev.fields })));
     }
     if (!ev || !ev.fileId) return Promise.resolve(null);
     return FNIdb.fileGet(ev.fileId).then(function (rec) {
@@ -9198,6 +9304,8 @@
         },
         fieldBookPages: function () { return fieldbookPages; },
         setFieldBookPage: function (i) { fieldbookIndex = Math.max(0, i || 0); paintFieldBook(); },
+        rotateCurrentFieldBookSketch: rotateCurrentFieldBookSketch,
+        currentSketchRotation: function () { var p = currentSketchPage(); return p && p.items && p.items[0] ? p.items[0].rotation : null; },
         fieldBookRight: fieldBookRight,
         enteredPointDescription: enteredPointDescription,
         fieldBookIndex: function () { return fieldbookIndex; },
@@ -9300,7 +9408,9 @@
         openSketch: openSketch,
         sketchOrientationOf: sketchOrientationOf,
         sketchPageSizeOf: sketchPageSizeOf,
+        sketchRotationOf: sketchRotationOf,
         transformSketchObjects: transformSketchObjects,
+        appVersion: function () { return APP_VERSION; },
         openPhotoReport: openPhotoReport,
         photoReportSheets: function () { return photoReportSheetsFor(); },
         exportPhotoReportBlob: exportPhotoReportBlob,
@@ -9308,8 +9418,64 @@
       };
     }
     if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register("./sw.js").catch(function () {});
+      setupServiceWorkerUpdates();
     }
+  }
+  function showUpdateBanner() {
+    var bar = $("swUpdateBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "swUpdateBar";
+      bar.className = "sw-update";
+      bar.innerHTML = '<span>A new version is available.</span><button type="button" class="btn btn-sm btn-primary" id="swReload">Reload</button>';
+      document.body.appendChild(bar);
+      bar.querySelector("#swReload").addEventListener("click", function () {
+        var ready = navigator.serviceWorker && navigator.serviceWorker.ready;
+        Promise.resolve(ready).then(function (reg) {
+          if (reg && reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          else location.reload();
+        });
+      });
+    }
+    bar.classList.remove("hidden");
+    bar.hidden = false;
+  }
+  function hideUpdateBanner() {
+    var bar = $("swUpdateBar");
+    if (bar) { bar.classList.add("hidden"); bar.hidden = true; }
+  }
+  var swRefreshing = false;
+  function setupServiceWorkerUpdates() {
+    var sw = navigator.serviceWorker;
+    sw.addEventListener("controllerchange", function () {
+      if (swRefreshing) return;
+      swRefreshing = true;
+      location.reload();
+    });
+    sw.register("./sw.js", { updateViaCache: "none" }).then(function (reg) {
+      if (reg.waiting) showUpdateBanner();
+      reg.addEventListener("updatefound", function () {
+        var inst = reg.installing;
+        if (!inst) return;
+        inst.addEventListener("statechange", function () {
+          if (inst.state === "installed" && sw.controller) showUpdateBanner();
+        });
+      });
+      try { reg.update(); } catch (e) {}
+    }).catch(function () {});
+  }
+  function checkForAppUpdate(fromMenu) {
+    if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) {
+      if (fromMenu) toast("This copy is Version " + APP_VERSION + ". Open the live app or the Desktop mockup folder after a sync to get updates.");
+      return;
+    }
+    navigator.serviceWorker.getRegistration("./sw.js").then(function (reg) {
+      if (!reg) { if (fromMenu) toast("Version " + APP_VERSION); return; }
+      return reg.update().then(function () {
+        if (reg.waiting) showUpdateBanner();
+        else if (fromMenu) toast("Already on Version " + APP_VERSION);
+      });
+    }).catch(function () { if (fromMenu) toast("Version " + APP_VERSION); });
   }
 
   Promise.resolve()

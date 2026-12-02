@@ -1,5 +1,5 @@
 /* Field Notes service worker — PWA app-shell cache. Not used by a later Capacitor native shell. */
-const CACHE = "field-notes-shell-v44";
+const CACHE = "field-notes-shell-v45";
 const TILE_CACHE = "field-notes-tiles-v1";
 const MAP_CACHE = "field-notes-maps-v3";
 const ASSETS = [
@@ -59,8 +59,11 @@ function isMapFile(url) {
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) { return cache.addAll(ASSETS); })
-      .then(function () { return self.skipWaiting(); })
   );
+});
+
+self.addEventListener("message", function (event) {
+  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", function (event) {

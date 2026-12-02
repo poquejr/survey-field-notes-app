@@ -69,7 +69,7 @@
       if (o && typeof o === "object") {
         if (fontById(o.font).id === o.font) s.font = o.font;
         if (PAPERS[o.paper]) s.paper = o.paper;
-        if (typeof o.cover === "boolean") s.cover = o.cover;
+        /* cover is never used as page 1; ignore a saved cover:true from older versions */
         if (sizeById(o.pageSize).id === o.pageSize) s.pageSize = o.pageSize;
       }
     } catch (e) {}
@@ -196,7 +196,6 @@
       var items = sec.items || [];
       var notes = [];
       var startLen = pages.length;
-      var photoBuf = [];
       function pageHeaderH(no) {
         return planHeader({ header: header, pageNo: no }, settings).headerH;
       }
@@ -230,25 +229,32 @@
         flushNotes(true, false);
         pages.push(tag({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: kind, items: recs.slice() }));
       }
-      function flushPhotos() { if (photoBuf.length) { pushGrid("photo", photoBuf); photoBuf = []; } }
-      var i, it;
+      function isAutoPhotoLine(right) {
+        var s = String(right || "").trim();
+        if (!s) return true;
+        if (/^PHOTO/i.test(s)) return true;
+        if (/^Files:/i.test(s)) return true;
+        if (/^Looking /i.test(s)) return true;
+        return false;
+      }
+      var i, it, photoNotes;
       for (i = 0; i < items.length; i++) {
         it = items[i];
         if (it.kind === "line") {
-          flushPhotos();
           pushNote(it.left || "", it.right || "");
         } else if (it.kind === "sketch") {
-          flushPhotos();
           if (String(it.right || "").trim()) pushNote(it.left || "", it.right);
-          pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape" }]);
+          pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape", rotation: it.rotation || 0, eventId: it.eventId || "" }]);
         } else if (it.kind === "photo") {
-          pushNote(it.left || "", it.right || "PHOTO");
+          /* v43/v45: never place photo images on Field Book pages. Legacy kind:"photo" items become a notes line only when the crew typed notes. */
+          photoNotes = String(it.caption || it.right || "").trim();
+          if (photoNotes && !isAutoPhotoLine(photoNotes)) pushNote(it.left || "", photoNotes);
         }
       }
-      flushPhotos();
       if (notes.length || pages.length === startLen) flushNotes(false, true);
       if (sec.finished && pages.length > startLen) pages[pages.length - 1].footer = "END SURVEY";
     });
+    pages = pages.filter(function (p) { return p && p.kind !== "cover"; });
     return pages;
   }
 
