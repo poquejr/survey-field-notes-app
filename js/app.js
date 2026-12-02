@@ -618,7 +618,7 @@
       var bits = [];
       if (job) bits.push(jobTitle(job));
       if (state && state.header && state.header.date) bits.push(state.header.date);
-      bits.push("Field Action still has setups, checks, sketches, and the rest.");
+      bits.push("Setups, sketches, notes, and the rest are on Day info & log.");
       $("collectHint").textContent = bits.join(" · ");
     }
   }
@@ -8854,6 +8854,7 @@
     if ($("btnStakeout")) $("btnStakeout").addEventListener("click", function () { openStakeout(); });
     if ($("btnCollectFieldBook")) $("btnCollectFieldBook").addEventListener("click", function () { openFieldBook("collect"); });
     if ($("btnCollectDayInfo")) $("btnCollectDayInfo").addEventListener("click", function () { fieldFrom = "collect"; showView("field"); });
+    if ($("btnCollectPhoto")) $("btnCollectPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("surveyType")) $("surveyType").addEventListener("change", function () { syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap"); });
     if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
