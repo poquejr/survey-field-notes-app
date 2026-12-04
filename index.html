@@ -17,16 +17,19 @@
 </head>
 <body>
   <header class="app-bar">
-    <button type="button" class="btn btn-ghost hidden" id="btnBack" title="Main menu">Menu</button>
+    <button type="button" class="circle-icon-btn hidden" id="btnBack" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg></button>
     <div class="wordmark" id="productName">Field Notes</div>
     <div class="summary" id="headerSummary">New day</div>
-    <button type="button" class="btn btn-ghost btn-gear" id="btnMore" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm7.4 4.4c.04-.33.06-.66.06-1s-.02-.67-.06-1l2-1.56a.5.5 0 0 0 .12-.64l-1.9-3.3a.5.5 0 0 0-.6-.22l-2.36.95a7.4 7.4 0 0 0-1.72-1l-.36-2.5a.5.5 0 0 0-.5-.42h-3.8a.5.5 0 0 0-.5.42l-.36 2.5c-.62.25-1.2.58-1.72 1l-2.36-.95a.5.5 0 0 0-.6.22l-1.9 3.3a.5.5 0 0 0 .12.64l2 1.56c-.04.33-.06.66-.06 1s.02.67.06 1l-2 1.56a.5.5 0 0 0-.12.64l1.9 3.3c.13.22.38.3.6.22l2.36-.95c.52.42 1.1.75 1.72 1l.36 2.5c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36-2.5c.62-.25 1.2-.58 1.72-1l2.36.95c.22.08.47 0 .6-.22l1.9-3.3a.5.5 0 0 0-.12-.64l-2-1.56z"/></svg></button>
   </header>
 
   <main>
   <section id="view-menu" class="view">
     <div class="main-sheet">
       <h1 class="main-title">Main Sheet</h1>
+      <div class="main-gear-row">
+        <span class="main-gear-spacer" aria-hidden="true"></span>
+        <button type="button" class="circle-icon-btn" id="btnMore" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm7.4 4.4c.04-.33.06-.66.06-1s-.02-.67-.06-1l2-1.56a.5.5 0 0 0 .12-.64l-1.9-3.3a.5.5 0 0 0-.6-.22l-2.36.95a7.4 7.4 0 0 0-1.72-1l-.36-2.5a.5.5 0 0 0-.5.42h-3.8a.5.5 0 0 0-.5.42l-.36 2.5c-.62.25-1.2.58-1.72 1l-2.36-.95a.5.5 0 0 0-.6.22l-1.9 3.3a.5.5 0 0 0 .12.64l2 1.56c-.04.33-.06.66-.06 1s.02.67.06 1l-2 1.56a.5.5 0 0 0-.12.64l1.9 3.3c.13.22.38.3.6.22l2.36-.95c.52.42 1.1.75 1.72 1l.36 2.5c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36 2.5c.62-.25 1.2-.58 1.72-1l2.36.95c.22.08.47 0 .6-.22l1.9-3.3a.5.5 0 0 0-.12-.64l-2-1.56z"/></svg></button>
+      </div>
       <div class="main-grid" id="mainGrid">
         <button type="button" class="circle-btn" id="btnNewJob">New Job</button>
         <button type="button" class="circle-btn" id="btnOpenJob">Open Job</button>
@@ -43,7 +46,9 @@
     <div class="project-head">
       <h2 id="tplScreenTitle">Templates</h2>
       <p class="hint">A template pre-fills the start of a day. Put in as much or as little as you want; anything left blank stays blank. Nothing is pre-loaded.</p>
-      <button type="button" class="btn btn-primary" id="btnNewTemplate">New template</button>
+      <div class="menu-grid menu-grid-single">
+        <button type="button" class="circle-btn" id="btnNewTemplate">New template</button>
+      </div>
     </div>
     <div id="tplList" class="jobs-list"></div>
   </section>
@@ -59,11 +64,11 @@
       <p class="hint" id="jobScreenHint">Days stay in this job. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
       <button type="button" class="btn btn-sm" id="btnEditJob">Edit job</button>
     </div>
-    <div class="project-actions" id="projectActions">
-      <button type="button" class="hero project-hero" id="btnStartToday">Start today’s field book<span class="sub" id="btnStartTodaySub">Crew first, then today’s notes</span></button>
-      <button type="button" class="hero project-hero" id="btnJobDays">Days<span class="sub">Past days and this job’s Field Books</span></button>
-      <button type="button" class="hero project-hero" id="btnJobIO">Imports &amp; Exports<span class="sub">Control, point files, maps, and the day’s package</span></button>
-      <button type="button" class="hero project-hero" id="btnJobTools">Tools<span class="sub">Calculators, OPUS, and Map Library</span></button>
+    <div class="menu-grid" id="projectActions">
+      <button type="button" class="circle-btn" id="btnStartToday" title="Start today’s field book">Start today</button>
+      <button type="button" class="circle-btn" id="btnJobDays">Days</button>
+      <button type="button" class="circle-btn" id="btnJobIO">Imports &amp; Exports</button>
+      <button type="button" class="circle-btn" id="btnJobTools">Tools</button>
     </div>
   </section>
 
@@ -82,20 +87,20 @@
       <label class="fld"><span>Day</span><select id="ioDay"></select></label>
       <p class="hint" id="ioDayHint"></p>
       <h3>Import</h3>
-      <div class="actions" style="margin-top:0">
-        <button type="button" class="btn" id="ioControl">Control list</button>
-        <button type="button" class="btn" id="ioPoints">Import points CSV/TXT</button>
-        <button type="button" class="btn" id="ioJxl">Import Trimble JobXML (.jxl)</button>
-        <button type="button" class="btn" id="ioRef">Attach reference PDF/image</button>
-        <button type="button" class="btn" id="ioMaps">Map Library</button>
+      <div class="menu-grid menu-grid-3" style="margin-top:0">
+        <button type="button" class="circle-btn sm" id="ioControl">Control list</button>
+        <button type="button" class="circle-btn sm" id="ioPoints">Import points</button>
+        <button type="button" class="circle-btn sm" id="ioJxl">Import JobXML</button>
+        <button type="button" class="circle-btn sm" id="ioRef">Reference file</button>
+        <button type="button" class="circle-btn sm" id="ioMaps">Map Library</button>
       </div>
       <div id="ioImportSummary" class="hint" style="margin-top:8px"></div>
       <h3 style="margin-top:16px">Export</h3>
-      <div class="actions" style="margin-top:0">
-        <button type="button" class="btn" id="ioFieldBook">Field Book</button>
-        <button type="button" class="btn" id="ioPhotoReport">Photo Report</button>
-        <button type="button" class="btn" id="ioExportZip">Export day’s zip</button>
-        <button type="button" class="btn" id="ioReports">Reports</button>
+      <div class="menu-grid menu-grid-3" style="margin-top:0">
+        <button type="button" class="circle-btn sm" id="ioFieldBook">Field Book</button>
+        <button type="button" class="circle-btn sm" id="ioPhotoReport">Photo Report</button>
+        <button type="button" class="circle-btn sm" id="ioExportZip">Day’s zip</button>
+        <button type="button" class="circle-btn sm" id="ioReports">Reports</button>
       </div>
     </div>
   </section>
@@ -105,35 +110,28 @@
       <div class="project-head collect-head">
         <h2 id="collectTitle">Collection</h2>
         <p class="hint" id="collectHint">Log what you measure. Photo, pole, and monument are here. Other day tools stay on Day info &amp; log.</p>
-        <div class="collect-top">
-          <button type="button" class="btn" id="btnCollectFieldBook">Field Book</button>
-          <button type="button" class="btn" id="btnCollectPhotoReport">Photo Report</button>
-          <button type="button" class="btn" id="btnCollectDayInfo">Day info &amp; log</button>
-        </div>
       </div>
-      <div class="collect-actions" id="collectActions">
-        <button type="button" class="hero collect-hero" id="btnMeasurePoint">Measure Point (Log)<span class="sub">One point, its info, and an optional photo</span></button>
-        <button type="button" class="hero collect-hero" id="btnPointRange">Point Range<span class="sub">One TOPO POINTS line for a declared range</span></button>
+      <div class="menu-grid" id="collectActions">
+        <button type="button" class="circle-btn" id="btnMeasurePoint" title="One point, its info, and an optional photo">Measure Point</button>
+        <button type="button" class="circle-btn" id="btnPointRange" title="One TOPO POINTS line for a declared range">Point Range</button>
+        <button type="button" class="circle-btn" id="btnCollectFieldBook">Field Book</button>
+        <button type="button" class="circle-btn" id="btnCollectPhotoReport">Photo Report</button>
+        <button type="button" class="circle-btn" id="btnCollectDayInfo">Day info &amp; log</button>
       </div>
-      <div class="collect-photo-row" id="collectPhotoRow">
-        <button type="button" class="hero collect-photo" id="btnCollectPhoto">Photo</button>
-        <button type="button" class="hero collect-photo" id="btnPolePhoto">Pole Photo</button>
-        <button type="button" class="hero collect-photo" id="btnMonumentPhoto">Monument Photo</button>
+      <div class="menu-grid menu-grid-3 collect-photo-row" id="collectPhotoRow">
+        <button type="button" class="circle-btn sm" id="btnCollectPhoto">Photo</button>
+        <button type="button" class="circle-btn sm" id="btnPolePhoto">Pole Photo</button>
+        <button type="button" class="circle-btn sm" id="btnMonumentPhoto">Monument Photo</button>
       </div>
       <button type="button" class="hero collect-stake" id="btnStakeout">Stakeout<span class="sub">Code and values as entered</span></button>
     </div>
   </section>
 
   <section id="view-field" class="view hidden">
-    <div class="day-topline">
-      <button type="button" class="btn btn-fieldbook" id="btnFieldBook">
-        <span class="fb-btn-ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M5.5 3.5h12c.8 0 1.5.7 1.5 1.5v14.2c0 .8-.7 1.5-1.5 1.5H7.2A2.7 2.7 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5h-1.5zm1.7 1.6c-.5 0-1 .4-1 1V18c0 .5.4 1 1 1H17.5V5.1H7.2zM9 7.4h6.5v1.6H9V7.4zm0 3.1h6.5v1.6H9v-1.6z"/></svg>
-        </span>
-        <span class="fb-btn-copy"><strong>Field Book</strong><span class="sub">Preview today's sheets</span></span>
-      </button>
-      <button type="button" class="btn btn-photo-report" id="btnPhotoReport">Photo Report<span class="sub">8.5 × 11, four photos per sheet</span></button>
-      <button type="button" class="btn btn-day-tools" id="btnDayTools">Tools &amp; Map Library</button>
+    <div class="menu-grid menu-grid-3 day-topline">
+      <button type="button" class="circle-btn sm" id="btnFieldBook" title="Preview today's sheets">Field Book</button>
+      <button type="button" class="circle-btn sm" id="btnPhotoReport" title="8.5 × 11, four photos per sheet">Photo Report</button>
+      <button type="button" class="circle-btn sm" id="btnDayTools" title="Tools and Map Library">Tools</button>
     </div>
     <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
@@ -431,12 +429,12 @@
       <button type="button" data-fab="manhole">Manhole Dips</button>
       <button type="button" data-fab="bs">Backsight / check</button>
       <button type="button" data-fab="tools">Tools</button>
-      <button type="button" class="btn" id="fabClose">Close</button>
+      <button type="button" class="btn hidden" id="fabClose">Close</button>
     </div>
   </div>
   <div class="overlay hidden" id="overlay" role="dialog" aria-modal="true">
     <div class="ov-bar">
-      <button type="button" class="btn btn-sm" id="ovClose">Close</button>
+      <button type="button" class="btn btn-sm hidden" id="ovClose">Close</button>
       <h1 id="ovTitle">Entry</h1>
       <div class="ov-step" id="ovStep"></div>
     </div>

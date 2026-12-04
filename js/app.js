@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 48;
+  var APP_VERSION = 49;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1161,20 +1161,20 @@
   function openMoreMenu() {
     openOverlay("Settings", "Version " + APP_VERSION);
     $("ovBody").innerHTML =
-      '<div class="actions more-actions">' +
-        '<button type="button" class="btn" id="gearEquip">Default equipment</button>' +
-        '<button type="button" class="btn" id="moreBooks">Field Books</button>' +
-        '<button type="button" class="btn" id="moreScan">Scanning Notes V2</button>' +
-        '<button type="button" class="btn" id="moreSettings">Company profile</button>' +
+      '<div class="menu-grid more-actions">' +
+        '<button type="button" class="circle-btn" id="gearEquip">Default equipment</button>' +
+        '<button type="button" class="circle-btn" id="moreBooks">Field Books</button>' +
+        '<button type="button" class="circle-btn" id="moreScan">Scanning Notes V2</button>' +
+        '<button type="button" class="circle-btn" id="moreSettings">Company profile</button>' +
+        '<button type="button" class="circle-btn" id="moreCheckUpdate">Check for update</button>' +
       "</div>" +
       '<p class="hint">Default equipment fills new days. A template can fill equipment too, and any other start-of-day field.</p>' +
-      '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>' +
-      '<button type="button" class="btn" id="moreCheckUpdate">Check for update</button>';
+      '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>';
     $("ovFoot").innerHTML = "";
-    $("gearEquip").onclick = function () { closeOverlay(); openDefaultEquip(); };
+    $("gearEquip").onclick = function () { overlayReturn = openMoreMenu; openDefaultEquip(); };
     $("moreBooks").onclick = function () { closeOverlay(); openFieldBooksShelf(); };
     $("moreScan").onclick = function () { closeOverlay(); showView("scan"); };
-    $("moreSettings").onclick = function () { closeOverlay(); openSettings(); };
+    $("moreSettings").onclick = function () { overlayReturn = openMoreMenu; pushNav(); openSettings(); };
     if ($("moreCheckUpdate")) $("moreCheckUpdate").onclick = function () { closeOverlay(); checkForAppUpdate(true); };
   }
 
@@ -1284,10 +1284,9 @@
     }
     var today = dayByDate(activeJobId, todayISO());
     if ($("btnStartToday")) {
-      var subEl = $("btnStartTodaySub");
-      var title = today ? "Continue today’s field book" : "Start today’s field book";
-      var sub = today ? "Open today’s notes" : "Crew first, then today’s notes";
-      $("btnStartToday").innerHTML = title + '<span class="sub" id="btnStartTodaySub">' + sub + "</span>";
+      var title = today ? "Continue today" : "Start today";
+      $("btnStartToday").textContent = title;
+      $("btnStartToday").title = today ? "Continue today’s field book" : "Start today’s field book";
     }
   }
   function renderJobDays() {
@@ -1774,17 +1773,25 @@
     if ($("btnDayTools")) $("btnDayTools").addEventListener("click", openToolsFromDay);
   }
 
-  function closeFab() {
+  function closeFab(opts) {
+    opts = opts || {};
+    var was = fabIsOpen();
     var sheet = $("fabSheet");
     if (sheet) { sheet.classList.add("hidden"); sheet.hidden = true; }
     if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "false");
+    if (was && opts.recycle) recycleNavSlot = true;
+    else if (was && !opts.fromBack) consumeNav();
+    syncBackButton();
   }
   function openFab() {
     var sheet = $("fabSheet");
     if (!sheet) return;
+    var already = fabIsOpen();
     sheet.classList.remove("hidden");
     sheet.hidden = false;
     if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "true");
+    if (!already) pushNav();
+    syncBackButton();
   }
   function updateFab() {
     var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
@@ -1796,7 +1803,7 @@
     updateQuickBar();
   }
   function runFab(action) {
-    closeFab();
+    closeFab({ recycle: true });
     if (action === "base") openGnss();
     else if (action === "ts") openTs();
     else if (action === "collect") openCollection();
@@ -1826,71 +1833,162 @@
       btn.addEventListener("click", function () { runFab(btn.getAttribute("data-fab")); });
     });
   }
+
+  var navDepth = 0;
+  var ignorePop = 0;
+  var afterPopQueue = [];
+  var overlayDirty = false;
+  var overlayReturn = null;
+  var reopeningOverlay = false;
+  var recycleNavSlot = false;
+
+  function overlayIsOpen() {
+    return !!($("overlay") && !$("overlay").classList.contains("hidden"));
+  }
+  function fabIsOpen() {
+    var sheet = $("fabSheet");
+    return !!(sheet && !sheet.classList.contains("hidden") && !sheet.hidden);
+  }
+  function toolIsOpen() {
+    return currentView === "tools" && window.FNTools && typeof FNTools.isOpen === "function" && FNTools.isOpen();
+  }
+  function overlayHasCommit() {
+    var foot = $("ovFoot");
+    if (!foot) return false;
+    return !!foot.querySelector("button") && foot.innerHTML.trim() !== "";
+  }
+  function pushNav() {
+    if (ignorePop > 0) {
+      afterPopQueue.push(function () { pushNav(); });
+      return;
+    }
+    navDepth++;
+    try { history.pushState({ fn: navDepth }, ""); } catch (e) {}
+  }
+  function consumeNav(then) {
+    if (typeof then === "function") afterPopQueue.push(then);
+    if (navDepth <= 0) { flushAfterPop(); return; }
+    navDepth--;
+    ignorePop++;
+    try { history.back(); } catch (e) { ignorePop--; flushAfterPop(); }
+  }
+  function flushAfterPop() {
+    var fns = afterPopQueue.splice(0);
+    for (var i = 0; i < fns.length; i++) fns[i]();
+  }
+  function onFnPopState() {
+    if (ignorePop > 0) {
+      ignorePop--;
+      flushAfterPop();
+      return;
+    }
+    if (navDepth > 0) navDepth--;
+    performBack(true);
+  }
+  function closeTopTransient() {
+    var ids = ["skSizePop", "fbSettingsPop", "fbMonthPop", "fbDayPop"];
+    for (var i = 0; i < ids.length; i++) {
+      var el = $(ids[i]);
+      if (el && !el.classList.contains("hidden") && !el.hidden) {
+        el.classList.add("hidden");
+        el.hidden = true;
+        if (ids[i] === "skSizePop" && $("skSizeBtn")) $("skSizeBtn").setAttribute("aria-expanded", "false");
+        return true;
+      }
+    }
+    var dayBar = $("fbOpenDay");
+    if (dayBar && !dayBar.classList.contains("hidden") && !dayBar.hidden) {
+      dayBar.classList.add("hidden");
+      dayBar.hidden = true;
+      return true;
+    }
+    return false;
+  }
+  function syncBackButton() {
+    var show = currentView !== "menu" || overlayIsOpen() || fabIsOpen();
+    if ($("btnBack")) $("btnBack").classList.toggle("hidden", !show);
+  }
+  function callOverlayReturn(fn) {
+    if (!fn) return;
+    reopeningOverlay = true;
+    try { fn(); } finally { reopeningOverlay = false; }
+  }
+  function requestCloseOverlay(fromPop) {
+    if (overlayDirty && overlayHasCommit()) {
+      if (!confirm("Leave without saving? Your entries will be lost.")) {
+        if (fromPop) pushNav();
+        return;
+      }
+    }
+    var ret = overlayReturn;
+    overlayReturn = null;
+    overlayDirty = false;
+    closeOverlay({ fromBack: true });
+    if (ret) callOverlayReturn(ret);
+  }
+  function performBack(fromPop) {
+    if (closeTopTransient()) {
+      if (fromPop) pushNav();
+      return;
+    }
+    if (fabIsOpen()) { closeFab({ fromBack: true }); syncBackButton(); return; }
+    if (overlayIsOpen()) { requestCloseOverlay(fromPop); syncBackButton(); return; }
+    if (toolIsOpen()) {
+      if (window.FNTools) FNTools.renderHome();
+      syncBackButton();
+      return;
+    }
+    goBack();
+    syncBackButton();
+  }
+  function onBackButton() {
+    if (closeTopTransient()) return;
+    if (navDepth > 0) {
+      try { history.back(); } catch (e) { performBack(false); }
+      return;
+    }
+    performBack(false);
+  }
+
   function goBack() {
-    closeFab();
-    if (currentView === "fieldbook") { closeFieldBook(); return; }
-    if (currentView === "photoreport") { closePhotoReport(); return; }
-    if (currentView === "books" || currentView === "scan") { showView("menu"); return; }
-    if (currentView === "templates") { showView("menu"); return; }
-    if (currentView === "maps" && mapsFromHome) { showView("menu"); return; }
-    if (currentView === "maps") { showView(toolsFrom === "io" ? "io" : "tools"); return; }
+    closeFab({ fromBack: true });
+    if (currentView === "fieldbook") { closeFieldBook({ fromBack: true }); return; }
+    if (currentView === "photoreport") { closePhotoReport({ fromBack: true }); return; }
+    if (currentView === "books" || currentView === "scan") { showView("menu", { fromBack: true }); return; }
+    if (currentView === "templates") { showView("menu", { fromBack: true }); return; }
+    if (currentView === "maps" && mapsFromHome) { showView("menu", { fromBack: true }); return; }
+    if (currentView === "maps") { showView(toolsFrom === "io" ? "io" : "tools", { fromBack: true }); return; }
     if (currentView === "tools") {
-      if (toolsFrom === "collect" && activeJobId) showView("collect");
-      else if (toolsFrom === "day" && activeJobId) showView("field");
-      else if (toolsFrom === "job" && activeJobId) showView("job");
-      else showView("menu");
+      if (toolsFrom === "collect" && activeJobId) showView("collect", { fromBack: true });
+      else if (toolsFrom === "day" && activeJobId) showView("field", { fromBack: true });
+      else if (toolsFrom === "job" && activeJobId) showView("job", { fromBack: true });
+      else showView("menu", { fromBack: true });
       return;
     }
     if (currentView === "control" || currentView === "reports") {
-      if (activeJobId && toolsFrom === "io") { showView("io"); return; }
+      if (activeJobId && toolsFrom === "io") { showView("io", { fromBack: true }); return; }
     }
     if ((currentView === "field" || currentView === "level" || currentView === "daily" || currentView === "manhole" || currentView === "control" || currentView === "reports") && fieldFrom === "collect") {
-      showView("collect");
+      showView("collect", { fromBack: true });
       return;
     }
-    if (currentView === "collect") { showView("job"); return; }
-    if (currentView === "io" || currentView === "days") { showView("job"); return; }
-    if (currentView === "job") { showView("open"); return; }
-    if (currentView === "open") { showView("menu"); return; }
-    if (activeJobId) { showView("job"); return; }
-    showView("menu");
+    if (currentView === "collect") { showView("job", { fromBack: true }); return; }
+    if (currentView === "io" || currentView === "days") { showView("job", { fromBack: true }); return; }
+    if (currentView === "job") { showView("open", { fromBack: true }); return; }
+    if (currentView === "open") { showView("menu", { fromBack: true }); return; }
+    if (activeJobId) { showView("job", { fromBack: true }); return; }
+    showView("menu", { fromBack: true });
   }
 
-  function showView(name) {
+  function showView(name, opts) {
+    opts = opts || {};
+    var prevView = currentView;
     currentView = name;
     ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "photoreport", "books", "templates"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
-    if ($("btnBack")) {
-      $("btnBack").classList.toggle("hidden", name === "menu");
-      var toDay = ((name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId) || (name === "fieldbook" && fieldbookFrom === "field");
-      var backLab;
-      if (name === "maps" && mapsFromHome) backLab = "Home";
-      else if (name === "templates") backLab = "Home";
-      else if (name === "maps") backLab = "Tools";
-      else if (name === "books") backLab = "Home";
-      else if (name === "open") backLab = "Home";
-      else if (name === "scan") backLab = "Home";
-      else if (name === "days" || name === "io") backLab = "Job";
-      else if (name === "collect") backLab = "Job";
-      else if (name === "field" && fieldFrom === "collect") backLab = "Collection";
-      else if (name === "fieldbook" && (fieldbookFrom === "books" || fieldbookMode === "month")) backLab = "Field Books";
-      else if (name === "fieldbook" && fieldbookFrom === "reports") backLab = "Reports";
-      else if (name === "fieldbook" && fieldbookFrom === "job") backLab = "Days";
-      else if (name === "fieldbook" && fieldbookFrom === "io") backLab = "Imports";
-      else if (name === "fieldbook" && fieldbookFrom === "collect") backLab = "Collection";
-      else if (name === "photoreport" && photoreportFrom === "collect") backLab = "Collection";
-      else if (name === "photoreport" && photoreportFrom === "reports") backLab = "Reports";
-      else if (name === "photoreport" && photoreportFrom === "io") backLab = "Imports";
-      else if (name === "photoreport") backLab = activeJobId ? "Day" : "Home";
-      else if (toDay) backLab = "Back to day";
-      else if (name === "tools" && toolsFrom === "collect") backLab = "Collection";
-      else if (name === "tools" && toolsFrom === "job") backLab = "Job";
-      else if (name === "tools" || name === "job") backLab = (name === "job" ? "Jobs" : "Home");
-      else backLab = activeJobId ? "Job" : "Home";
-      $("btnBack").textContent = backLab;
-    }
+    syncBackButton();
     if (name === "menu" || name === "tools") mapsFromHome = false;
     if ($("btnMore")) $("btnMore").classList.toggle("hidden", name !== "menu");
     document.body.classList.toggle("fb-open", name === "fieldbook");
@@ -1911,6 +2009,14 @@
     if (name === "photoreport" || name === "fieldbook") updateMenuLine();
     if (name === "books") renderBooksShelf();
     updateFab();
+    if (opts.fromBack) {
+      recycleNavSlot = false;
+    } else if (recycleNavSlot) {
+      recycleNavSlot = false;
+    } else if (prevView !== name && !(name === "menu" && (prevView == null || prevView === "menu"))) {
+      pushNav();
+    }
+    syncBackButton();
   }
   function updateMenuLine() {
     var h = state.header;
@@ -2094,13 +2200,69 @@
     profile = pr;
     return FNIdb.kvSet(PROFILE_KEY, pr).then(function () { return FNIdb.kvSet(ACTIVE_KEY, pr.id || ""); });
   }
-  function closeOverlay() { $("overlay").classList.add("hidden"); $("ovBody").innerHTML = ""; $("ovFoot").innerHTML = ""; photoDraft = null; guidedDraft = null; updateFab(); renderCollectionBar(); }
+
+  function bindOverlayDirty() {
+    var body = $("ovBody");
+    if (!body || body.getAttribute("data-fn-dirty") === "1") return;
+    body.setAttribute("data-fn-dirty", "1");
+    function mark(e) {
+      var el = e.target;
+      if (!el) return;
+      if (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || el.tagName === "CANVAS") overlayDirty = true;
+    }
+    body.addEventListener("input", mark);
+    body.addEventListener("change", mark);
+    body.addEventListener("pointerdown", function (e) {
+      var el = e.target;
+      if (el && el.tagName === "CANVAS") overlayDirty = true;
+    });
+  }
+  function closeOverlay(opts) {
+    opts = opts || {};
+    var was = overlayIsOpen();
+    var ret = overlayReturn;
+    if (opts.fromBack || opts.discardReturn) overlayReturn = null;
+    $("overlay").classList.add("hidden");
+    $("ovBody").innerHTML = "";
+    $("ovFoot").innerHTML = "";
+    photoDraft = null;
+    guidedDraft = null;
+    if (!(opts.fromBack || opts.discardReturn)) {
+      // Save or programmatic close: if a previous menu should return, reopen it after consuming this layer.
+      if (ret && !opts.noReturn) {
+        overlayReturn = null;
+        consumeNav(function () { callOverlayReturn(ret); });
+      } else if (was && !opts.noConsume) {
+        overlayReturn = null;
+        consumeNav();
+      }
+    } else {
+      overlayDirty = false;
+    }
+    overlayDirty = false;
+    updateFab();
+    renderCollectionBar();
+    syncBackButton();
+  }
   function openOverlay(title, step) {
-    closeFab();
+    var wasOverlay = overlayIsOpen();
+    if (fabIsOpen()) closeFab({ recycle: true });
+    else closeFab({ fromBack: true });
     $("ovTitle").textContent = title || "Entry";
     $("ovStep").textContent = step || "";
     $("overlay").classList.remove("hidden");
+    if (reopeningOverlay) {
+      recycleNavSlot = false;
+    } else if (!wasOverlay && recycleNavSlot) {
+      recycleNavSlot = false;
+    } else if (!wasOverlay) {
+      pushNav();
+    } else if (overlayReturn) {
+      pushNav();
+    }
+    overlayDirty = false;
     updateFab();
+    syncBackButton();
   }
   function openSettings() {
     $("ovTitle").textContent = "Company profile";
@@ -9060,7 +9222,9 @@
       saveOpus: saveOpusReport,
       saveBlob: function (blob, name) { return FNPlatform.saveBlob(blob, name); },
       levelCalc: function () { try { return levelCompute(); } catch (e) { return null; } },
-      openMaps: function () { showView("maps"); }
+      openMaps: function () { showView("maps"); },
+      onToolOpen: function () { pushNav(); syncBackButton(); },
+      onToolBack: function () { onBackButton(); }
     });
   }
   function saveOpusReport(sol) {
@@ -9602,14 +9766,14 @@
     showView("photoreport");
     paintPhotoReport();
   }
-  function closePhotoReport() {
+  function closePhotoReport(opts) {
     revokeFieldBookUrls();
     var dest = "field";
     if (photoreportFrom === "collect") dest = "collect";
     else if (photoreportFrom === "reports") dest = "reports";
     else if (photoreportFrom === "io") dest = "io";
     else if (photoreportFrom === "job") dest = "job";
-    showView(dest);
+    showView(dest, opts);
   }
   function photoReportGo(dir) {
     photoreportIndex = Math.max(0, Math.min(photoreportSheets.length - 1, photoreportIndex + dir));
@@ -9757,7 +9921,7 @@
     paintFieldBook();
     FNFieldBook.waitFonts(family).then(function () { paintFieldBook(); });
   }
-  function closeFieldBook() {
+  function closeFieldBook(opts) {
     revokeFieldBookUrls();
     hideFbPops();
     var dest;
@@ -9768,7 +9932,7 @@
     else if (fieldbookFrom === "collect") dest = "collect";
     else dest = "field";
     fieldbookMode = "day";
-    showView(dest);
+    showView(dest, opts);
     requestAnimationFrame(function () { window.scrollTo(0, fieldbookScrollY || 0); });
   }
   function fieldBookGo(dir) {
@@ -10180,7 +10344,7 @@
 
 
     function bindUi() {
-    if ($("btnBack")) $("btnBack").addEventListener("click", goBack);
+    if ($("btnBack")) $("btnBack").addEventListener("click", onBackButton);
     document.querySelectorAll("[data-view]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var view = btn.getAttribute("data-view");
@@ -10230,7 +10394,7 @@
     if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
     if ($("btnMonumentPhoto")) $("btnMonumentPhoto").addEventListener("click", function () { openGuidedPhoto("monument"); });
     if ($("btnSketch")) $("btnSketch").addEventListener("click", function () { openSketch(); });
-    if ($("ovClose")) $("ovClose").addEventListener("click", closeOverlay);
+    if ($("ovClose")) $("ovClose").addEventListener("click", onBackButton);
     if ($("btnEod")) $("btnEod").addEventListener("click", saveFieldBookHandPdf);
     if ($("btnControlReport")) $("btnControlReport").addEventListener("click", printControl);
     if ($("btnDailyReport")) $("btnDailyReport").addEventListener("click", printDaily);
@@ -10285,6 +10449,9 @@
     writeHeader();
     renderTimeline();
     renderJobs();
+    bindOverlayDirty();
+    try { history.replaceState({ fn: 0 }, ""); } catch (e) {}
+    window.addEventListener("popstate", onFnPopState);
     showView("menu");
     if (/[?&]test=1(?:&|$)/.test(location.search)) {
       window.__fnTest = {
@@ -10435,6 +10602,13 @@
         openSaveDayTemplate: openSaveDayTemplate,
         openUseTemplatePrompt: openUseTemplatePrompt,
         currentView: function () { return currentView; },
+        goBack: onBackButton,
+        performBack: performBack,
+        overlayIsOpen: overlayIsOpen,
+        overlayDirty: function () { return overlayDirty; },
+        setOverlayDirty: function (on) { overlayDirty = !!on; },
+        navDepth: function () { return navDepth; },
+
         openStartDayCrew: openStartDayCrew,
         startOrContinueToday: startOrContinueToday,
         defaultEquipment: function () { return Object.assign({}, defaultEquipment); },

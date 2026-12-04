@@ -213,11 +213,10 @@
     homeEl.classList.remove("hidden");
     screenEl.classList.add("hidden");
     homeEl.innerHTML = '<p class="hint">Simple calculators for the field. Each tool is one screen. Nothing is filled in for you.</p>' +
-      '<div class="tools-grid">' + TOOLS.map(function (t) {
-        return '<button type="button" class="tile tile-tool" data-tool="' + t.id + '">' + esc(t.label) +
-          '<span class="sub">' + esc(t.sub) + "</span></button>";
+      '<div class="menu-grid menu-grid-3" id="toolsGrid">' + TOOLS.map(function (t) {
+        return '<button type="button" class="circle-btn sm" data-tool="' + t.id + '" title="' + esc(t.sub) + '">' + esc(t.label) + "</button>";
       }).join("") +
-      '<button type="button" class="tile tile-tool" id="toolsMapLibrary">Map Library<span class="sub">State KMZ files for Google Earth</span></button>' +
+      '<button type="button" class="circle-btn sm" id="toolsMapLibrary" title="State KMZ files for Google Earth">Map Library</button>' +
       "</div>";
     homeEl.querySelectorAll("[data-tool]").forEach(function (btn) {
       btn.addEventListener("click", function () { openTool(btn.getAttribute("data-tool")); });
@@ -244,8 +243,9 @@
     else if (id === "csf") body = csfHtml();
     else if (id === "spc") body = spcHtml();
     else if (id === "opus") body = opusHtml();
-    screenEl.innerHTML = '<div class="tool-bar"><button type="button" class="btn" id="toolBack">All tools</button><h2 style="margin:0">' + esc(tool ? tool.label : "") + "</h2></div>" + body;
-    $("toolBack").onclick = renderHome;
+    screenEl.innerHTML = '<div class="tool-bar"><button type="button" class="btn hidden" id="toolBack">All tools</button><h2 style="margin:0">' + esc(tool ? tool.label : "") + "</h2></div>" + body;
+    $("toolBack").onclick = function () { if (api && api.onToolBack) api.onToolBack(); else renderHome(); };
+    if (api && api.onToolOpen) api.onToolOpen(id);
     if (id === "units") bindUnits();
     if (id === "inverse") bindInverse();
     if (id === "traverse") bindTraverse();
@@ -1741,5 +1741,5 @@
     renderHome();
   }
 
-  global.FNTools = { mount: mount, list: TOOLS, open: function (id) { openTool(id); }, renderHome: renderHome, parseAzimuth: parseAzimuth, parseSlope: parseSlope, solveGrade: solveGrade, computeBisector: computeBisector, pointOnBisector: pointOnBisector, bisectorSelfTest: bisectorSelfTest, azToBearing: azToBearing, computeTraverseClosure: function (o) { return global.FNCogo && FNCogo.computeTraverseClosure(o); }, traverseSelfTest: function () { return global.FNCogo && FNCogo.traverseSelfTest(); }, computeHorizontalCurve: function (o) { return global.FNCogo && FNCogo.computeHorizontalCurve(o); }, hcurveSelfTest: function () { return global.FNCogo && FNCogo.hcurveSelfTest(); }, computeVerticalCurve: function (o) { return global.FNCogo && FNCogo.computeVerticalCurve(o); }, vcurveSelfTest: function () { return global.FNCogo && FNCogo.vcurveSelfTest(); } };
+  global.FNTools = { mount: mount, list: TOOLS, open: function (id) { openTool(id); }, renderHome: renderHome, isOpen: function () { return !!(screenEl && !screenEl.classList.contains("hidden")); }, parseAzimuth: parseAzimuth, parseSlope: parseSlope, solveGrade: solveGrade, computeBisector: computeBisector, pointOnBisector: pointOnBisector, bisectorSelfTest: bisectorSelfTest, azToBearing: azToBearing, computeTraverseClosure: function (o) { return global.FNCogo && FNCogo.computeTraverseClosure(o); }, traverseSelfTest: function () { return global.FNCogo && FNCogo.traverseSelfTest(); }, computeHorizontalCurve: function (o) { return global.FNCogo && FNCogo.computeHorizontalCurve(o); }, hcurveSelfTest: function () { return global.FNCogo && FNCogo.hcurveSelfTest(); }, computeVerticalCurve: function (o) { return global.FNCogo && FNCogo.computeVerticalCurve(o); }, vcurveSelfTest: function () { return global.FNCogo && FNCogo.vcurveSelfTest(); } };
 })(window);
