@@ -92,6 +92,7 @@ input[type="number"] { font-variant-numeric: tabular-nums; font-family: var(--mo
 }
 .btn:hover { background: #f6f3eb; }
 .btn-primary { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
+.btn-primary:hover { background: var(--accent); color: #fff; }
 .btn-danger { color: var(--fail); border-color: #e3b6b6; background: #fff; }
 .btn-sm { height: 32px; font-size: 12px; padding: 0 9px; }
 .btn-block { width: 100%; }
@@ -919,3 +920,27 @@ body.has-quick .collect-stake { bottom: calc(76px + env(safe-area-inset-bottom, 
 .sw-update.hidden { display: none !important; }
 .sw-update .btn-primary { background: #fff; color: #1d3b70; border-color: #fff; }
 #moreVersion { margin-top: 16px; font-weight: 650; }
+
+/* v48 Main Sheet */
+.main-sheet { max-width: 380px; margin: 0 auto; padding: 18px 4px 10px; }
+.main-title { margin: 0 0 18px; text-align: center; font-size: 30px; font-weight: 750; letter-spacing: .01em; text-transform: none; color: var(--ink); padding-bottom: 8px; border-bottom: 2px solid var(--rule); }
+.main-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 16px; justify-items: center; }
+.circle-btn {
+  width: 100%; max-width: 168px; aspect-ratio: 1 / 1; border-radius: 50%;
+  border: 3px solid var(--accent); background: var(--paper-2); color: var(--ink);
+  font-size: 19px; font-weight: 700; letter-spacing: .01em; line-height: 1.15;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 10px;
+  box-shadow: var(--shadow);
+}
+.circle-btn:active { background: var(--accent); color: #f4f1ea; }
+.btn-gear { width: 40px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.day-tpl-row { margin: 8px 0 4px; }
+.tpl-sec { border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-2); padding: 8px 10px; margin: 8px 0; }
+.tpl-sec > summary { font-weight: 700; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.tpl-sec .grid { margin-top: 8px; }
+.tpl-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 6px; border-bottom: 1px solid var(--rule); font-weight: 650; }
+.tpl-pick.off { color: var(--muted); }
+.tpl-pick .sub { flex-basis: 100%; margin-left: 28px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.tpl-yesno { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 12px; }
+.tpl-yesno .btn { min-height: 52px; font-size: 17px; }
+.tpl-row .job-actions .btn { min-height: 38px; }

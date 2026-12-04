@@ -20,33 +20,48 @@
     <button type="button" class="btn btn-ghost hidden" id="btnBack" title="Main menu">Menu</button>
     <div class="wordmark" id="productName">Field Notes</div>
     <div class="summary" id="headerSummary">New day</div>
-    <button type="button" class="btn btn-ghost" id="btnMore" title="More">More</button>
+    <button type="button" class="btn btn-ghost btn-gear" id="btnMore" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zm7.4 4.4c.04-.33.06-.66.06-1s-.02-.67-.06-1l2-1.56a.5.5 0 0 0 .12-.64l-1.9-3.3a.5.5 0 0 0-.6-.22l-2.36.95a7.4 7.4 0 0 0-1.72-1l-.36-2.5a.5.5 0 0 0-.5-.42h-3.8a.5.5 0 0 0-.5.42l-.36 2.5c-.62.25-1.2.58-1.72 1l-2.36-.95a.5.5 0 0 0-.6.22l-1.9 3.3a.5.5 0 0 0 .12.64l2 1.56c-.04.33-.06.66-.06 1s.02.67.06 1l-2 1.56a.5.5 0 0 0-.12.64l1.9 3.3c.13.22.38.3.6.22l2.36-.95c.52.42 1.1.75 1.72 1l.36 2.5c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36-2.5c.62-.25 1.2-.58 1.72-1l2.36.95c.22.08.47 0 .6-.22l1.9-3.3a.5.5 0 0 0-.12-.64l-2-1.56z"/></svg></button>
   </header>
 
   <main>
   <section id="view-menu" class="view">
-    <div class="home-stack">
-      <button type="button" class="hero home-hero" id="btnNewJob">New Project<span class="sub">Name the project. A number can be added later.</span></button>
-      <button type="button" class="hero home-hero" id="btnOpenJob">Open Project<span class="sub">Projects already on this phone</span></button>
-      <button type="button" class="btn btn-equip" id="btnDefaultEquip">Default equipment</button>
+    <div class="main-sheet">
+      <h1 class="main-title">Main Sheet</h1>
+      <div class="main-grid" id="mainGrid">
+        <button type="button" class="circle-btn" id="btnNewJob">New Job</button>
+        <button type="button" class="circle-btn" id="btnOpenJob">Open Job</button>
+        <button type="button" class="circle-btn" id="btnHomeTools">Tools</button>
+        <button type="button" class="circle-btn" id="btnHomeMaps">Maps</button>
+        <button type="button" class="circle-btn" id="btnHomeNav">Navigation</button>
+        <button type="button" class="circle-btn" id="btnHomeTemplates">Templates</button>
+      </div>
     </div>
     <p class="install-hint" id="installHint"></p>
   </section>
 
+  <section id="view-templates" class="view hidden">
+    <div class="project-head">
+      <h2 id="tplScreenTitle">Templates</h2>
+      <p class="hint">A template pre-fills the start of a day. Put in as much or as little as you want; anything left blank stays blank. Nothing is pre-loaded.</p>
+      <button type="button" class="btn btn-primary" id="btnNewTemplate">New template</button>
+    </div>
+    <div id="tplList" class="jobs-list"></div>
+  </section>
+
   <section id="view-open" class="view hidden">
-    <p class="menu-job" id="menuJobLine">Projects on this device</p>
+    <p class="menu-job" id="menuJobLine">Jobs on this device</p>
     <div id="jobsList" class="jobs-list"></div>
   </section>
 
   <section id="view-job" class="view hidden">
     <div class="project-head">
-      <h2 id="jobScreenTitle">Untitled project</h2>
-      <p class="hint" id="jobScreenHint">Days stay in this project. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
-      <button type="button" class="btn btn-sm" id="btnEditJob">Edit project</button>
+      <h2 id="jobScreenTitle">Untitled job</h2>
+      <p class="hint" id="jobScreenHint">Days stay in this job. Finishing a day does not lock it — you can open it again or re-export the zip.</p>
+      <button type="button" class="btn btn-sm" id="btnEditJob">Edit job</button>
     </div>
     <div class="project-actions" id="projectActions">
       <button type="button" class="hero project-hero" id="btnStartToday">Start today’s field book<span class="sub" id="btnStartTodaySub">Crew first, then today’s notes</span></button>
-      <button type="button" class="hero project-hero" id="btnJobDays">Days<span class="sub">Past days and this project’s Field Books</span></button>
+      <button type="button" class="hero project-hero" id="btnJobDays">Days<span class="sub">Past days and this job’s Field Books</span></button>
       <button type="button" class="hero project-hero" id="btnJobIO">Imports &amp; Exports<span class="sub">Control, point files, maps, and the day’s package</span></button>
       <button type="button" class="hero project-hero" id="btnJobTools">Tools<span class="sub">Calculators, OPUS, and Map Library</span></button>
     </div>
@@ -55,7 +70,7 @@
   <section id="view-days" class="view hidden">
     <div class="card" id="jobMetaCard">
       <h2>Days</h2>
-      <p class="hint">Every day in this project. Open a day, preview its Field Book, or export that day’s zip. Data stays in this project.</p>
+      <p class="hint">Every day in this job. Open a day, preview its Field Book, or export that day’s zip. Data stays in this job.</p>
     </div>
     <div id="jobDays" class="jobs-list"></div>
   </section>
@@ -63,7 +78,7 @@
   <section id="view-io" class="view hidden">
     <div class="card">
       <h2>Imports &amp; Exports</h2>
-      <p class="hint">Imports and exports belong to a day inside this project. They are not mixed with other projects. Choose a day, then import or export.</p>
+      <p class="hint">Imports and exports belong to a day inside this job. They are not mixed with other jobs. Choose a day, then import or export.</p>
       <label class="fld"><span>Day</span><select id="ioDay"></select></label>
       <p class="hint" id="ioDayHint"></p>
       <h3>Import</h3>
@@ -122,7 +137,7 @@
     </div>
     <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
-        <label class="fld span-row"><span>Project title</span><input id="projectTitle" type="text" placeholder="Project title"></label>
+        <label class="fld span-row"><span>Job title</span><input id="projectTitle" type="text" placeholder="Job title"></label>
         <label class="fld"><span>Date</span><input id="date" type="date"></label>
         <label class="fld"><span>Job no.</span><input id="jobNo" type="text" autocomplete="off" placeholder="Job number"></label>
         <label class="fld"><span>Type of survey</span>
@@ -200,7 +215,7 @@
       <div id="headerBody" class="hidden">
         <h2>Job &amp; crew</h2>
         <div class="grid g2">
-          <label class="fld span-row"><span>Job name (if different from project title)</span><input id="jobName" type="text" placeholder="Job name"></label>
+          <label class="fld span-row"><span>Job name (if different from job title)</span><input id="jobName" type="text" placeholder="Job name"></label>
           <label class="fld"><span>Page</span><input id="page" type="text" inputmode="numeric" placeholder="Page"></label>
           <label class="fld"><span>Party chief</span><input id="partyChief" type="text" placeholder="Party chief"></label>
           <label class="fld"><span>Chainman</span><input id="chainman" type="text" placeholder="Chainman"></label>
@@ -225,7 +240,7 @@
           <label class="fld span-row"><span>Condition notes</span><input id="conditionsNotes" type="text" placeholder="Condition notes"></label>
         </div>
         <h2 style="margin-top:14px">Equipment</h2>
-        <p class="hint">New days start with your default equipment. Change it here for this day only, or edit the defaults from the main page.</p>
+        <p class="hint">New days start with your default equipment. Change it here for this day only, use a template at the start of the day, or edit the defaults from the gear icon on the Main Sheet.</p>
         <div class="grid g2">
           <label class="fld"><span>Instrument</span><input id="instMake" type="text" placeholder="Make / model"></label>
           <label class="fld"><span>Instrument serial</span><input id="instSN" type="text" placeholder="Serial no."></label>
@@ -238,6 +253,8 @@
         </div>
       </div>
     </div>
+
+    <div class="day-tpl-row"><button type="button" class="btn btn-sm" id="btnSaveDayTemplate">Save today as template</button></div>
 
     <div id="collectionBar" class="collection-bar hidden"></div>
     <p class="hint" id="fieldActionHint">Quick bar for everyday logs. Field Action for setups, collection, stakeout, level notes, and the rest. Length fields take 2m, 15cm, 6in — converted to US survey feet.</p>

@@ -77,7 +77,7 @@ window.FNBundled = {
       },
       "dailyReport": {
         "title": "DAILY FIELD REPORT",
-        "projectNameLabel": "Project Name:",
+        "projectNameLabel": "Job Name:",
         "clientLabel": "Client:",
         "dateReceivedLabel": "Date Received:",
         "jobNumberLabel": "Job Number:",

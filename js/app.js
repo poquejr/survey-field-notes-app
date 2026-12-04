@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 47;
+  var APP_VERSION = 48;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -32,6 +32,11 @@
   var ACTIVE_JOB_KEY = "active-job-v1";
   var ACTIVE_DAY_KEY = "active-day-v1";
   var EQUIP_KEY = "default-equipment-v1";
+  var TEMPLATES_KEY = "templates-v1";
+  var templates = [];
+  var navOverride = null;
+  var navFromHome = false;
+  var mapsFromHome = false;
   var jobsList = [];
   var daysByJob = {};
   var activeJobId = "";
@@ -203,11 +208,11 @@
   function jobDayRecordKey(jobId, dayId) { return "job-day-v1:" + jobId + ":" + dayId; }
   function isoNow() { return new Date().toISOString(); }
   function jobTitle(job) {
-    if (!job) return "Untitled project";
+    if (!job) return "Untitled job";
     var parts = [];
     if (job.jobNo) parts.push(job.jobNo);
     if (job.name) parts.push(job.name);
-    return parts.join(" · ") || "Untitled project";
+    return parts.join(" · ") || "Untitled job";
   }
   function formatWhen(iso) {
     if (!iso) return "";
@@ -382,7 +387,7 @@
     ]);
   }
   function loadStartup() {
-    return loadDefaultEquipment().then(function () {
+    return loadDefaultEquipment().then(loadTemplates).then(function () {
       return FNIdb.kvGet(JOBS_KEY).then(function (idx) {
         jobsList = (idx && Array.isArray(idx.jobs)) ? idx.jobs : [];
         if (jobsList.length) {
@@ -513,7 +518,7 @@
     sortDays(activeJobId);
     if (!days.length) {
       sel.innerHTML = "";
-      if ($("ioDayHint")) $("ioDayHint").textContent = "Start a day in this project before importing or exporting.";
+      if ($("ioDayHint")) $("ioDayHint").textContent = "Start a day in this job before importing or exporting.";
       if ($("ioImportSummary")) $("ioImportSummary").textContent = "";
       return;
     }
@@ -533,7 +538,7 @@
       if (meta) bits.push(meta.date || "Day");
       bits.push(nCtrl ? (nCtrl === 1 ? "1 control point" : nCtrl + " control points") : "No control imported");
       bits.push(nPts ? (nPts === 1 ? "1 imported point" : nPts + " imported points") : "No points file imported");
-      if ($("ioDayHint")) $("ioDayHint").textContent = "Showing " + bits[0] + " in this project only.";
+      if ($("ioDayHint")) $("ioDayHint").textContent = "Showing " + bits[0] + " in this job only.";
       if ($("ioImportSummary")) $("ioImportSummary").textContent = bits.slice(1).join(" · ");
     }
     function ensureDay(thenFn) {
@@ -550,7 +555,7 @@
   }
   function ioEnsureThen(fn) {
     var sel = $("ioDay");
-    if (!sel || !sel.value) { toast("Start a day in this project first"); return; }
+    if (!sel || !sel.value) { toast("Start a day in this job first"); return; }
     if (sel.value !== activeDayId) {
       openDay(activeJobId, sel.value, { stay: true }).then(fn);
     } else fn();
@@ -583,32 +588,419 @@
       openDay(job.id, existing.id);
       return;
     }
-    openStartDayCrew(job);
+    if (templates.length) { openUseTemplatePrompt(job); return; }
+    openStartDayCrew(job, null);
   }
-  function openStartDayCrew(job) {
+  function openStartDayCrew(job, tpl) {
     openOverlay("Start today’s field book", "Crew first");
-    $("ovBody").innerHTML = '<p class="hint">Crew can change from day to day. Yesterday’s crew is filled in when there is one, and you can edit it. Equipment comes from your defaults; weather can be added on the day.</p><div class="grid g2">' +
+    var tplLine = tpl ? '<p class="hint"><strong>Template: ' + esc(tpl.name || "Untitled template") + '</strong> — fills ' + esc(tplSummary(tpl)) + '. Everything stays editable on the day.</p>' : "";
+    $("ovBody").innerHTML = tplLine + '<p class="hint">Crew can change from day to day. Yesterday’s crew is filled in when there is one, and you can edit it. Equipment comes from your defaults; weather can be added on the day.</p><div class="grid g2">' +
       '<label class="fld"><span>Party chief</span><input id="startChief" type="text" autocomplete="off" placeholder="Party chief"></label>' +
       '<label class="fld"><span>Chainman</span><input id="startChain" type="text" autocomplete="off" placeholder="Chainman"></label>' +
       '<label class="fld span-row"><span>Other crew</span><input id="startCrew" type="text" autocomplete="off" placeholder="Other crew"></label>' +
       "</div>";
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="startDayGo">Start day</button>';
     lastCrewForJob(job.id).then(function (crew) {
-      if ($("startChief")) $("startChief").value = crew.partyChief || "";
-      if ($("startChain")) $("startChain").value = crew.chainman || "";
-      if ($("startCrew")) $("startCrew").value = crew.crew || "";
+      var tf = (tpl && tpl.fields) || {};
+      if ($("startChief")) $("startChief").value = tf.partyChief || crew.partyChief || "";
+      if ($("startChain")) $("startChain").value = tf.chainman || crew.chainman || "";
+      if ($("startCrew")) $("startCrew").value = tf.crew || crew.crew || "";
     });
     $("startDayGo").onclick = function () {
       if (activeJobId && activeDayId) saveNow();
       var made = createDayFor(job, todayISO());
+      if (tpl) applyTemplateToHeader(made.state.header, tpl);
       made.state.header.partyChief = String(($("startChief") && $("startChief").value) || "").trim();
       made.state.header.chainman = String(($("startChain") && $("startChain").value) || "").trim();
       made.state.header.crew = String(($("startCrew") && $("startCrew").value) || "").trim();
       FNIdb.kvSet(jobDayRecordKey(job.id, made.meta.id), made.state).catch(function () {});
       closeOverlay();
-      openDay(job.id, made.meta.id);
+      (tpl ? applyTemplateProfile(tpl) : Promise.resolve()).then(function () { openDay(job.id, made.meta.id); });
     };
   }
+  /* ---------- Job templates (v48) ---------- */
+  var TPL_GROUPS = [
+    { id: "crew", label: "Crew", defaultSave: true, fields: [
+      ["partyChief", "Party chief"], ["chainman", "Chainman"], ["crew", "Other crew"]
+    ] },
+    { id: "equip", label: "Equipment", defaultSave: true, fields: [
+      ["instMake", "Instrument"], ["instSN", "Instrument serial"],
+      ["dcMake", "Data collector"], ["dcSN", "Data collector serial"],
+      ["target", "Target / prism"], ["prismConst", "Prism constant"],
+      ["equipNotes", "Equipment notes (rods, receivers, anything else)"]
+    ] },
+    { id: "weather", label: "Weather and conditions", defaultSave: false, fields: [
+      ["weather", "Weather"], ["weatherSky", "Sky / extra condition notes"],
+      ["tempAm", "Temp AM (°F)"], ["tempPm", "Temp PM (°F)"],
+      ["wind", "Wind"], ["pressure", "Pressure (inHg)"], ["conditionsNotes", "Condition notes"]
+    ] },
+    { id: "crs", label: "Coordinate system", defaultSave: true, crs: true, fields: [
+      ["crsZone", "Projection / zone"], ["crsUnits", "Grid units"], ["crsDatum", "Datum"],
+      ["crsEpoch", "Epoch (still has to be confirmed on the day)"],
+      ["crsVertical", "Vertical datum"], ["crsGeoid", "Geoid model"],
+      ["crsScaleOne", "Scale factor 1 (grid = ground)"], ["crsScaleFactor", "Combined scale factor"]
+    ] },
+    { id: "points", label: "Assigned points, times, page", defaultSave: false, fields: [
+      ["pointStart", "Assigned points — start"], ["pointEnd", "Assigned points — end"],
+      ["startTime", "Start time"], ["endTime", "End time"], ["page", "Page"]
+    ] },
+    { id: "notes", label: "Notes", defaultSave: false, fields: [
+      ["remarks", "Remarks / issues"]
+    ] },
+    { id: "profile", label: "Company profile / codebook", defaultSave: true, profile: true, fields: [
+      ["profileId", "Company profile"]
+    ] }
+  ];
+  var TPL_TIME = { startTime: 1, endTime: 1 };
+  var TPL_NUM = { tempAm: 1, tempPm: 1, pressure: 1 };
+  function loadTemplates() {
+    return FNIdb.kvGet(TEMPLATES_KEY).then(function (saved) {
+      templates = (saved && Array.isArray(saved.templates)) ? saved.templates : [];
+    }).catch(function () { templates = []; });
+  }
+  function persistTemplates() {
+    return FNIdb.kvSet(TEMPLATES_KEY, { templates: templates }).catch(function () { toast("Could not save templates on this device"); });
+  }
+  function findTemplate(id) {
+    return templates.filter(function (x) { return x.id === id; })[0] || null;
+  }
+  function tplGroupFilled(tpl, grp) {
+    var f = (tpl && tpl.fields) || {};
+    return grp.fields.filter(function (fd) {
+      var v = f[fd[0]];
+      return v === true || (v != null && v !== false && String(v).trim() !== "");
+    }).length;
+  }
+  function tplSummary(tpl) {
+    var bits = [];
+    TPL_GROUPS.forEach(function (g) {
+      var n = tplGroupFilled(tpl, g);
+      if (n) bits.push(g.label + (n > 1 ? " (" + n + ")" : ""));
+    });
+    return bits.length ? bits.join(" · ") : "Name only — nothing pre-filled";
+  }
+  function sortTemplates() {
+    templates.sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), "en", { sensitivity: "base" }); });
+  }
+  function renderTemplates() {
+    var root = $("tplList");
+    if (!root) return;
+    if (!templates.length) {
+      root.innerHTML = '<p class="jobs-empty">No templates yet. Tap New template, or open a day’s info and choose Save today as template.</p>';
+      return;
+    }
+    sortTemplates();
+    root.innerHTML = templates.map(function (tpl) {
+      return '<div class="job-row tpl-row" data-tpl-row="' + esc(tpl.id) + '"><strong>' + esc(tpl.name || "Untitled template") +
+        '</strong><span class="sub">' + esc(tplSummary(tpl)) + "</span>" +
+        '<div class="job-actions">' +
+        '<button type="button" class="btn btn-sm" data-tpl-edit="' + esc(tpl.id) + '">Edit</button>' +
+        '<button type="button" class="btn btn-sm" data-tpl-dup="' + esc(tpl.id) + '">Duplicate</button>' +
+        '<button type="button" class="btn btn-sm" data-tpl-del="' + esc(tpl.id) + '">Delete</button>' +
+        "</div></div>";
+    }).join("");
+    root.querySelectorAll("[data-tpl-edit]").forEach(function (b) {
+      b.addEventListener("click", function () { openTemplateEditor(findTemplate(b.getAttribute("data-tpl-edit"))); });
+    });
+    root.querySelectorAll("[data-tpl-dup]").forEach(function (b) {
+      b.addEventListener("click", function () { duplicateTemplate(b.getAttribute("data-tpl-dup")); });
+    });
+    root.querySelectorAll("[data-tpl-del]").forEach(function (b) {
+      b.addEventListener("click", function () { deleteTemplate(b.getAttribute("data-tpl-del")); });
+    });
+  }
+  function duplicateTemplate(id) {
+    var src = findTemplate(id);
+    if (!src) return;
+    var copy = {
+      id: uid(), name: (src.name || "Template") + " copy",
+      createdAt: isoNow(), updatedAt: isoNow(),
+      fields: JSON.parse(JSON.stringify(src.fields || {}))
+    };
+    templates.push(copy);
+    persistTemplates();
+    renderTemplates();
+    toast("Duplicated as “" + copy.name + "”");
+  }
+  function deleteTemplate(id) {
+    var tpl = findTemplate(id);
+    if (!tpl) return;
+    if (!confirm("Delete the template “" + (tpl.name || "Untitled template") + "”? Days already started from it are not changed.")) return;
+    templates = templates.filter(function (x) { return x.id !== id; });
+    persistTemplates();
+    renderTemplates();
+    toast("Template deleted");
+  }
+  function tplZoneOptionsHtml(selected) {
+    var html = '<option value="">Leave blank</option>';
+    var groups = {}, order = [];
+    var resolved = (FNCrs.resolveZoneId && selected) ? FNCrs.resolveZoneId(selected) : selected;
+    (FNCrs.zoneOptions() || []).forEach(function (z) {
+      var g = z.group || "Other";
+      if (!groups[g]) { groups[g] = []; order.push(g); }
+      groups[g].push('<option value="' + esc(z.id) + '"' + ((z.id === selected || z.id === resolved) ? " selected" : "") + ">" + esc(z.label) + "</option>");
+    });
+    order.forEach(function (g) {
+      html += '<optgroup label="' + esc(g === "UTM" ? "UTM" : (g === "Geographic" ? "Geographic" : "State plane — " + g)) + '">' + groups[g].join("") + "</optgroup>";
+    });
+    return html;
+  }
+  function tplFieldHtml(key, label, val) {
+    var id = "tpl_" + key;
+    if (key === "remarks") return '<label class="fld span-row"><span>' + esc(label) + '</span><textarea id="' + id + '" placeholder="Leave blank">' + esc(val || "") + "</textarea></label>";
+    if (key === "crsZone") return '<label class="fld span-row"><span>' + esc(label) + '</span><select id="' + id + '">' + tplZoneOptionsHtml(val || "") + "</select></label>";
+    if (key === "crsUnits") {
+      return '<label class="fld"><span>' + esc(label) + '</span><select id="' + id + '">' +
+        [["", "Leave blank"], ["us-ft", "US survey feet"], ["intl-ft", "International feet"], ["m", "Metres"]].map(function (o) {
+          return '<option value="' + o[0] + '"' + (o[0] === (val || "") ? " selected" : "") + ">" + o[1] + "</option>";
+        }).join("") + "</select></label>";
+    }
+    if (key === "crsScaleOne") return '<label class="fld span-row" style="flex-direction:row;align-items:center;gap:8px"><input id="' + id + '" type="checkbox"' + (val ? " checked" : "") + '><span style="text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink)">' + esc(label) + "</span></label>";
+    if (key === "profileId") {
+      return '<label class="fld span-row"><span>' + esc(label) + '</span><select id="' + id + '"><option value="">Do not change</option>' +
+        bundled.map(function (b) {
+          return '<option value="' + esc(b.id) + '"' + (b.id === val ? " selected" : "") + ">" + esc(b.label || b.id) + "</option>";
+        }).join("") + "</select></label>";
+    }
+    var type = TPL_TIME[key] ? "time" : "text";
+    var mode = TPL_NUM[key] ? ' inputmode="decimal"' : "";
+    return '<label class="fld"><span>' + esc(label) + '</span><input id="' + id + '" type="' + type + '"' + mode + ' autocomplete="off" placeholder="Leave blank" value="' + esc(val || "") + '"></label>';
+  }
+  function readTemplateFields() {
+    var out = {};
+    TPL_GROUPS.forEach(function (g) {
+      g.fields.forEach(function (fd) {
+        var el = $("tpl_" + fd[0]);
+        if (!el) return;
+        if (el.type === "checkbox") { if (el.checked) out[fd[0]] = true; return; }
+        var v = String(el.value || "").trim();
+        if (v) out[fd[0]] = v;
+      });
+    });
+    return out;
+  }
+  function openTemplateEditor(tpl) {
+    var isNew = !tpl;
+    var f = (tpl && tpl.fields) || {};
+    openOverlay(isNew ? "New template" : "Edit template", "All fields optional");
+    var html = '<p class="hint">Fill in as much or as little as you want. Anything left blank stays blank when the template is used, and everything can still be edited on the day.</p>' +
+      '<label class="fld span-row"><span>Template name</span><input id="tplName" type="text" autocomplete="off" placeholder="Required" value="' + esc((tpl && tpl.name) || "") + '"></label>';
+    TPL_GROUPS.forEach(function (g) {
+      var n = tpl ? tplGroupFilled(tpl, g) : 0;
+      html += '<details class="tpl-sec"' + (n ? " open" : "") + "><summary>" + esc(g.label) + (n ? " (" + n + ")" : "") + '</summary><div class="grid g2">' +
+        g.fields.map(function (fd) { return tplFieldHtml(fd[0], fd[1], f[fd[0]]); }).join("") + "</div></details>";
+    });
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="tplSave">' + (isNew ? "Save template" : "Save changes") + "</button>";
+    $("tplSave").onclick = function () {
+      var name = String(($("tplName") && $("tplName").value) || "").trim();
+      if (!name) { toast("Enter a template name"); return; }
+      var fields = readTemplateFields();
+      if (isNew) {
+        tpl = { id: uid(), name: name, createdAt: isoNow(), updatedAt: isoNow(), fields: fields };
+        templates.push(tpl);
+      } else {
+        tpl.name = name;
+        tpl.fields = fields;
+        tpl.updatedAt = isoNow();
+      }
+      persistTemplates();
+      closeOverlay();
+      if (currentView === "templates") renderTemplates();
+      toast("Template saved");
+    };
+  }
+  function openSaveDayTemplate() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    if ($("projectTitle")) readHeader();
+    var h = state.header || {};
+    var cand = {};
+    TPL_GROUPS.forEach(function (g) {
+      g.fields.forEach(function (fd) {
+        var k = fd[0], v = h[k];
+        if (k === "profileId") { if (profile && profile.id) cand.profileId = profile.id; return; }
+        if (k === "crsScaleOne") { if (h.crsScaleOne) cand.crsScaleOne = true; return; }
+        if (k === "crsUnits" && !h.crsZone && (v || "us-ft") === "us-ft") return;
+        if (v != null && String(v).trim() !== "") cand[k] = String(v).trim();
+      });
+    });
+    openOverlay("Save today as template", "Pick what to keep");
+    var html = '<p class="hint">Saves what is on today’s info as a template for future days. Date, job name and number, and anything computed are never saved. Blank fields stay blank.</p>' +
+      '<label class="fld span-row"><span>Template name</span><input id="stName" type="text" autocomplete="off" placeholder="Required"></label>';
+    TPL_GROUPS.forEach(function (g) {
+      var n = tplGroupFilled({ fields: cand }, g);
+      html += '<label class="tpl-pick' + (n ? "" : " off") + '"><input type="checkbox" data-stgrp="' + g.id + '"' + (n && g.defaultSave ? " checked" : "") + (n ? "" : " disabled") + "> <span>" + esc(g.label) +
+        '</span><span class="sub">' + (n ? n + (n === 1 ? " field filled today" : " fields filled today") : "nothing filled today") + "</span></label>";
+    });
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="stSave">Save template</button>';
+    $("stSave").onclick = function () {
+      var name = String(($("stName") && $("stName").value) || "").trim();
+      if (!name) { toast("Enter a template name"); return; }
+      var fields = {};
+      TPL_GROUPS.forEach(function (g) {
+        var cb = $("ovBody").querySelector('[data-stgrp="' + g.id + '"]');
+        if (!cb || !cb.checked) return;
+        g.fields.forEach(function (fd) { if (cand[fd[0]] != null) fields[fd[0]] = cand[fd[0]]; });
+      });
+      templates.push({ id: uid(), name: name, createdAt: isoNow(), updatedAt: isoNow(), fields: fields });
+      persistTemplates();
+      closeOverlay();
+      toast("Saved template “" + name + "”");
+    };
+  }
+  function applyTemplateToHeader(h, tpl) {
+    var f = (tpl && tpl.fields) || {};
+    TPL_GROUPS.forEach(function (g) {
+      if (g.profile) return;
+      g.fields.forEach(function (fd) {
+        var k = fd[0], v = f[k];
+        if (k === "crsScaleOne") { if (v === true) h.crsScaleOne = true; return; }
+        if (v != null && String(v).trim() !== "") h[k] = String(v);
+      });
+    });
+  }
+  function applyTemplateProfile(tpl) {
+    var id = tpl && tpl.fields && tpl.fields.profileId;
+    if (!id || (profile && profile.id === id)) return Promise.resolve();
+    return fetchPreset(id).then(setProfile).then(function () { toast("Company profile set from the template"); })
+      .catch(function () { toast("That template’s company profile is not available; kept the current one"); });
+  }
+  function openUseTemplatePrompt(job) {
+    openOverlay("Start today’s field book", "Template?");
+    $("ovBody").innerHTML = '<p class="hint" style="font-size:16px;color:var(--ink)">Use a template?</p>' +
+      '<div class="tpl-yesno"><button type="button" class="btn btn-primary" id="tplYes">Yes</button>' +
+      '<button type="button" class="btn" id="tplNo">No — start from scratch</button></div>' +
+      '<p class="hint">A template fills only the fields it has. Everything stays editable.</p>';
+    $("ovFoot").innerHTML = "";
+    $("tplNo").onclick = function () { openStartDayCrew(job, null); };
+    $("tplYes").onclick = function () { openTemplatePicker(job); };
+  }
+  function openTemplatePicker(job) {
+    sortTemplates();
+    $("ovStep").textContent = "Pick one";
+    $("ovBody").innerHTML = '<div class="jobs-list">' + templates.map(function (tpl) {
+      return '<button type="button" class="job-row" data-pick-tpl="' + esc(tpl.id) + '"><strong>' + esc(tpl.name || "Untitled template") +
+        '</strong><span class="sub">' + esc(tplSummary(tpl)) + "</span></button>";
+    }).join("") + '</div><button type="button" class="btn btn-sm" id="tplPickBack" style="margin-top:10px">Back</button>';
+    $("ovFoot").innerHTML = "";
+    $("ovBody").querySelectorAll("[data-pick-tpl]").forEach(function (b) {
+      b.addEventListener("click", function () { openStartDayCrew(job, findTemplate(b.getAttribute("data-pick-tpl"))); });
+    });
+    $("tplPickBack").onclick = function () { openUseTemplatePrompt(job); };
+  }
+
+  /* ---------- Navigation from the Main Sheet (v48) ---------- */
+  function parseCoordNum(s) {
+    var v = String(s == null ? "" : s).trim().replace(/[,\s]+$/, "");
+    if (!v || !/^[+-]?\d+(\.\d+)?$/.test(v)) return null;
+    return Number(v);
+  }
+  function loadJobNavPoints(jobId) {
+    var days = (daysByJob[jobId] || []).slice();
+    return Promise.all(days.map(function (d) {
+      return FNIdb.kvGet(jobDayRecordKey(jobId, d.id)).catch(function () { return null; });
+    })).then(function (recs) {
+      var out = [], seen = {};
+      recs.forEach(function (st) {
+        if (!st) return;
+        var h = st.header || {};
+        function add(p, source) {
+          if (!p) return;
+          var nm = p.name || p.pt || p.point || "";
+          var key = [source, nm, p.n, p.e, p.lat, p.lon].join("|");
+          if (seen[key]) return;
+          seen[key] = 1;
+          var raw = Object.assign({}, p);
+          if (!raw.crsZone && !raw.zone && h.crsZone) raw.crsZone = h.crsZone;
+          if (!raw.crsUnits && !raw.units && h.crsUnits) raw.crsUnits = h.crsUnits;
+          out.push({
+            name: nm, desc: p.desc || p.code || "", n: p.n, e: p.e, lat: p.lat, lon: p.lon,
+            crsZone: raw.crsZone || "", crsUnits: raw.crsUnits || "",
+            source: p.calculated ? "calculated" : source, raw: raw, index: out.length
+          });
+        }
+        (st.controlList || []).forEach(function (p) { add(p, "control"); });
+        (st.importedPoints || []).forEach(function (p) { add(p, "imported"); });
+      });
+      out.sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || ""), "en", { numeric: true, sensitivity: "base" }); });
+      return out;
+    });
+  }
+  function openNavigateHome() {
+    navOverride = null;
+    navFromHome = true;
+    openOverlay("Navigation", "From the Main Sheet");
+    var jobOpts = jobsList.map(function (j) { return '<option value="' + esc(j.id) + '">' + esc(jobTitle(j)) + "</option>"; }).join("");
+    $("ovBody").innerHTML =
+      '<p class="hint">Google Maps directions start from where you are now. Type coordinates, use your location, or pick a point that is already stored in one of your jobs. Nothing is guessed.</p>' +
+      '<div class="card flat"><h2>Type coordinates</h2>' +
+      '<label class="fld"><span>Entry</span><select id="navMode"><option value="ll">Latitude / longitude</option><option value="ne">North / east (grid)</option></select></label>' +
+      '<div class="grid g2" id="navLl">' +
+        '<label class="fld"><span>Latitude</span><input id="navLat" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. 32.715700"></label>' +
+        '<label class="fld"><span>Longitude</span><input id="navLon" type="text" inputmode="decimal" autocomplete="off" placeholder="e.g. -117.161100"></label>' +
+      "</div>" +
+      '<div class="grid g2 hidden" id="navNe">' +
+        '<label class="fld"><span>North</span><input id="navN" type="text" inputmode="decimal" autocomplete="off" placeholder="Northing"></label>' +
+        '<label class="fld"><span>East</span><input id="navE" type="text" inputmode="decimal" autocomplete="off" placeholder="Easting"></label>' +
+        '<label class="fld span-row"><span>Zone</span><select id="navHomeZone">' + zoneOptionsHtml("") + "</select></label>" +
+        '<label class="fld span-row"><span>Grid units</span><select id="navHomeUnits">' + unitsOptionsHtml("us-ft") + "</select></label>" +
+      "</div>" +
+      '<div class="actions"><button type="button" class="btn btn-primary" id="navGo">Get directions</button>' +
+      '<button type="button" class="btn" id="navLoc">Use my location</button></div></div>' +
+      '<div class="card flat"><h2>Points in a job</h2>' +
+      (jobsList.length
+        ? '<label class="fld"><span>Job</span><select id="navJob">' + jobOpts + '</select></label><div class="actions"><button type="button" class="btn" id="navJobGo">Browse its points</button></div>'
+        : '<p class="hint">No jobs on this phone yet.</p>') +
+      "</div>" +
+      '<div id="navResult"></div>';
+    $("ovFoot").innerHTML = "";
+    $("navMode").onchange = function () {
+      var ne = $("navMode").value === "ne";
+      $("navLl").classList.toggle("hidden", ne);
+      $("navNe").classList.toggle("hidden", !ne);
+    };
+    function showTyped() {
+      if ($("navMode").value === "ne") {
+        var n = parseCoordNum($("navN").value), e = parseCoordNum($("navE").value);
+        var z = $("navHomeZone").value, u = $("navHomeUnits").value;
+        if (n === null || e === null) { toast("Enter a north and an east"); return; }
+        if (!z) { toast("Choose the zone — it is never guessed"); return; }
+        var rawNe = { n: n, e: e, crsZone: z, crsUnits: u };
+        fillNavigateResult({ name: "Typed coordinates", raw: rawNe, n: n, e: e }, resolvePointLonLat(rawNe, { zone: z, units: u }));
+        return;
+      }
+      var latS = String($("navLat").value || "").trim(), lonS = String($("navLon").value || "").trim();
+      if (latS && !lonS && /[,\s]/.test(latS)) {
+        var pr = latS.split(/[,\s]+/).filter(Boolean);
+        if (pr.length === 2) { latS = pr[0]; lonS = pr[1]; $("navLat").value = latS; $("navLon").value = lonS; }
+      }
+      var lat = parseCoordNum(latS), lon = parseCoordNum(lonS);
+      if (lat === null || lon === null || Math.abs(lat) > 90 || Math.abs(lon) > 180) { toast("Enter a valid latitude and longitude"); return; }
+      fillNavigateResult({ name: "Typed coordinates", raw: { lat: lat, lon: lon } }, { lat: lat, lon: lon, source: "geographic" });
+    }
+    $("navGo").onclick = showTyped;
+    $("navLoc").onclick = function () {
+      if (!navigator.geolocation) { toast("Location is not available here. Type coordinates instead."); return; }
+      toast("Getting your location…");
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        $("navMode").value = "ll";
+        $("navMode").onchange();
+        $("navLat").value = Number(pos.coords.latitude).toFixed(8);
+        $("navLon").value = Number(pos.coords.longitude).toFixed(8);
+        showTyped();
+      }, function () { toast("Could not get your location. Type coordinates instead."); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
+    };
+    if ($("navJobGo")) $("navJobGo").onclick = function () {
+      var id = $("navJob").value;
+      loadJobNavPoints(id).then(function (pts) {
+        navOverride = pts;
+        navFromHome = true;
+        renderNavigateList("");
+      });
+    };
+  }
+
   function startNewDay(job) {
     startOrContinueToday(job);
   }
@@ -767,21 +1159,19 @@
     };
   }
   function openMoreMenu() {
-    openOverlay("More", "Still on this phone");
+    openOverlay("Settings", "Version " + APP_VERSION);
     $("ovBody").innerHTML =
       '<div class="actions more-actions">' +
-        '<button type="button" class="btn" id="moreTools">Tools</button>' +
-        '<button type="button" class="btn" id="moreMaps">Map Library</button>' +
+        '<button type="button" class="btn" id="gearEquip">Default equipment</button>' +
         '<button type="button" class="btn" id="moreBooks">Field Books</button>' +
         '<button type="button" class="btn" id="moreScan">Scanning Notes V2</button>' +
-        '<button type="button" class="btn" id="moreSettings">Settings</button>' +
+        '<button type="button" class="btn" id="moreSettings">Company profile</button>' +
       "</div>" +
-      '<p class="hint">These used to sit on the home screen. Say if you want any of them somewhere else.</p>' +
+      '<p class="hint">Default equipment fills new days. A template can fill equipment too, and any other start-of-day field.</p>' +
       '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>' +
       '<button type="button" class="btn" id="moreCheckUpdate">Check for update</button>';
     $("ovFoot").innerHTML = "";
-    $("moreTools").onclick = function () { closeOverlay(); openToolsFromMenu(); };
-    $("moreMaps").onclick = function () { closeOverlay(); toolsFrom = "menu"; showView("maps"); };
+    $("gearEquip").onclick = function () { closeOverlay(); openDefaultEquip(); };
     $("moreBooks").onclick = function () { closeOverlay(); openFieldBooksShelf(); };
     $("moreScan").onclick = function () { closeOverlay(); showView("scan"); };
     $("moreSettings").onclick = function () { closeOverlay(); openSettings(); };
@@ -791,9 +1181,9 @@
   function projectFieldsHtml(job, prefix) {
     job = job || {};
     prefix = prefix || "new";
-    return '<p class="hint">Only the project name is required. A project number, client, location, and type can be added now or later. Only what you type is stored.</p><div class="grid g2">' +
-      '<label class="fld span-row"><span>Project name</span><input id="' + prefix + 'JobName" type="text" autocomplete="off" placeholder="Required" value="' + esc(job.name || "") + '"></label>' +
-      '<label class="fld"><span>Project number</span><input id="' + prefix + 'JobNo" type="text" autocomplete="off" placeholder="Optional" value="' + esc(job.jobNo || "") + '"></label>' +
+    return '<p class="hint">Only the job name is required. A job number, client, location, and type can be added now or later. Only what you type is stored.</p><div class="grid g2">' +
+      '<label class="fld span-row"><span>Job name</span><input id="' + prefix + 'JobName" type="text" autocomplete="off" placeholder="Required" value="' + esc(job.name || "") + '"></label>' +
+      '<label class="fld"><span>Job number</span><input id="' + prefix + 'JobNo" type="text" autocomplete="off" placeholder="Optional" value="' + esc(job.jobNo || "") + '"></label>' +
       '<label class="fld"><span>Client</span><input id="' + prefix + 'JobClient" type="text" autocomplete="off" placeholder="Optional" value="' + esc(job.client || "") + '"></label>' +
       '<label class="fld span-row"><span>Location</span><input id="' + prefix + 'JobLocation" type="text" autocomplete="off" placeholder="Optional" value="' + esc(job.location || "") + '"></label>' +
       '<label class="fld span-row"><span>Type of survey</span><select id="' + prefix + 'JobType">' + surveyTypeOptionsHtml(job.surveyType || "") + "</select></label>" +
@@ -813,13 +1203,13 @@
   }
 
   function openNewJobForm() {
-    openOverlay("New Project", "Stored on this phone");
+    openOverlay("New Job", "Stored on this phone");
     $("ovBody").innerHTML = projectFieldsHtml({}, "new");
-    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="newJobSave">Create project</button>';
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="newJobSave">Create job</button>';
     if ($("newJobType")) $("newJobType").addEventListener("change", function () { syncSurveyTypeOtherUi("newJobType", "newJobTypeOtherWrap"); });
     $("newJobSave").onclick = function () {
       var fields = readProjectForm("new");
-      if (!fields.name) { toast("Enter a project name"); return; }
+      if (!fields.name) { toast("Enter a job name"); return; }
       var job = createJob(fields.jobNo, fields.name, fields);
       closeOverlay();
       openJob(job.id);
@@ -828,13 +1218,13 @@
   function openEditJobForm() {
     var job = findJob(activeJobId);
     if (!job) return;
-    openOverlay("Edit project", "Stored on this phone");
+    openOverlay("Edit job", "Stored on this phone");
     $("ovBody").innerHTML = projectFieldsHtml(job, "edit");
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="editJobSave">Save</button>';
     if ($("editJobType")) $("editJobType").addEventListener("change", function () { syncSurveyTypeOtherUi("editJobType", "editJobTypeOtherWrap"); });
     $("editJobSave").onclick = function () {
       var fields = readProjectForm("edit");
-      if (!fields.name) { toast("Enter a project name"); return; }
+      if (!fields.name) { toast("Enter a job name"); return; }
       job.jobNo = fields.jobNo;
       job.name = fields.name;
       job.client = fields.client;
@@ -861,7 +1251,7 @@
     var root = $("jobsList");
     if (!root) return;
     if (!jobsList.length) {
-      root.innerHTML = '<p class="jobs-empty">No projects on this phone yet. Create a project to start a field book.</p>';
+      root.innerHTML = '<p class="jobs-empty">No jobs on this phone yet. Create a job to start a field book.</p>';
       return;
     }
     sortJobs();
@@ -890,7 +1280,7 @@
       if (typ) bits.push(typ);
       var days = daysByJob[job.id] || [];
       bits.push(days.length === 1 ? "1 day" : (days.length + " days"));
-      hint.textContent = (bits.join(" · ") || "Days stay in this project.") + " Finishing a day does not lock it.";
+      hint.textContent = (bits.join(" · ") || "Days stay in this job.") + " Finishing a day does not lock it.";
     }
     var today = dayByDate(activeJobId, todayISO());
     if ($("btnStartToday")) {
@@ -908,7 +1298,7 @@
     var days = daysByJob[activeJobId] || [];
     sortDays(activeJobId);
     if (!days.length) {
-      root.innerHTML = '<p class="jobs-empty">No days in this project yet.</p>';
+      root.innerHTML = '<p class="jobs-empty">No days in this job yet.</p>';
       return;
     }
     var today = todayISO();
@@ -1441,6 +1831,8 @@
     if (currentView === "fieldbook") { closeFieldBook(); return; }
     if (currentView === "photoreport") { closePhotoReport(); return; }
     if (currentView === "books" || currentView === "scan") { showView("menu"); return; }
+    if (currentView === "templates") { showView("menu"); return; }
+    if (currentView === "maps" && mapsFromHome) { showView("menu"); return; }
     if (currentView === "maps") { showView(toolsFrom === "io" ? "io" : "tools"); return; }
     if (currentView === "tools") {
       if (toolsFrom === "collect" && activeJobId) showView("collect");
@@ -1466,7 +1858,7 @@
 
   function showView(name) {
     currentView = name;
-    ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "photoreport", "books"].forEach(function (v) {
+    ["menu", "open", "job", "days", "io", "collect", "field", "level", "daily", "manhole", "scan", "reports", "control", "tools", "maps", "fieldbook", "photoreport", "books", "templates"].forEach(function (v) {
       var el = $("view-" + v);
       if (el) el.classList.toggle("hidden", v !== name);
     });
@@ -1474,12 +1866,14 @@
       $("btnBack").classList.toggle("hidden", name === "menu");
       var toDay = ((name === "tools" || name === "maps") && toolsFrom === "day" && activeDayId) || (name === "fieldbook" && fieldbookFrom === "field");
       var backLab;
-      if (name === "maps") backLab = "Tools";
-      else if (name === "books") backLab = "More";
+      if (name === "maps" && mapsFromHome) backLab = "Home";
+      else if (name === "templates") backLab = "Home";
+      else if (name === "maps") backLab = "Tools";
+      else if (name === "books") backLab = "Home";
       else if (name === "open") backLab = "Home";
       else if (name === "scan") backLab = "Home";
-      else if (name === "days" || name === "io") backLab = "Project";
-      else if (name === "collect") backLab = "Project";
+      else if (name === "days" || name === "io") backLab = "Job";
+      else if (name === "collect") backLab = "Job";
       else if (name === "field" && fieldFrom === "collect") backLab = "Collection";
       else if (name === "fieldbook" && (fieldbookFrom === "books" || fieldbookMode === "month")) backLab = "Field Books";
       else if (name === "fieldbook" && fieldbookFrom === "reports") backLab = "Reports";
@@ -1492,11 +1886,12 @@
       else if (name === "photoreport") backLab = activeJobId ? "Day" : "Home";
       else if (toDay) backLab = "Back to day";
       else if (name === "tools" && toolsFrom === "collect") backLab = "Collection";
-      else if (name === "tools" && toolsFrom === "job") backLab = "Project";
-      else if (name === "tools" || name === "job") backLab = (name === "job" ? "Projects" : "Home");
-      else backLab = activeJobId ? "Project" : "Home";
+      else if (name === "tools" && toolsFrom === "job") backLab = "Job";
+      else if (name === "tools" || name === "job") backLab = (name === "job" ? "Jobs" : "Home");
+      else backLab = activeJobId ? "Job" : "Home";
       $("btnBack").textContent = backLab;
     }
+    if (name === "menu" || name === "tools") mapsFromHome = false;
     if ($("btnMore")) $("btnMore").classList.toggle("hidden", name !== "menu");
     document.body.classList.toggle("fb-open", name === "fieldbook");
     if (name === "level") renderLevel();
@@ -1507,6 +1902,7 @@
     if (name === "tools") mountTools();
     if (name === "maps") mountMaps();
     if (name === "menu") updateMenuLine();
+    if (name === "templates") { updateMenuLine(); renderTemplates(); }
     if (name === "open") { updateMenuLine(); renderJobs(); }
     if (name === "job") { updateMenuLine(); renderProjectHub(); }
     if (name === "days") renderJobDays();
@@ -1524,7 +1920,8 @@
     if (h.weather) parts.push(h.weather);
     var line;
     if (currentView === "menu") line = "Field Notes";
-    else if (currentView === "open") line = "Open Project";
+    else if (currentView === "open") line = "Open Job";
+    else if (currentView === "templates") line = "Templates";
     else if (currentView === "books") line = "Field Books";
     else if (currentView === "fieldbook" && fieldbookMode === "month") line = fieldbookMonthTitle || "Field Book";
     else if (currentView === "photoreport") line = "Photo Report";
@@ -1535,7 +1932,7 @@
       var date = state && state.header && state.header.date;
       line = date ? jobLine + " · " + date : jobLine;
     } else line = parts.join(" · ") || "Field Notes";
-    if ($("menuJobLine")) $("menuJobLine").textContent = jobsList.length ? (jobsList.length === 1 ? "1 project on this device" : jobsList.length + " projects on this device") : "Projects on this device";
+    if ($("menuJobLine")) $("menuJobLine").textContent = jobsList.length ? (jobsList.length === 1 ? "1 job on this device" : jobsList.length + " jobs on this device") : "Jobs on this device";
     if ($("headerSummary")) $("headerSummary").textContent = line;
   }
   function syncScaleOneUi() {
@@ -3901,7 +4298,7 @@
     var d = (profile && profile.dailyReport) || {};
     return {
       title: d.title || "DAILY FIELD REPORT",
-      projectNameLabel: d.projectNameLabel || "Project Name:",
+      projectNameLabel: d.projectNameLabel || "Job Name:",
       clientLabel: d.clientLabel || "Client:",
       dateReceivedLabel: d.dateReceivedLabel || "Date Received:",
       jobNumberLabel: d.jobNumberLabel || "Job Number:",
@@ -4838,11 +5235,13 @@
   function pointZoneId(p, override) {
     if (override) return override;
     if (p && (p.crsZone || p.zone)) return p.crsZone || p.zone;
+    if (navOverride) return "";
     return (state.header && state.header.crsZone) || "";
   }
   function pointUnitsId(p, override) {
     if (override) return override;
     if (p && (p.crsUnits || p.units)) return p.crsUnits || p.units;
+    if (navOverride) return "us-ft";
     return (state.header && state.header.crsUnits) || "us-ft";
   }
   function fmtLatLonNum(x) {
@@ -4882,6 +5281,7 @@
     return { missing: "convert", needZone: false, zone: zone, units: units };
   }
   function listNavigatePoints() {
+    if (navOverride) return navOverride.slice();
     var out = [];
     function add(p, source, index) {
       if (!p) return;
@@ -4972,6 +5372,8 @@
     }
   }
   function openNavigate() {
+    navOverride = null;
+    navFromHome = false;
     openOverlay("Navigate", "");
     renderNavigateList("");
   }
@@ -4988,11 +5390,12 @@
     var hint = mapsOnline()
       ? "Pick an imported or control point. Directions open in the Google Maps app on a phone, or in the browser on a computer."
       : "Google Maps needs a connection. The link is still built, and you can copy the coordinates. Map Library can still show layers already on this device.";
-    var html = '<p class="hint">' + esc(hint) + "</p>";
+    var html = navFromHome ? '<button type="button" class="btn btn-sm" id="navHomeBack">Navigation</button>' : "";
+    html += '<p class="hint">' + esc(hint) + "</p>";
     html += '<label class="fld"><span>Search by point number, name, or description</span>';
     html += '<input id="navSearch" type="search" class="nav-search" placeholder="e.g. 1000 or DC2084" autocomplete="off"></label>';
     if (!all.length) {
-      html += '<p class="hint">No imported or control points on this day. Import a CSV, add control, or open a job day first. Coordinates are never invented.</p>';
+      html += '<p class="hint">' + (navFromHome ? "This job has no imported or control points yet. Coordinates are never invented." : "No imported or control points on this day. Import a CSV, add control, or open a job day first. Coordinates are never invented.") + "</p>";
     } else if (!rows.length) {
       html += '<p class="hint">No points match that search.</p>';
     } else {
@@ -5024,6 +5427,7 @@
         $("navSearch").setSelectionRange(pos, pos);
       } catch (err) {}
     }
+    if ($("navHomeBack")) $("navHomeBack").onclick = function () { openNavigateHome(); };
     $("ovBody").querySelectorAll("[data-nav]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var item = rows[Number(btn.getAttribute("data-nav"))];
@@ -8309,7 +8713,7 @@
   }
   function pkgRootName() {
     var job = sanitize(state.header.jobNo || "Job") || "Job";
-    var title = sanitize(state.header.projectTitle || state.header.jobName || "Project") || "Project";
+    var title = sanitize(state.header.projectTitle || state.header.jobName || "Job") || "Job";
     var day = (state.header.date || todayISO()).replace(/-/g, "");
     return job + "_" + title + "_" + day;
   }
@@ -8378,7 +8782,7 @@
     }
     if (selected.daily) {
       var d = ensureDaily();
-      addText(folder("daily") + "daily-field-report.html", standalone(dailyLabels().title, "<h1>" + esc(dailyLabels().title) + "</h1>" + headerMetaHtml() + "<p>Project: " + esc(d.projectName) + " · Job: " + esc(d.jobNumber) + " · Date work performed: " + esc(d.datePerformed) + "</p><p>" + esc(formatPointRangeLine()) + "</p><h2>Detailed work report</h2><pre style=\"white-space:pre-wrap;font:inherit\">" + esc(d.detailedWork || "") + "</pre>"), "html");
+      addText(folder("daily") + "daily-field-report.html", standalone(dailyLabels().title, "<h1>" + esc(dailyLabels().title) + "</h1>" + headerMetaHtml() + "<p>Job: " + esc(d.projectName) + " · Job No.: " + esc(d.jobNumber) + " · Date work performed: " + esc(d.datePerformed) + "</p><p>" + esc(formatPointRangeLine()) + "</p><h2>Detailed work report</h2><pre style=\"white-space:pre-wrap;font:inherit\">" + esc(d.detailedWork || "") + "</pre>"), "html");
     }
     if (selected.csv) {
       addText(folder("csv") + "entries.csv", entriesCsv(), "csv");
@@ -8441,8 +8845,8 @@
     chain.then(function () {
       var lines = [
         "Field Notes package",
-        "Job: " + (state.header.jobNo || ""),
-        "Project: " + (state.header.projectTitle || state.header.jobName || ""),
+        "Job No.: " + (state.header.jobNo || ""),
+        "Job: " + (state.header.projectTitle || state.header.jobName || ""),
         "Type of survey: " + (surveyTypeText(state.header) || surveyTypeFromJobAndHeader(state) || ""),
         "Date: " + (state.header.date || ""),
         formatPointRangeLine(),
@@ -9613,7 +10017,7 @@
     var L = dailyLabels();
     doc.heading(L.title || "Daily Field Report");
     doc.table([
-      ["Project", d.projectName || state.header.projectTitle || "", "Job", d.jobNumber || state.header.jobNo || ""],
+      ["Job", d.projectName || state.header.projectTitle || "", "Job No.", d.jobNumber || state.header.jobNo || ""],
       ["Date performed", d.datePerformed || state.header.date || "", "Client", d.client || ""],
       ["Work ordered by", d.workOrderedBy || "", "Received by", d.receivedBy || ""]
     ]);
@@ -9787,7 +10191,12 @@
     if ($("btnSettings")) $("btnSettings").addEventListener("click", openSettings);
     if ($("btnNewJob")) $("btnNewJob").addEventListener("click", openNewJobForm);
     if ($("btnOpenJob")) $("btnOpenJob").addEventListener("click", function () { showView("open"); });
-    if ($("btnDefaultEquip")) $("btnDefaultEquip").addEventListener("click", openDefaultEquip);
+    if ($("btnHomeTools")) $("btnHomeTools").addEventListener("click", openToolsFromMenu);
+    if ($("btnHomeMaps")) $("btnHomeMaps").addEventListener("click", function () { toolsFrom = "menu"; mapsFromHome = true; showView("maps"); });
+    if ($("btnHomeNav")) $("btnHomeNav").addEventListener("click", openNavigateHome);
+    if ($("btnHomeTemplates")) $("btnHomeTemplates").addEventListener("click", function () { showView("templates"); });
+    if ($("btnNewTemplate")) $("btnNewTemplate").addEventListener("click", function () { openTemplateEditor(null); });
+    if ($("btnSaveDayTemplate")) $("btnSaveDayTemplate").addEventListener("click", openSaveDayTemplate);
     if ($("btnMore")) $("btnMore").addEventListener("click", openMoreMenu);
     if ($("btnNewDay")) $("btnNewDay").addEventListener("click", newDay);
     if ($("btnEditJob")) $("btnEditJob").addEventListener("click", openEditJobForm);
@@ -9893,7 +10302,7 @@
             if (!job && opts.jobNo) {
               job = jobsList.filter(function (j) { return j.jobNo === opts.jobNo; })[0];
             }
-            if (!job) job = createJob(opts.jobNo || "SAMPLE-JOB", opts.jobName || "SAMPLE PROJECT", {
+            if (!job) job = createJob(opts.jobNo || "SAMPLE-JOB", opts.jobName || "SAMPLE JOB", {
               surveyType: opts.surveyType || "",
               surveyTypeOther: opts.surveyTypeOther || ""
             });
@@ -10018,6 +10427,14 @@
         openEditJobForm: openEditJobForm,
         openDefaultEquip: openDefaultEquip,
         openMoreMenu: openMoreMenu,
+        openGearMenu: openMoreMenu,
+        openNavigateHome: openNavigateHome,
+        loadJobNavPoints: loadJobNavPoints,
+        templatesList: function () { return JSON.parse(JSON.stringify(templates)); },
+        openTemplateEditor: function (id) { openTemplateEditor(id ? findTemplate(id) : null); },
+        openSaveDayTemplate: openSaveDayTemplate,
+        openUseTemplatePrompt: openUseTemplatePrompt,
+        currentView: function () { return currentView; },
         openStartDayCrew: openStartDayCrew,
         startOrContinueToday: startOrContinueToday,
         defaultEquipment: function () { return Object.assign({}, defaultEquipment); },
