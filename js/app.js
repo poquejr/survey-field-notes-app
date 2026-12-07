@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 49;
+  var APP_VERSION = 50;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -43,6 +43,8 @@
   var activeDayId = "";
   var toolsFrom = "menu";
   var fieldFrom = "";
+  var ioFrom = "";
+  var overlayReturnBackOnly = false;
   var defaultEquipment = emptyEquipment();
 
   function $(id) { return document.getElementById(id); }
@@ -629,6 +631,12 @@
       ["target", "Target / prism"], ["prismConst", "Prism constant"],
       ["equipNotes", "Equipment notes (rods, receivers, anything else)"]
     ] },
+    { id: "network", label: "Network RTK setup", defaultSave: true, fields: [
+      ["netProvider", "Network / provider"], ["netMount", "Mountpoint"],
+      ["netDatum", "Datum / realization"], ["netEpoch", "Epoch"],
+      ["netGeoid", "Geoid model"], ["netCoordSys", "Coordinate system / zone"],
+      ["netAntHt", "Antenna height"], ["netAntType", "Antenna type"], ["netReceiver", "Receiver"]
+    ] },
     { id: "weather", label: "Weather and conditions", defaultSave: false, fields: [
       ["weather", "Weather"], ["weatherSky", "Sky / extra condition notes"],
       ["tempAm", "Temp AM (°F)"], ["tempPm", "Temp PM (°F)"],
@@ -1001,19 +1009,222 @@
     };
   }
 
+
+  /* ---------- v50: Network RTK setup, Setup picker, Note/Sketch, Day menu ---------- */
+  var NET_FIELDS = [
+    ["provider", "netProvider", "Network / provider", "e.g. the network you log in to"],
+    ["mount", "netMount", "Mountpoint", ""],
+    ["datum", "netDatum", "Datum / realization", ""],
+    ["epoch", "netEpoch", "Epoch", ""],
+    ["geoid", "netGeoid", "Geoid model", ""],
+    ["coordSys", "netCoordSys", "Coordinate system / zone", ""],
+    ["antHt", "netAntHt", "Antenna height", ""],
+    ["antType", "netAntType", "Antenna type", ""],
+    ["receiver", "netReceiver", "Receiver", ""]
+  ];
+  var NET_BOOK = { provider: "Network", mount: "Mountpoint", datum: "Datum", epoch: "Epoch", geoid: "Geoid", coordSys: "Coord sys", antHt: "Ant ht", antType: "Antenna", receiver: "Receiver" };
+  function nv(v) { return String(v == null ? "" : v).trim(); }
+  function networkSummary(ev) {
+    var f = (ev && ev.fields) || {};
+    var parts = [];
+    NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) parts.push(NET_BOOK[d[0]] + " " + nv(f[d[0]])); });
+    var c = f.check || {};
+    if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
+      parts.push("Check " + [nv(c.pt), nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "dZ " + nv(c.dZ) : ""].filter(Boolean).join(" "));
+    }
+    return parts.join(" \u00b7 ");
+  }
+  function networkBookLines(ev) {
+    var f = (ev && ev.fields) || {};
+    var out = ["NETWORK RTK SETUP"];
+    NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) out.push(NET_BOOK[d[0]] + " = " + nv(f[d[0]])); });
+    var c = f.check || {};
+    if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
+      out.push([nv(c.pt) ? "CHK/" + nv(c.pt) : "CHK", nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "dZ " + nv(c.dZ) : ""].filter(Boolean).join("  "));
+    }
+    if (nv(ev.notes)) out.push(nv(ev.notes));
+    return out;
+  }
+  function openNetwork(existing) {
+    var isNew = !existing || existing.__quick;
+    var ev = existing || { id: uid(), type: "network_rtk", time: nowTime(), ts: new Date().toISOString(), fields: {} };
+    var f = ev.fields || {};
+    var h = (state && state.header) || {};
+    var c = f.check || {};
+    openOverlay("Network RTK setup", isNew ? "New" : "Edit");
+    var html = '<p class="hint">Network RTK start (for example a SmartNet-type VRS or single-base network). Enter only what you use; nothing is filled in except what this day or its template already has.</p><div class="grid g2">' +
+      fieldHtml("nTime", "Time", ev.time, { type: "time" });
+    NET_FIELDS.forEach(function (d) {
+      var val = isNew && !existing ? (f[d[0]] || h[d[1]] || "") : (f[d[0]] || "");
+      html += fieldHtml("n_" + d[0], d[2], val, { ph: d[3] || "Optional", span: d[0] === "provider" || d[0] === "coordSys" });
+    });
+    html += '</div><h3 style="margin-top:12px">Check shot on a known point</h3><div class="grid g2">' +
+      fieldHtml("nChkPt", "Known point", c.pt, { list: "ctrlList", ph: "Point number" }) +
+      fieldHtml("nChkDN", "\u0394N", c.dN, { ph: "e.g. 0.012" }) +
+      fieldHtml("nChkDE", "\u0394E", c.dE, { ph: "e.g. -0.008" }) +
+      fieldHtml("nChkDZ", "\u0394Z", c.dZ, { ph: "e.g. 0.021" }) +
+      "</div>" +
+      '<div class="grid g2" style="margin-top:8px">' +
+      fieldHtml("nConn", "Login / connection notes (stays on this phone; not printed; no passwords)", f.connNotes, { span: true, type: "textarea" }) +
+      fieldHtml("nNotes", "Notes (printed)", ev.notes, { span: true, type: "textarea" }) +
+      "</div>";
+    $("ovBody").innerHTML = html;
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="nSave">Save setup</button>';
+    $("nSave").onclick = function () {
+      ev.type = "network_rtk";
+      ev.time = $("nTime").value;
+      ev.fields = ev.fields || {};
+      NET_FIELDS.forEach(function (d) {
+        var v = nv($("n_" + d[0]).value);
+        ev.fields[d[0]] = v;
+        if (v) state.header[d[1]] = v;
+      });
+      ev.fields.check = { pt: nv($("nChkPt").value), dN: nv($("nChkDN").value), dE: nv($("nChkDE").value), dZ: nv($("nChkDZ").value) };
+      ev.fields.connNotes = nv($("nConn").value);
+      ev.notes = nv($("nNotes").value);
+      ev.pointNo = ev.fields.check.pt || "";
+      delete ev.__quick;
+      upsertEvent(ev);
+      closeOverlay();
+      toast("Network RTK setup saved");
+    };
+  }
+  var SETUP_TYPES = { gnss_base: 1, ts_setup: 1, network_rtk: 1, bs_check: 1, field_collection: 1 };
+  function todaysSetups() {
+    return ((state && state.events) || []).filter(function (e) { return SETUP_TYPES[e.type]; })
+      .sort(function (a, b) { return String(eventTime(a)).localeCompare(String(eventTime(b))); });
+  }
+  function editSetupEvent(ev) {
+    if (ev.type === "gnss_base") openGnss(ev);
+    else if (ev.type === "ts_setup") openTs(ev);
+    else if (ev.type === "network_rtk") openNetwork(ev);
+    else if (ev.type === "bs_check") openBsCheck(ev);
+    else if (ev.type === "field_collection") openCollection(ev);
+  }
+  function fromPicker(back, fn) {
+    // Back from the form returns to the picker; Save returns to the Day screen.
+    overlayReturn = back;
+    overlayReturnBackOnly = true;
+    fn();
+  }
+  function openSetupPicker() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    openOverlay("Setup", "Today’s setups");
+    var list = todaysSetups();
+    var listHtml = list.length ? list.map(function (ev) {
+      var det = eventDetails(ev);
+      return '<button type="button" class="job-row setup-row" data-setup-id="' + esc(ev.id) + '"><strong>' + esc(typeLabel(ev.type)) + (eventPoint(ev) ? " \u00b7 " + esc(eventPoint(ev)) : "") + '</strong><span class="sub">' + esc([ev.time || "", det].filter(Boolean).join(" \u00b7 ")) + "</span></button>";
+    }).join("") : '<p class="jobs-empty">No setups yet today.</p>';
+    $("ovBody").innerHTML = '<p class="hint">Pick a new setup. Today’s setups are listed below; tap one to edit it.</p>' +
+      '<div class="menu-grid menu-grid-3" id="setupGrid">' +
+      '<button type="button" class="circle-btn sm" id="suGnss">GNSS Base</button>' +
+      '<button type="button" class="circle-btn sm" id="suTs">Total Station</button>' +
+      '<button type="button" class="circle-btn sm" id="suNet">Network RTK</button>' +
+      '<button type="button" class="circle-btn sm" id="suCheck">Backsight / Check</button>' +
+      '<button type="button" class="circle-btn sm" id="suRover">Rover session</button>' +
+      "</div><h3>Today</h3><div class=\"jobs-list\" id=\"setupList\">" + listHtml + "</div>";
+    $("ovFoot").innerHTML = "";
+    $("suGnss").onclick = function () { fromPicker(openSetupPicker, function () { openGnss(); }); };
+    $("suTs").onclick = function () { fromPicker(openSetupPicker, function () { openTs(); }); };
+    $("suNet").onclick = function () { fromPicker(openSetupPicker, function () { openNetwork(); }); };
+    $("suCheck").onclick = function () { fromPicker(openSetupPicker, function () { openBsCheck(); }); };
+    $("suRover").onclick = function () { fromPicker(openSetupPicker, function () { openCollection(); }); };
+    $("ovBody").querySelectorAll("[data-setup-id]").forEach(function (b) {
+      b.onclick = function () {
+        var ev = state.events.filter(function (e) { return e.id === b.getAttribute("data-setup-id"); })[0];
+        if (ev) fromPicker(openSetupPicker, function () { editSetupEvent(ev); });
+      };
+    });
+  }
+  function openNoteSketch() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    openOverlay("Note or sketch", "");
+    $("ovBody").innerHTML = '<div class="menu-grid"><button type="button" class="circle-btn" id="nsNote">Note</button><button type="button" class="circle-btn" id="nsSketch">Sketch</button></div>';
+    $("ovFoot").innerHTML = "";
+    $("nsNote").onclick = function () { fromPicker(openNoteSketch, function () { openEventEditor({ type: "note" }); }); };
+    $("nsSketch").onclick = function () { fromPicker(openNoteSketch, function () { openSketch(); }); };
+  }
+  var DAY_MENU = [
+    ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
+    ["dmPhotoReport", "Photo Report", function () { openPhotoReport("collect"); }],
+    ["dmStakePts", "Stake points (cut/fill)", function () { openStake(); }],
+    ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
+    ["dmDaily", "Daily Report", function () { fieldFrom = "collect"; showView("daily"); }],
+    ["dmControl", "Control", function () { fieldFrom = "collect"; toolsFrom = ""; showView("control"); }],
+    ["dmManhole", "Manhole Dips", function () { fieldFrom = "collect"; showView("manhole"); }],
+    ["dmNavigate", "Navigate", function () { openNavigate(); }],
+    ["dmTools", "Tools", function () { toolsFrom = "collect"; showView("tools"); }],
+    ["dmIO", "Imports & Exports", function () { ioFrom = "collect"; showView("io"); }],
+    ["dmReports", "Reports", function () { fieldFrom = "collect"; toolsFrom = ""; showView("reports"); }],
+    ["dmFinish", "Finish Day", function () { openFinishDay(); }]
+  ];
+  function openDayMenu() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    openOverlay("Day menu", (state && state.header && state.header.date) || "");
+    $("ovBody").innerHTML = '<div class="menu-grid menu-grid-3" id="dayMenuGrid">' + DAY_MENU.map(function (d) {
+      return '<button type="button" class="circle-btn sm' + (d[0] === "dmFinish" ? " finish" : "") + '" id="' + d[0] + '">' + esc(d[1]) + "</button>";
+    }).join("") + '</div><p class="hint">Field Book preview is the Preview button at the top of every screen.</p>';
+    $("ovFoot").innerHTML = "";
+    DAY_MENU.forEach(function (d) {
+      $(d[0]).onclick = function () {
+        var overlayTarget = d[0] === "dmStakePts" || d[0] === "dmNavigate" || d[0] === "dmFinish";
+        if (overlayTarget) { fromPicker(openDayMenu, d[2]); return; }
+        closeOverlay({ noReturn: true });
+        d[2]();
+      };
+    });
+  }
+  function renderDaySetupLine() {
+    var el = $("daySetupLine");
+    if (!el) return;
+    var list = todaysSetups().filter(function (e) { return e.type !== "bs_check"; });
+    if (!list.length) { el.textContent = "No setup yet today — tap Setup."; return; }
+    var last = list[list.length - 1];
+    el.textContent = "Current setup: " + typeLabel(last.type) + (eventPoint(last) ? " on " + eventPoint(last) : "") + (last.time ? " (" + last.time + ")" : "") + (list.length > 1 ? " \u00b7 " + list.length + " setups today" : "");
+  }
+
+  /* ---------- v50: Field notes Preview from any screen ---------- */
+  var previewReturn = null;
+  function latestDayAnywhere() {
+    var best = null;
+    jobsList.forEach(function (j) {
+      (daysByJob[j.id] || []).forEach(function (d) {
+        var key = String(d.updatedAt || d.createdAt || d.date || "");
+        if (!best || key > best.key) best = { jobId: j.id, dayId: d.id, key: key };
+      });
+    });
+    return best;
+  }
+  function openPreview() {
+    if (currentView === "fieldbook") { onBackButton(); return; }
+    var go = function () {
+      var parked = overlayIsOpen();
+      if (parked) $("overlay").classList.add("parked");
+      if (fabIsOpen()) closeFab({ fromBack: true });
+      previewReturn = { view: currentView, parked: parked, toolOpen: toolIsOpen() };
+      openFieldBook("preview");
+    };
+    if (activeJobId && activeDayId && state) { go(); return; }
+    var latest = latestDayAnywhere();
+    if (!latest) { toast("No field notes yet. Open or start a job, then start today."); return; }
+    openDay(latest.jobId, latest.dayId, { stay: true }).then(function () {
+      if (activeDayId) { toast("Showing the most recent day"); go(); }
+    });
+  }
+
   function startNewDay(job) {
     startOrContinueToday(job);
   }
   function renderCollectHub() {
     var job = findJob(activeJobId);
-    if ($("collectTitle")) $("collectTitle").textContent = "Collection";
+    if ($("collectTitle")) $("collectTitle").textContent = (state && state.header && state.header.date === todayISO()) ? "Today" : "Day";
     if ($("collectHint")) {
       var bits = [];
       if (job) bits.push(jobTitle(job));
       if (state && state.header && state.header.date) bits.push(state.header.date);
-      bits.push("Setups, sketches, notes, and the rest are on Day info & log.");
       $("collectHint").textContent = bits.join(" · ");
     }
+    renderDaySetupLine();
   }
   function openMeasurePoint(existing) {
     var ev = existing || null;
@@ -1331,6 +1542,7 @@
   function eventDetails(ev) {
     if (!ev) return "";
     if (ev.type === "gnss_base") return gnssSummary(ev) || "";
+    if (ev.type === "network_rtk") return networkSummary(ev) || "";
     if (ev.type === "ts_setup") return tsSummary(ev) || "";
     if (ev.type === "field_collection") return collectionSummary(ev);
     if (ev.type === "stake_point") return stakeSummary(ev);
@@ -1756,7 +1968,7 @@
     if (!bar) return;
     var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
     var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
-    var on = !!dayViews[currentView] && !overlayOpen && !!activeDayId;
+    var on = false; // v50: quick bar retired; logging lives on the Day screen
     bar.classList.toggle("hidden", !on);
     bar.hidden = !on;
     document.body.classList.toggle("has-quick", on);
@@ -1796,7 +2008,7 @@
   function updateFab() {
     var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
     var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
-    var on = !!dayViews[currentView] && !overlayOpen;
+    var on = false; // v50: Field Action retired; the Day screen and Day menu replace it
     if ($("btnFab")) $("btnFab").classList.toggle("hidden", !on);
     document.body.classList.toggle("has-fab", on);
     if (!on) closeFab();
@@ -1843,7 +2055,8 @@
   var recycleNavSlot = false;
 
   function overlayIsOpen() {
-    return !!($("overlay") && !$("overlay").classList.contains("hidden"));
+    var o = $("overlay");
+    return !!(o && !o.classList.contains("hidden") && !o.classList.contains("parked"));
   }
   function fabIsOpen() {
     var sheet = $("fabSheet");
@@ -1871,6 +2084,13 @@
     navDepth--;
     ignorePop++;
     try { history.back(); } catch (e) { ignorePop--; flushAfterPop(); }
+  }
+  function consumeNavN(n) {
+    n = Math.min(n, navDepth);
+    if (n <= 0) { flushAfterPop(); return; }
+    navDepth -= n;
+    ignorePop++;
+    try { history.go(-n); } catch (e) { ignorePop--; flushAfterPop(); }
   }
   function flushAfterPop() {
     var fns = afterPopQueue.splice(0);
@@ -1907,6 +2127,8 @@
   function syncBackButton() {
     var show = currentView !== "menu" || overlayIsOpen() || fabIsOpen();
     if ($("btnBack")) $("btnBack").classList.toggle("hidden", !show);
+    document.body.classList.toggle("has-back", !!show);
+    if ($("btnPreview")) $("btnPreview").classList.toggle("on", currentView === "fieldbook" && fieldbookFrom === "preview");
   }
   function callOverlayReturn(fn) {
     if (!fn) return;
@@ -1922,6 +2144,7 @@
     }
     var ret = overlayReturn;
     overlayReturn = null;
+    overlayReturnBackOnly = false;
     overlayDirty = false;
     closeOverlay({ fromBack: true });
     if (ret) callOverlayReturn(ret);
@@ -1968,6 +2191,7 @@
     if (currentView === "control" || currentView === "reports") {
       if (activeJobId && toolsFrom === "io") { showView("io", { fromBack: true }); return; }
     }
+    if (currentView === "io" && ioFrom === "collect" && activeDayId) { showView("collect", { fromBack: true }); return; }
     if ((currentView === "field" || currentView === "level" || currentView === "daily" || currentView === "manhole" || currentView === "control" || currentView === "reports") && fieldFrom === "collect") {
       showView("collect", { fromBack: true });
       return;
@@ -1997,8 +2221,8 @@
     if (name === "manhole") renderManholes();
     if (name === "field") { updateCrsStatus(); updatePointRangeDisplay(); fillControlDatalist(); writeCurrentPoint(); renderCollectionBar(); }
     if (name === "control") renderControl();
-    if (name === "tools") mountTools();
-    if (name === "maps") mountMaps();
+    if (name === "tools" && !opts.restore) mountTools();
+    if (name === "maps" && !opts.restore) mountMaps();
     if (name === "menu") updateMenuLine();
     if (name === "templates") { updateMenuLine(); renderTemplates(); }
     if (name === "open") { updateMenuLine(); renderJobs(); }
@@ -2008,6 +2232,7 @@
     if (name === "collect") renderCollectHub();
     if (name === "photoreport" || name === "fieldbook") updateMenuLine();
     if (name === "books") renderBooksShelf();
+    updateMenuLine();
     updateFab();
     if (opts.fromBack) {
       recycleNavSlot = false;
@@ -2229,7 +2454,11 @@
     guidedDraft = null;
     if (!(opts.fromBack || opts.discardReturn)) {
       // Save or programmatic close: if a previous menu should return, reopen it after consuming this layer.
-      if (ret && !opts.noReturn) {
+      if (ret && overlayReturnBackOnly && !opts.noReturn) {
+        overlayReturn = null;
+        overlayReturnBackOnly = false;
+        consumeNavN(2);
+      } else if (ret && !opts.noReturn) {
         overlayReturn = null;
         consumeNav(function () { callOverlayReturn(ret); });
       } else if (was && !opts.noConsume) {
@@ -2242,6 +2471,7 @@
     overlayDirty = false;
     updateFab();
     renderCollectionBar();
+    if (currentView === "collect") renderDaySetupLine();
     syncBackButton();
   }
   function openOverlay(title, step) {
@@ -2440,6 +2670,7 @@
     var found = EVENT_TYPES.filter(function (t) { return t.id === type; })[0];
     if (found) return found.label;
     if (type === "gnss_base") return "GNSS base setup";
+    if (type === "network_rtk") return "Network RTK setup";
     if (type === "ts_setup") return "Total station setup";
     if (type === "photo") return "Photo";
     if (type === "jxl") return "Imported from JXL";
@@ -2506,6 +2737,7 @@
       if (edit) edit.addEventListener("click", function () {
         if (!ev) return;
         if (ev.type === "gnss_base") openGnss(ev);
+        else if (ev.type === "network_rtk") openNetwork(ev);
         else if (ev.type === "ts_setup") openTs(ev);
         else if (ev.type === "photo") openPhoto(ev);
         else if (ev.type === "sketch") openSketch(ev);
@@ -5187,7 +5419,7 @@
       var pt = eventPoint(ev);
       if (pt) body += " &middot; Point " + esc(pt);
       if (ev.status) body += " &middot; " + esc(ev.status);
-      if (ev.type === "gnss_base" || ev.type === "field_collection" || ev.type === "stake_point") {
+      if (ev.type === "gnss_base" || ev.type === "network_rtk" || ev.type === "field_collection" || ev.type === "stake_point") {
         var det = eventDetails(ev);
         if (det) body += "<div>" + esc(det) + "</div>";
       }
@@ -5730,7 +5962,7 @@
         var href = photoHrefs && ev.filename ? photoHrefs[ev.filename] : "";
         if (href) desc += "<br/><img src=\"" + href + "\" width=\"240\">";
         photos.push(kmlPlacemark(eventPoint(ev) || ev.filename || "Photo", desc, ll, "st-photo"));
-      } else if (ev.type === "gnss_base" || ev.type === "ts_setup") {
+      } else if (ev.type === "gnss_base" || ev.type === "ts_setup" || ev.type === "network_rtk") {
         setups.push(kmlPlacemark(eventPoint(ev) || eventLabel(ev), desc, ll, "st-setup"));
       } else {
         points.push(kmlPlacemark(eventPoint(ev) || eventLabel(ev), desc, ll, "st-point"));
@@ -9486,6 +9718,12 @@
         }
         return;
       }
+      if (ev.type === "network_rtk") {
+        networkBookLines(ev).forEach(function (ln, i) {
+          items.push({ kind: "line", left: i === 0 ? (ev.time ? String(ev.time).slice(0, 5) : "") : "", right: ln });
+        });
+        return;
+      }
       if (ev.type === "photo") {
         var photoNotes = typeof baseUserNotes === "function" ? baseUserNotes(ev.notes) : String(ev.notes || "").trim();
         if (photoNotes) items.push({ kind: "line", left: left, right: photoNotes });
@@ -9925,6 +10163,15 @@
     revokeFieldBookUrls();
     hideFbPops();
     var dest;
+    if (fieldbookFrom === "preview" && previewReturn) {
+      var pr = previewReturn;
+      previewReturn = null;
+      fieldbookMode = "day";
+      showView(pr.view || "menu", Object.assign({}, opts || {}, { restore: true }));
+      if (pr.parked) { $("overlay").classList.remove("parked"); syncBackButton(); updateFab(); }
+      requestAnimationFrame(function () { window.scrollTo(0, fieldbookScrollY || 0); });
+      return;
+    }
     if (fieldbookFrom === "books" || fieldbookMode === "month") dest = "books";
     else if (fieldbookFrom === "reports") dest = "reports";
     else if (fieldbookFrom === "job") dest = "job";
@@ -10376,6 +10623,10 @@
     if ($("ioFieldBook")) $("ioFieldBook").addEventListener("click", function () { ioEnsureThen(function () { openFieldBook("io"); }); });
     if ($("ioExportZip")) $("ioExportZip").addEventListener("click", function () { ioEnsureThen(function () { openFinishDay(); }); });
     if ($("ioReports")) $("ioReports").addEventListener("click", function () { ioEnsureThen(function () { toolsFrom = "io"; showView("reports"); }); });
+    if ($("btnPreview")) $("btnPreview").addEventListener("click", openPreview);
+    if ($("btnDaySetup")) $("btnDaySetup").addEventListener("click", openSetupPicker);
+    if ($("btnDayNote")) $("btnDayNote").addEventListener("click", openNoteSketch);
+    if ($("btnDayMenu")) $("btnDayMenu").addEventListener("click", openDayMenu);
     if ($("btnMeasurePoint")) $("btnMeasurePoint").addEventListener("click", function () { openMeasurePoint(); });
     if ($("btnPointRange")) $("btnPointRange").addEventListener("click", function () { openPointRange(); });
     if ($("btnStakeout")) $("btnStakeout").addEventListener("click", function () { openStakeout(); });
@@ -10603,6 +10854,15 @@
         openUseTemplatePrompt: openUseTemplatePrompt,
         currentView: function () { return currentView; },
         goBack: onBackButton,
+        openPreview: openPreview,
+        openSetupPicker: openSetupPicker,
+        openNetwork: openNetwork,
+        openDayMenu: openDayMenu,
+        openNoteSketch: openNoteSketch,
+        fieldBookItems: function () { return fieldBookItems(); },
+        dayEvents: function () { return (state && state.events) || []; },
+        dayHeader: function () { return state && state.header; },
+        activeDay: function () { return activeDayId; },
         performBack: performBack,
         overlayIsOpen: overlayIsOpen,
         overlayDirty: function () { return overlayDirty; },

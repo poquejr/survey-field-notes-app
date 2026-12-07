@@ -16,7 +16,8 @@
   --warn-bg: #f8efd8;
   --safety: #8a4b12;
   --safety-bg: #f3e2c8;
-  --header-h: 56px;
+  --header-h: 68px;
+  --back-size: 56px;
   --radius: 10px;
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -1002,3 +1003,32 @@ body.has-quick .collect-stake { bottom: calc(76px + env(safe-area-inset-bottom, 
 .tool-bar #toolBack { display: none !important; }
 
 #overlay.hidden #ovClose { display: none !important; }
+
+/* v50 back circle (~1/4 the area of the Day-screen circles), Preview button, Day screen */
+.app-bar { padding-left: 8px; }
+.app-bar #btnBack.circle-icon-btn { width: calc(var(--back-size) + 4px); height: calc(var(--back-size) + 4px); }
+.app-bar #btnBack.circle-icon-btn::before { width: var(--back-size); height: var(--back-size); border-width: 2.5px; }
+.app-bar #btnBack svg { width: 26px; height: 26px; }
+body.has-back .wordmark { display: none; }
+.preview-btn {
+  flex: 0 0 auto; margin-left: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px; padding: 0 14px; border-radius: 999px;
+  border: 2px solid #e6c63f; background: #e6c63f; color: #1a1408;
+  font-size: 14px; font-weight: 800; letter-spacing: .01em;
+}
+.preview-btn.on { background: transparent; color: #e6c63f; }
+.preview-btn:active { transform: scale(.97); }
+.overlay.parked { display: none !important; }
+.day-grid { gap: 10px 14px; margin: 4px 0 6px; }
+.day-grid .circle-btn { max-width: 116px; font-size: 16px; }
+#btnDaySetup { border-width: 4px; }
+.collect-photo-row.menu-grid { grid-template-columns: 1fr 1fr; gap: 10px; margin: 2px 0 4px; }
+.collect-photo-row .circle-btn { max-width: 78px; font-size: 12px; }
+.day-setup-line { text-align: center; margin: 2px 0 6px; font-weight: 650; color: var(--ink-soft); }
+.circle-btn.finish { border-color: #8a4b12; color: #8a4b12; }
+#projectActions.menu-grid { margin-top: 18px; }
+.setup-row { cursor: pointer; }
+#setupGrid { margin-bottom: 10px; }
+.main-sheet { padding-top: 10px; }
+.main-grid { gap: 14px 16px; }

@@ -20,6 +20,7 @@
     <button type="button" class="circle-icon-btn hidden" id="btnBack" title="Back" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg></button>
     <div class="wordmark" id="productName">Field Notes</div>
     <div class="summary" id="headerSummary">New day</div>
+    <button type="button" class="preview-btn" id="btnPreview" title="Preview the field notes" aria-label="Preview the field notes"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" d="M4 5.5C4 4.7 4.7 4 5.5 4H11v16H5.5c-.8 0-1.5-.7-1.5-1.5v-13zM20 5.5c0-.8-.7-1.5-1.5-1.5H13v16h5.5c.8 0 1.5-.7 1.5-1.5v-13zM6.5 8h2.5M6.5 11h2.5M15 8h2.5M15 11h2.5"/></svg><span>Preview</span></button>
   </header>
 
   <main>
@@ -66,10 +67,9 @@
     </div>
     <div class="menu-grid" id="projectActions">
       <button type="button" class="circle-btn" id="btnStartToday" title="Start today’s field book">Start today</button>
-      <button type="button" class="circle-btn" id="btnJobDays">Days</button>
-      <button type="button" class="circle-btn" id="btnJobIO">Imports &amp; Exports</button>
-      <button type="button" class="circle-btn" id="btnJobTools">Tools</button>
+      <button type="button" class="circle-btn" id="btnJobDays" title="Past days and this job’s Field Books">Past days</button>
     </div>
+    <p class="hint" id="jobHubHint">Imports, exports, and tools are on the day’s menu once a day is open. Tools also work from the Main Sheet.</p>
   </section>
 
   <section id="view-days" class="view hidden">
@@ -108,32 +108,28 @@
   <section id="view-collect" class="view hidden">
     <div class="collect-screen">
       <div class="project-head collect-head">
-        <h2 id="collectTitle">Collection</h2>
-        <p class="hint" id="collectHint">Log what you measure. Photo, pole, and monument are here. Other day tools stay on Day info &amp; log.</p>
+        <h2 id="collectTitle">Today</h2>
+        <p class="hint" id="collectHint"></p>
       </div>
-      <div class="menu-grid" id="collectActions">
-        <button type="button" class="circle-btn" id="btnMeasurePoint" title="One point, its info, and an optional photo">Measure Point</button>
+      <div class="menu-grid day-grid" id="collectActions">
+        <button type="button" class="circle-btn" id="btnDaySetup" title="GNSS base, total station, network RTK, checks">Setup</button>
+        <button type="button" class="circle-btn" id="btnMeasurePoint" title="One point, its info, and an optional photo">Measure</button>
+        <button type="button" class="circle-btn" id="btnCollectPhoto">Photo</button>
+        <button type="button" class="circle-btn" id="btnDayNote" title="Note or sketch">Note / Sketch</button>
         <button type="button" class="circle-btn" id="btnPointRange" title="One TOPO POINTS line for a declared range">Point Range</button>
-        <button type="button" class="circle-btn" id="btnCollectFieldBook">Field Book</button>
-        <button type="button" class="circle-btn" id="btnCollectPhotoReport">Photo Report</button>
-        <button type="button" class="circle-btn" id="btnCollectDayInfo">Day info &amp; log</button>
+        <button type="button" class="circle-btn" id="btnDayMenu" title="Day info, reports, imports, tools, Finish Day">Day menu</button>
       </div>
-      <div class="menu-grid menu-grid-3 collect-photo-row" id="collectPhotoRow">
-        <button type="button" class="circle-btn sm" id="btnCollectPhoto">Photo</button>
+      <div class="menu-grid collect-photo-row" id="collectPhotoRow">
         <button type="button" class="circle-btn sm" id="btnPolePhoto">Pole Photo</button>
         <button type="button" class="circle-btn sm" id="btnMonumentPhoto">Monument Photo</button>
       </div>
-      <button type="button" class="hero collect-stake" id="btnStakeout">Stakeout<span class="sub">Code and values as entered</span></button>
+      <p class="hint day-setup-line" id="daySetupLine"></p>
+      <button type="button" class="hero collect-stake" id="btnStakeout">Stake<span class="sub">Code and values as entered</span></button>
     </div>
   </section>
 
   <section id="view-field" class="view hidden">
-    <div class="menu-grid menu-grid-3 day-topline">
-      <button type="button" class="circle-btn sm" id="btnFieldBook" title="Preview today's sheets">Field Book</button>
-      <button type="button" class="circle-btn sm" id="btnPhotoReport" title="8.5 × 11, four photos per sheet">Photo Report</button>
-      <button type="button" class="circle-btn sm" id="btnDayTools" title="Tools and Map Library">Tools</button>
-    </div>
-    <div class="card" id="daySetupCard">
+        <div class="card" id="daySetupCard">
       <div class="grid g2" id="headerDaily">
         <label class="fld span-row"><span>Job title</span><input id="projectTitle" type="text" placeholder="Job title"></label>
         <label class="fld"><span>Date</span><input id="date" type="date"></label>
