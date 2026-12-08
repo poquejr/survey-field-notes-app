@@ -1045,7 +1045,7 @@ body.has-back .wordmark { display: none; }
 .fb-col-small { font-size: 0.72em; letter-spacing: .01em; }
 .fb-side { position: absolute; right: 0; bottom: 2px; white-space: nowrap; }
 .fb-h100 { text-decoration-line: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; text-decoration-skip-ink: none; }
-.fb-setup-ico { position: absolute; left: calc(-1 * (var(--fb-ico-w, 46px) + 12px)); top: 2px; width: var(--fb-ico-w, 46px); color: var(--fb-ink, #1a1a1a); pointer-events: none; z-index: 1; }
+.fb-setup-ico { --fb-ico: calc(1.5 * var(--fb-row-h, 24px) - 3px); position: absolute; left: calc(-1 * (var(--fb-ico) + 12px)); top: 1px; width: var(--fb-ico); height: var(--fb-ico); color: var(--fb-ink, #1a1a1a); pointer-events: none; z-index: 1; }
 .fb-setup-ico svg { width: 100%; height: 100%; display: block; }
 
 /* v51 point selection dialog + Area figure */

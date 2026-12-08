@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 52;
+  var APP_VERSION = 53;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -6137,7 +6137,7 @@
     }
     openOverlay("Backsight / check", existing && !existing.__quick ? "Edit" : "New");
     var extra = (f.face1HA || f.orientationCorrection)
-      ? '<p class="hint">Imported circle data (as recorded): ' +
+      ? '<p class="hint">Circle data (as recorded): ' +
         [f.face1HA ? "F1 HA " + f.face1HA : "", f.face2HA ? "F2 HA " + f.face2HA : "", f.orientationCorrection ? "orient. " + f.orientationCorrection : ""].filter(Boolean).join(" · ") + "</p>"
       : "";
     var measuredPt = fbTxt(f.measuredPt || ch.measuredPt);
@@ -7038,7 +7038,9 @@
     for (k in obj) if (Object.prototype.hasOwnProperty.call(obj, k) && k.charAt(0) !== "_") c[k] = obj[k];
     return c;
   }
-  function drawGuyEnd(ctx, x, y, size, angle, style) {
+  /* v53: anchor guy end = open U (semicircle) opening toward the pole; the guy line runs into the opening and meets
+     the bottom of the U at (x, y). Stroke only. `dashed` = existing guy (dashed line and dashed U). */
+  function drawGuyEnd(ctx, x, y, size, angle, style, dashed) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle || 0);
@@ -7077,14 +7079,13 @@
       ctx.lineTo(-s * 0.15, s * 0.9);
       ctx.stroke();
     } else {
-      /* Quarter-circle cap: flat edge perpendicular to the line, line meets mid-chord. */
-      var a = s * 0.7;
+      /* Open U: local +x points away from the pole; tip of the U (closed side) is at the origin. */
+      var ur = s * 0.85;
+      if (dashed) ctx.setLineDash([Math.max(2, s * 0.22), Math.max(2, s * 0.17)]);
       ctx.beginPath();
-      ctx.moveTo(0, -a);
-      ctx.arc(-a, 0, a * Math.SQRT2, -Math.PI / 4, Math.PI / 4, false);
-      ctx.closePath();
-      ctx.fill();
+      ctx.arc(-ur, 0, ur, -Math.PI / 2, Math.PI / 2, false);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
     ctx.restore();
   }
@@ -7151,11 +7152,18 @@
       }
       sketchSetStroke(ctx, !!obj.dashed, lw);
       ctx.beginPath();
-      ctx.moveTo(obj.x1, obj.y1);
+      /* v53: a guy from a new (open) pole starts at the bottom edge of the circle, not through it */
+      var sIn = obj.type === "guy" ? (Number(obj.startInset) || 0) : 0;
+      ctx.moveTo(obj.x1 + Math.cos(ang) * sIn, obj.y1 + Math.sin(ang) * sIn);
       ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (obj.type === "guy") drawGuyEnd(ctx, obj.x2, obj.y2, asize, ang, obj.guyStyle || "anchor");
+      if (obj.type === "guy") {
+        var gst = obj.guyStyle || "anchor";
+        if (gst !== "head" && gst !== "arm" && gst !== "brace") gst = "anchor";
+        /* the end shape takes the sketch ink like the line; anchor U follows the line's dashed state */
+        drawGuyEnd(ctx, obj.x2, obj.y2, asize, ang, gst, !!obj.dashed && gst === "anchor");
+      }
       return;
     }
     if (obj.type === "circle") {
@@ -7185,7 +7193,8 @@
   function sketchLegendItems() {
     var items = SKETCH_SYMBOLS.map(function (s) { return { kind: s.id, label: s.label, type: "symbol" }; });
     SKETCH_GUY_STYLES.forEach(function (g) {
-      items.push({ kind: "guy:" + g.id, label: g.label, type: "guy", style: g.id });
+      items.push({ kind: "guy:" + g.id, label: g.id === "anchor" ? "Anchor guy (new)" : g.label, type: "guy", style: g.id });
+      if (g.id === "anchor") items.push({ kind: "guy:anchor:existing", label: "Anchor guy (existing)", type: "guy", style: "anchor", dashed: true });
     });
     items.push({ kind: "removed", label: "To be removed", type: "removed" });
     items.push({ kind: "lineSolid", label: "Line (solid)", type: "line", dashed: false });
@@ -7225,13 +7234,13 @@
       var cx = x + 8 + c * cellW + 12;
       var cy = top + r * rowH + 10;
       if (it.type === "guy") {
-        sketchSetStroke(ctx, false, 1.2);
+        sketchSetStroke(ctx, !!it.dashed, 1.2);
         ctx.beginPath();
         ctx.moveTo(cx - 14, cy);
-        ctx.lineTo(cx + 1, cy);
+        ctx.lineTo(cx + 5, cy);
         ctx.stroke();
         ctx.setLineDash([]);
-        drawGuyEnd(ctx, cx + 7, cy, 8, 0, it.style);
+        drawGuyEnd(ctx, cx + (it.style === "anchor" ? 5 : 7), cy, 8, 0, it.style, !!it.dashed && it.style === "anchor");
       } else if (it.type === "removed") {
         drawSketchSymbol(ctx, "poleExist", cx, cy, 8, "");
         drawRemovedMark(ctx, cx, cy, 8);
@@ -7427,11 +7436,13 @@
       g.strokeStyle = "#111";
       g.lineWidth = Math.max(1.2, size * 0.04);
       g.lineCap = "round";
+      var thStyle = kind.slice(4);
+      var thEnd = thStyle === "anchor" ? 0.8 : 0.62;
       g.beginPath();
-      g.moveTo(size * 0.12, size * 0.5);
-      g.lineTo(size * 0.52, size * 0.5);
+      g.moveTo(size * 0.1, size * 0.5);
+      g.lineTo(size * (thStyle === "anchor" ? thEnd : 0.52), size * 0.5);
       g.stroke();
-      drawGuyEnd(g, size * 0.62, size * 0.5, size * 0.26, 0, kind.slice(4));
+      drawGuyEnd(g, size * thEnd, size * 0.5, size * (thStyle === "anchor" ? 0.3 : 0.26), 0, thStyle);
     } else {
       var scale = size * 0.32;
       var ox = 0, oy = 0;
@@ -7483,7 +7494,7 @@
     toolsHtml += '<div class="sk-style" id="skStyle">' +
       '<button type="button" class="btn sk-tool" data-skstyle="solid">Solid</button>' +
       '<button type="button" class="btn sk-tool" data-skstyle="dashed">Dashed</button>' +
-      '<span class="hint" style="margin:0">Applies to Line and Circle</span>' +
+      '<span class="hint" style="margin:0">Applies to Line, Circle and Guy. A guy from an existing pole draws dashed unless you pick Solid.</span>' +
       '<button type="button" class="btn sk-tool" id="skRemoved" title="Mark the next point symbol to be removed">To be removed</button></div>';
     toolsHtml += '<div class="sk-style sk-guy-styles hidden" id="skGuyBar">' +
       SKETCH_GUY_STYLES.map(function (g) {
@@ -7555,6 +7566,7 @@
     var baseImage = null;
     var tool = "select";
     var dashed = false;
+    var dashedTouched = false; /* v53: crew tapped Solid/Dashed; overrides the automatic dashed guy from an existing pole */
     var guyStyle = "anchor";
     var markRemoved = false;
     var selected = null;
@@ -7705,6 +7717,7 @@
       sketchRemember(id);
       if (it.tool === "guy") {
         guyStyle = it.style || "anchor";
+        dashedTouched = false; setDashed(false, true);
         setTool("guy");
       } else {
         setTool("symbol", it.id);
@@ -7759,8 +7772,9 @@
       syncModeUi();
       if (typeof redraw === "function") redraw();
     }
-    function setDashed(on) {
+    function setDashed(on, auto) {
       dashed = !!on;
+      if (!auto) dashedTouched = true;
       document.querySelectorAll("[data-skstyle]").forEach(function (b) {
         b.classList.toggle("on", (b.getAttribute("data-skstyle") === "dashed") === dashed);
       });
@@ -8687,7 +8701,11 @@
       else if (tool === "guy") {
         var snap = nearestPole(p, 36);
         var start = snap ? { x: snap.x, y: snap.y } : p;
-        current = sized({ type: "guy", x1: start.x, y1: start.y, x2: p.x, y2: p.y, size: 18, guyStyle: guyStyle });
+        /* v53: dashed = existing guy. From an existing (filled) pole it draws dashed; from a new pole or anywhere else, solid.
+           The Solid/Dashed toggle overrides once the crew has tapped it. */
+        var guyDash = dashedTouched ? dashed : !!(guyStyle === "anchor" && snap && snap.kind === "poleExist");
+        current = sized({ type: "guy", x1: start.x, y1: start.y, x2: p.x, y2: p.y, size: 18, guyStyle: guyStyle, dashed: guyDash });
+        if (snap && snap.kind === "poleNew") current.startInset = Math.round((snap.size || 18) * 0.85 * 10) / 10;
       }
       else if (tool === "circle") current = sized({ type: "circle", x: p.x, y: p.y, r: 0, dashed: dashed });
       else if (tool === "text") {
@@ -8981,6 +8999,7 @@
       var b = e.target.closest("[data-guystyle]");
       if (!b) return;
       guyStyle = b.getAttribute("data-guystyle") || "anchor";
+      dashedTouched = false; setDashed(false, true);
       sketchRemember("guy:" + guyStyle);
       setTool("guy");
       renderSketchPicker();
@@ -9091,7 +9110,7 @@
     }
     renderSketchPicker();
     setTool("select");
-    setDashed(false);
+    setDashed(false, true);
     updateSizeButtons();
     if (window.__fnTest) {
       window.__fnTest.setSketchLayout = function (mode) { layoutMode = mode || "auto"; redraw(); };
@@ -10027,8 +10046,9 @@
       return { left: "", right: fbTxt(l.text), side: fbTxt(l.side) };
     });
     if (!rows.length) return [];
+    /* v53: the icon (setups only) is 1.5 ruled lines tall; a one-line block gets a blank second line so it never sits over the next entry */
+    if (rows.length < 2) rows.push({ left: "", right: "", side: "" });
     rows[0].icon = icon;
-    rows[0].iconRows = rows.length;
     return rows;
   }
   function withFt(v) {

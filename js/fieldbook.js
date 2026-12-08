@@ -420,9 +420,8 @@
   /* v51: rich Field Book rows (setup blocks, check shots).
      Positions are fractions of the description column (0 = gutter line, 1 = right page edge). */
   var FB_DELTA_COLS = [0.06, 0.36, 0.66];
-  var FB_ICON_W = 46;
-  function rowHasRich(r) {
-    return !!(r && (r.icon || r.side || r.cols));
+    function rowHasRich(r) {
+    return !!(r && ((r.icon && FB_ICON_KINDS[r.icon]) || r.side || r.cols));
   }
   function hundredthsHtml(text) {
     var t = String(text == null ? "" : text);
@@ -451,30 +450,37 @@
     ctx.stroke();
     ctx.restore();
   }
+  /* v53: setup icons are small line drawings no taller than 1.5 ruled lines, same size for TS and GNSS.
+     Box = FB_ICON_ROWS rows tall (minus a hair) and as wide as tall; drawn in a unit square. */
+  var FB_ICON_ROWS = 1.5;
+  var FB_ICON_KINDS = { ts: 1, gnss: 1 };
+  function fbIconSize(rowH) { return Math.max(18, FB_ICON_ROWS * rowH - 3); }
   /* Hand-drawn-style instrument (TS) or GNSS antenna on a tripod: light ink strokes. */
   function drawSetupIcon(ctx, kind, x, y, w, h, ink) {
+    if (!FB_ICON_KINDS[kind]) return;
     ctx.save();
     ctx.strokeStyle = ink || "#1a1a1a";
     ctx.fillStyle = ink || "#1a1a1a";
-    ctx.lineWidth = Math.max(0.9, w * 0.028);
+    ctx.lineWidth = Math.max(1, Math.min(w, h) * 0.06);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     var cx = x + w / 2;
-    var headTop = y + h * 0.04;
-    var headBot = y + h * (kind === "gnss" ? 0.22 : 0.40);
+    var plateY = y + h * 0.5;
+    var footY = y + h * 0.97;
     if (kind === "gnss") {
-      /* flat antenna disc with a small dome */
+      /* wide flat oval antenna on a short neck, three tripod legs (Gabriel's sketch) */
       ctx.beginPath();
-      ctx.moveTo(x + w * 0.18, headBot);
-      ctx.quadraticCurveTo(cx, headTop - h * 0.02, x + w * 0.82, headBot);
-      ctx.closePath();
+      if (ctx.ellipse) ctx.ellipse(cx, y + h * 0.17, w * 0.44, h * 0.1, 0, 0, Math.PI * 2);
+      else { ctx.moveTo(x + w * 0.06, y + h * 0.17); ctx.lineTo(x + w * 0.94, y + h * 0.17); }
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(x + w * 0.12, headBot);
-      ctx.lineTo(x + w * 0.88, headBot);
+      ctx.moveTo(cx, y + h * 0.27);
+      ctx.lineTo(cx, plateY);
       ctx.stroke();
     } else {
-      /* total station: telescope on standards */
+      /* total station: telescope on standards (the established drawing, now at the shared size) */
+      var headTop = y + h * 0.04;
+      var headBot = y + h * 0.40;
       var bx = x + w * 0.22, bw = w * 0.56, by = headTop + h * 0.06, bh = headBot - by;
       ctx.strokeRect(bx, by, bw, bh);
       ctx.beginPath();
@@ -484,40 +490,33 @@
       ctx.beginPath();
       ctx.arc(cx, by + bh * 0.42, bh * 0.2, 0, Math.PI * 2);
       ctx.stroke();
-    }
-    /* tribrach / plate */
-    var plateY = y + h * 0.44;
-    ctx.beginPath();
-    ctx.moveTo(x + w * 0.26, plateY);
-    ctx.lineTo(x + w * 0.74, plateY);
-    ctx.stroke();
-    if (headBot < plateY) {
       ctx.beginPath();
+      ctx.moveTo(x + w * 0.26, plateY);
+      ctx.lineTo(x + w * 0.74, plateY);
       ctx.moveTo(cx, headBot);
       ctx.lineTo(cx, plateY);
       ctx.stroke();
     }
     /* tripod legs */
-    var footY = y + h * 0.97;
-    [[0.08, 0], [0.92, 0], [0.56, 0]].forEach(function (f, i) {
+    [[0.1, 0], [0.9, 0], [0.5, 0]].forEach(function (f, i) {
       ctx.beginPath();
-      ctx.moveTo(cx + (i === 0 ? -w * 0.12 : i === 1 ? w * 0.12 : w * 0.02), plateY);
-      ctx.lineTo(x + w * f[0], footY - (i === 2 ? h * 0.06 : 0));
+      ctx.moveTo(cx + (i === 0 ? -w * 0.1 : i === 1 ? w * 0.1 : 0), plateY);
+      ctx.lineTo(x + w * f[0], footY - (i === 2 ? h * 0.04 : 0));
       ctx.stroke();
     });
     ctx.restore();
   }
   function setupIconSvg(kind) {
+    if (!FB_ICON_KINDS[kind]) return "";
     var body;
     if (kind === "gnss") {
-      body = '<path d="M9 13 Q23 1 37 13 Z"/><path d="M5 13 H41"/>';
+      body = '<ellipse cx="24" cy="8.2" rx="21" ry="4.8"/><path d="M24 13 V24"/>';
     } else {
-      body = '<rect x="11" y="5" width="24" height="18"/><path d="M6 12 H40"/><circle cx="23" cy="12" r="3.4"/>';
+      body = '<rect x="10.5" y="3.4" width="27" height="15.4"/><path d="M6.7 9.9 H41.3"/><circle cx="24" cy="9.9" r="3.1"/><path d="M12.5 24 H35.5"/><path d="M24 19.2 V24"/>';
     }
-    return '<svg viewBox="0 0 46 62" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
-      '<g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' +
-      body + '<path d="M12 26 H34"/><path d="M23 23 V26"/>' +
-      '<path d="M17 26 L4 60"/><path d="M29 26 L42 60"/><path d="M24 26 L26 56"/>' +
+    return '<svg viewBox="0 0 48 48" preserveAspectRatio="xMidYMid meet" aria-hidden="true">' +
+      '<g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+      body + '<path d="M19.2 24 L4.8 46.5"/><path d="M28.8 24 L43.2 46.5"/><path d="M24 24 L24 44.6"/>' +
       "</g></svg>";
   }
 
@@ -579,12 +578,10 @@
   function richRowHtml(r) {
     var cls = "fb-row fb-rich" + (r.indent ? " fb-indent" : "") + (r.small ? " fb-small" : "");
     var html = '<div class="' + cls + '">';
-    var leftStyle = r.icon ? ' style="padding-left:calc(' + (FB_ICON_W + 4) + ' * var(--fb-u, 1px))"' : "";
-    html += '<span class="fb-left"' + leftStyle + ">" + escapeHtml(r.left || "") + "</span>";
+    html += '<span class="fb-left">' + escapeHtml(r.left || "") + "</span>";
     var right = '<span class="fb-right">';
-    if (r.icon) {
-      var span = Math.max(1, Number(r.iconRows) || 1);
-      right += '<span class="fb-setup-ico" style="height:calc(' + span + ' * var(--fb-row-h, 24px) - 3px)">' + setupIconSvg(r.icon) + "</span>";
+    if (r.icon && FB_ICON_KINDS[r.icon]) {
+      right += '<span class="fb-setup-ico">' + setupIconSvg(r.icon) + "</span>";
     }
     if (Array.isArray(r.cols)) {
       r.cols.forEach(function (c, i) {
@@ -757,15 +754,15 @@
         ctx.textAlign = "left";
         var baseFont = geo.rowFont || 17;
         inkFont(row.small ? baseFont * 0.78 : baseFont);
-        var leftX = geo.pad * s + 2 * s + (row.icon ? (FB_ICON_W + 4) * s : 0);
+        var leftX = geo.pad * s + 2 * s;
         if (row.left) ctx.fillText(row.left, leftX, y);
         var descX = gutterX + 8 * s;
         var descRight = W - geo.pad * s - 6 * s;
         var descW = descRight - descX;
-        if (row.icon) {
-          var span = Math.max(1, Number(row.iconRows) || 1);
+        if (row.icon && FB_ICON_KINDS[row.icon]) {
+          var icoSz = fbIconSize(geo.rowH) * s;
           var rowTop = headBottom + ri * geo.rowH * s;
-          drawSetupIcon(ctx, row.icon, geo.pad * s + 4 * s, rowTop + 2 * s, FB_ICON_W * s, span * geo.rowH * s - 4 * s, ctx.fillStyle);
+          drawSetupIcon(ctx, row.icon, descX - icoSz - 12 * s, rowTop + 1 * s, icoSz, icoSz, ctx.fillStyle);
         }
         if (Array.isArray(row.cols)) {
           row.cols.forEach(function (c, i) {
