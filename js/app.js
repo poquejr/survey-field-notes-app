@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 51;
+  var APP_VERSION = 52;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1030,7 +1030,7 @@
     NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) parts.push(NET_BOOK[d[0]] + " " + nv(f[d[0]])); });
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      parts.push("Check " + [nv(c.pt), nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "dZ " + nv(c.dZ) : ""].filter(Boolean).join(" "));
+      parts.push("Check " + [nv(c.pt), nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "V " + verticalCFText(c.dZ, "", "", false) : ""].filter(Boolean).join(" "));
     }
     return parts.join(" \u00b7 ");
   }
@@ -1040,7 +1040,7 @@
     NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) out.push(NET_BOOK[d[0]] + " = " + nv(f[d[0]])); });
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      out.push([nv(c.pt) ? "CHK/" + nv(c.pt) : "CHK", nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "dZ " + nv(c.dZ) : ""].filter(Boolean).join("  "));
+      out.push([nv(c.pt) ? "CHK/" + nv(c.pt) : "CHK", nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "V " + verticalCFText(c.dZ, "", "", false) : ""].filter(Boolean).join("  "));
     }
     if (nv(ev.notes)) out.push(nv(ev.notes));
     return out;
@@ -1060,9 +1060,9 @@
     });
     html += '</div><h3 style="margin-top:12px">Check shot on a known point</h3><div class="grid g2">' +
       fieldHtml("nChkPt", "Known point", c.pt, { list: "ctrlList", ph: "Point number" }) +
-      fieldHtml("nChkDN", "\u0394N", c.dN, { ph: "e.g. 0.012" }) +
-      fieldHtml("nChkDE", "\u0394E", c.dE, { ph: "e.g. -0.008" }) +
-      fieldHtml("nChkDZ", "\u0394Z", c.dZ, { ph: "e.g. 0.021" }) +
+      fieldHtml("nChkDN", "\u0394N (known \u2212 measured)", c.dN, { ph: "e.g. 0.012" }) +
+      fieldHtml("nChkDE", "\u0394E (known \u2212 measured)", c.dE, { ph: "e.g. -0.008" }) +
+      fieldHtml("nChkDZ", "V. dist (known \u2212 measured)", c.dZ, { ph: "+ = F (fill), \u2212 = C (cut)" }) +
       "</div>" +
       '<div class="grid g2" style="margin-top:8px">' +
       fieldHtml("nConn", "Login / connection notes (stays on this phone; not printed; no passwords)", f.connNotes, { span: true, type: "textarea" }) +
@@ -2976,7 +2976,7 @@
       return "<tr><th>" + label + "</th>" +
         '<td><input id="r' + key + 'Res" type="text" data-len="3" autocapitalize="off" spellcheck="false" value="' + esc(r.residual || "") + '" placeholder="e.g. -0.012" autocomplete="off"></td></tr>';
     }
-    return '<h2>Residuals</h2><p class="hint">Signed residuals (for example -0.012). Nothing is calculated or filled in.</p>' +
+    return '<h2>Backsight residuals</h2><p class="hint">Known \u2212 measured, signed (for example -0.012). Printed as \u0394H. DIST / \u0394V. DIST beside the backsight. Nothing is calculated or filled in.</p>' +
       '<table class="resid-table"><thead><tr><th></th><th>Residual</th></tr></thead><tbody>' +
       row("horizontal", "Horizontal") + row("vertical", "Vertical") +
       "</tbody></table>";
@@ -5550,10 +5550,10 @@
         else if (ev.check) {
           var c = ev.check;
           var bits = [];
-          if (c.hdObs || c.hdRec) bits.push("HD " + fmtRes(residual(c.hdObs, c.hdRec)));
-          if (c.elevObs || c.elevRec) bits.push("dZ " + fmtRes(residual(c.elevObs, c.elevRec)));
-          if (c.nObs || c.nRec) bits.push("dN " + fmtRes(residual(c.nObs, c.nRec)));
-          if (c.eObs || c.eRec) bits.push("dE " + fmtRes(residual(c.eObs, c.eRec)));
+          if (c.hdObs || c.hdRec) bits.push("HD " + fmtRes(knownMinusMeasured(c.hdObs, c.hdRec)));
+          if (c.elevObs || c.elevRec) bits.push("V " + (verticalCFText("", c.elevObs, c.elevRec, false) || "\u2014"));
+          if (c.nObs || c.nRec) bits.push("dN " + fmtRes(knownMinusMeasured(c.nObs, c.nRec)));
+          if (c.eObs || c.eRec) bits.push("dE " + fmtRes(knownMinusMeasured(c.eObs, c.eRec)));
           if (bits.length) body += "<div>Previously saved check: " + esc(bits.join(", ")) + "</div>";
         }
       }
@@ -5582,7 +5582,7 @@
       }
     });
     var body = '<div class="hdr">' + printLogoHtml() + "<div><h1>Control Check Report</h1></div></div>" + headerMetaHtml();
-    body += "<table><thead><tr><th>Kind</th><th>Point</th><th>dN</th><th>dE</th><th>dZ</th><th>HD res</th><th>Tol</th><th>Status</th></tr></thead><tbody>";
+    body += "<table><thead><tr><th>Kind</th><th>Point</th><th>\u0394N (known \u2212 meas.)</th><th>\u0394E</th><th>V (C=/F=)</th><th>\u0394HD</th><th>Tol</th><th>Status</th></tr></thead><tbody>";
     if (!rows.length) body += '<tr><td colspan="8">No measured checks have been logged against control.</td></tr>';
     rows.forEach(function (r) {
       var c = r.ch;
@@ -5591,9 +5591,10 @@
           esc(residualsSummary(r.residuals) || "No residuals entered") + "</td></tr>";
         return;
       }
+      var rd = checkShotDeltas(c);
       body += "<tr><td>" + esc(r.kind) + "</td><td>" + esc(c.pt || eventPoint(r.ev)) + "</td><td>" +
-        esc(fmtRes(residual(c.nObs, c.nRec))) + "</td><td>" + esc(fmtRes(residual(c.eObs, c.eRec))) + "</td><td>" +
-        esc(fmtRes(residual(c.elevObs, c.elevRec))) + "</td><td>" + esc(fmtRes(residual(c.hdObs, c.hdRec))) + "</td><td>" +
+        esc(rd.dN || "\u2014") + "</td><td>" + esc(rd.dE || "\u2014") + "</td><td>" +
+        esc(rd.dV || "\u2014") + "</td><td>" + esc(rd.dH || "\u2014") + "</td><td>" +
         esc(c.tol || "") + "</td><td>" + esc(checkStatus(c)) + "</td></tr>";
     });
     body += "</tbody></table>";
@@ -6144,10 +6145,10 @@
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("bMeasured", "Measured point (left column)", measuredPt, { ph: "Point number as measured" }) +
       fieldHtml("bPt", "Checked point (CHK / …)", ch.pt, { list: "ctrlList", ph: "Known point checked into" }) +
-      fieldHtml("bDN", "ΔNorth", ch.dN, { ph: "As entered, e.g. 0.012" }) +
-      fieldHtml("bDE", "ΔEast", ch.dE, { ph: "As entered, e.g. -0.008" }) +
-      fieldHtml("bDV", "V. dist / ΔZ", ch.dV, { ph: "As entered, e.g. -0.021 or C=0.021" }) +
-      fieldHtml("bDH", "ΔH. dist (optional)", ch.dH, { ph: "Optional" }) +
+      fieldHtml("bDN", "\u0394North (known \u2212 measured)", ch.dN, { ph: "e.g. 0.012" }) +
+      fieldHtml("bDE", "\u0394East (known \u2212 measured)", ch.dE, { ph: "e.g. -0.008" }) +
+      fieldHtml("bDV", "V. dist (known \u2212 measured)", ch.dV, { ph: "+ = F (fill), \u2212 = C (cut)" }) +
+      fieldHtml("bDH", "\u0394H. dist (optional)", ch.dH, { ph: "Known \u2212 measured" }) +
       "</div>" +
       '<details class="chk-more"' + (hasDetail ? " open" : "") + '><summary>More: time, occupied point, observed / record values</summary><div class="grid g2">' +
       fieldHtml("bTime", "Time", ev.time, { type: "time" }) +
@@ -6157,7 +6158,8 @@
       fieldHtml("bElO", "Elev observed", ch.elevObs) + fieldHtml("bElR", "Elev record", ch.elevRec) +
       fieldHtml("bNO", "N observed", ch.nObs) + fieldHtml("bNR", "N record", ch.nRec) +
       fieldHtml("bEO", "E observed", ch.eObs) + fieldHtml("bER", "E record", ch.eRec) +
-      "</div>" + extra + '<p class="hint" id="bRes"></p></details>' +
+      "</div>" + extra + '<p class="hint">Observed = measured, record = known. The residual shown is known \u2212 measured.</p><p class="hint" id="bRes"></p></details>' +
+      '<p class="hint chk-sign-hint">\u0394 = known \u2212 measured. Vertical prints as C= (cut, measured high) or F= (fill, measured low); typing C= or F= prints as typed.</p>' +
       fieldHtml("bNotes", "Notes", ev.notes, { span: true, type: "textarea" });
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="bSave">Save check</button>';
     function readCheck() {
@@ -6174,10 +6176,10 @@
     }
     function showRes() {
       var c = readCheck();
-      $("bRes").textContent = "HD " + fmtRes(residual(c.hdObs, c.hdRec)) +
-        " · dZ " + fmtRes(residual(c.elevObs, c.elevRec)) +
-        " · dN " + fmtRes(residual(c.nObs, c.nRec)) +
-        " · dE " + fmtRes(residual(c.eObs, c.eRec)) + " · " + checkStatus(c);
+      $("bRes").textContent = "Known \u2212 measured: \u0394N " + fmtRes(knownMinusMeasured(c.nObs, c.nRec)) +
+        " · \u0394E " + fmtRes(knownMinusMeasured(c.eObs, c.eRec)) +
+        " · V " + (verticalCFText("", c.elevObs, c.elevRec, false) || "\u2014") +
+        " · \u0394HD " + fmtRes(knownMinusMeasured(c.hdObs, c.hdRec)) + " · " + checkStatus(c);
     }
     ["bHdO","bHdR","bElO","bElR","bNO","bNR","bEO","bER","bTol"].forEach(function (id) {
       $(id).addEventListener("input", showRes);
@@ -9933,20 +9935,69 @@
   }
   /* v51 Field Book layouts in Gabriel's handwritten book style. Only entered / derived-from-entered values. */
   function fbTxt(v) { return String(v == null ? "" : v).trim(); }
-  function checkDeltaText(direct, obs, rec) {
+  /* v52: check-shot deltas print as known (design) − measured.
+     - Observed / record pairs: the app's residual is observed − record = measured − known, so it is flipped here
+       at display time (stored values are not changed).
+     - Typed Δ fields: entered as known − measured (the forms say so).
+     - Controller (JXL) stakeout GridDeltas and backsight polar deltas: stored design − measured, printed as-is. */
+  function knownMinusMeasured(obs, rec) {
+    var r = residual(obs, rec);
+    return r === null ? null : -r;
+  }
+  var DELTA_NUM_RE = /^\s*([+\-\u2212]?)\s*(\d*\.?\d+)\s*([A-Za-z'"]*)\s*$/;
+  function deltaDecimals(numText) {
+    var i = numText.indexOf(".");
+    return i < 0 ? 0 : numText.length - i - 1;
+  }
+  function deltaUnitSuffix(u) {
+    return u ? " " + u : "";
+  }
+  /* Signed horizontal delta as known − measured; keeps the decimals and unit suffix as entered. */
+  function signedDeltaText(direct, obs, rec, flip) {
     var d = fbTxt(direct);
-    if (d) return d;
+    if (d) {
+      if (!flip) return d;
+      var m = d.match(DELTA_NUM_RE);
+      if (!m) return d;
+      var neg = m[1] === "-" || m[1] === "\u2212";
+      var zero = /^0*\.?0*$/.test(m[2]);
+      var sign = zero ? (m[1] === "+" ? "+" : "") : (neg ? "+" : "-");
+      return sign + m[2] + deltaUnitSuffix(m[3]);
+    }
     var r = residual(obs, rec);
     if (r === null) return "";
-    return fmtRes(r);
+    return fmtRes(-r);
+  }
+  /* Vertical delta in C= / F= form: known − measured > 0 → F= (measured is low, fill), < 0 → C= (cut). */
+  function verticalCFText(direct, obs, rec, flip) {
+    var d = fbTxt(direct);
+    if (/^[cf]\s*=/i.test(d)) return d;   /* typed C= / F= prints exactly as typed */
+    var neg, mag, unit = "";
+    if (d) {
+      var m = d.match(DELTA_NUM_RE);
+      if (!m) return d;
+      neg = m[1] === "-" || m[1] === "\u2212";
+      mag = m[2]; unit = m[3];
+      if (flip) neg = !neg && !/^0*\.?0*$/.test(mag);
+    } else {
+      var r = knownMinusMeasured(obs, rec);
+      if (r === null) return "";
+      neg = r < 0;
+      mag = Math.abs(r).toFixed(3);
+    }
+    if (/^0*\.?0*$/.test(mag)) return mag + deltaUnitSuffix(unit);
+    return (neg ? "C=" : "F=") + mag + deltaUnitSuffix(unit);
+  }
+  function checkDeltaText(direct, obs, rec) {
+    return signedDeltaText(direct, obs, rec, false);
   }
   function checkShotDeltas(ch) {
     ch = ch || {};
     return {
-      dN: checkDeltaText(ch.dN, ch.nObs, ch.nRec),
-      dE: checkDeltaText(ch.dE, ch.eObs, ch.eRec),
-      dV: checkDeltaText(ch.dV != null && fbTxt(ch.dV) ? ch.dV : ch.dZ, ch.elevObs, ch.elevRec),
-      dH: checkDeltaText(ch.dH, ch.hdObs, ch.hdRec)
+      dN: signedDeltaText(ch.dN, ch.nObs, ch.nRec, false),
+      dE: signedDeltaText(ch.dE, ch.eObs, ch.eRec, false),
+      dV: verticalCFText(ch.dV != null && fbTxt(ch.dV) ? ch.dV : ch.dZ, ch.elevObs, ch.elevRec, false),
+      dH: signedDeltaText(ch.dH, ch.hdObs, ch.hdRec, false)
     };
   }
   function checkShotRows(measuredPt, checkedPt, deltas, extraNotes) {
@@ -10031,7 +10082,7 @@
     var rows = setupBlockRows("gnss", lines);
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      rows = rows.concat(checkShotRows("", c.pt, { dN: nv(c.dN), dE: nv(c.dE), dV: nv(c.dZ), dH: "" }, ""));
+      rows = rows.concat(checkShotRows("", c.pt, checkShotDeltas({ dN: c.dN, dE: c.dE, dV: c.dZ }), ""));
     }
     String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
       if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
