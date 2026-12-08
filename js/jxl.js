@@ -13,6 +13,16 @@
     if (!n) return "";
     return (n.textContent || "").trim();
   }
+  function childText(el, childName, grandName) {
+    if (!el) return "";
+    var kids = el.children || [];
+    for (var i = 0; i < kids.length; i++) {
+      if (kids[i].tagName !== childName) continue;
+      var g = kids[i].children || [];
+      for (var j = 0; j < g.length; j++) if (g[j].tagName === grandName) return (g[j].textContent || "").trim();
+    }
+    return "";
+  }
   function attr(el, name) {
     return el && el.getAttribute ? (el.getAttribute(name) || "") : "";
   }
@@ -135,7 +145,7 @@
           pushEvent("ts_setup", ts, {
             occ: rec.stationName,
             hi1: rec.theodoliteHeight,
-            hiMethod: rec.rawTheodoliteHeight,
+            hiMethod: childText(node, "RawTheodoliteHeight", "MeasurementMethod"),
             stationType: rec.stationType,
             instMake: inst.model || inst.type || "",
             instSN: inst.serial || "",
@@ -206,6 +216,25 @@
             importedFrom: "JXL"
           };
           points.push(pt);
+          /* v51: target (rod) height used for this observation, and stored backsight / stakeout deltas as recorded */
+          var tgt = targets[text(node, "TargetID")];
+          if (tgt && tgt.targetHeight) pt.targetHeight = tgt.targetHeight;
+          var polar = first(node, "ObservationPolarDeltas");
+          if (polar) {
+            pt.polarHD = text(polar, "HorizontalDistance");
+            pt.polarVD = text(polar, "VerticalDistance");
+          }
+          var stk = first(node, "Stakeout");
+          if (stk) {
+            var design = first(stk, "PointDesign");
+            if (design) pt.designPt = text(design, "Name");
+            var gd = first(stk, "GridDeltas");
+            if (gd) {
+              pt.stkDN = text(gd, "DeltaNorth");
+              pt.stkDE = text(gd, "DeltaEast");
+              pt.stkDZ = text(gd, "DeltaElevation");
+            }
+          }
           var cls = (pt.classification || "").toLowerCase();
           var type = "point_log";
           if (cls === "backsight" || cls === "check") type = "bs_check";

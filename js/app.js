@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 50;
+  var APP_VERSION = 51;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1092,7 +1092,7 @@
   var SETUP_TYPES = { gnss_base: 1, ts_setup: 1, network_rtk: 1, bs_check: 1, field_collection: 1 };
   function todaysSetups() {
     return ((state && state.events) || []).filter(function (e) { return SETUP_TYPES[e.type]; })
-      .sort(function (a, b) { return String(eventTime(a)).localeCompare(String(eventTime(b))); });
+      .sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
   }
   function editSetupEvent(ev) {
     if (ev.type === "gnss_base") openGnss(ev);
@@ -1150,7 +1150,6 @@
     ["dmStakePts", "Stake points (cut/fill)", function () { openStake(); }],
     ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
     ["dmDaily", "Daily Report", function () { fieldFrom = "collect"; showView("daily"); }],
-    ["dmControl", "Control", function () { fieldFrom = "collect"; toolsFrom = ""; showView("control"); }],
     ["dmManhole", "Manhole Dips", function () { fieldFrom = "collect"; showView("manhole"); }],
     ["dmNavigate", "Navigate", function () { openNavigate(); }],
     ["dmTools", "Tools", function () { toolsFrom = "collect"; showView("tools"); }],
@@ -1236,7 +1235,7 @@
       fieldHtml("mpPt", "Point number", ev ? ev.pointNo : last, { ph: "Required", list: "ctrlList" }) +
       fieldHtml("mpCode", "Code / description", f.code || ev && ev.code || f.description || "", { ph: "As entered", span: true }) +
       fieldHtml("mpNotes", "Notes", ev ? ev.notes : "", { span: true, type: "textarea" }) +
-      "</div>";
+      "</div>" + (ev ? "" : '<p class="mp-range-link"><button type="button" class="link-btn" id="mpRangeLink">Log a point range instead</button></p>');
     $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpSavePhoto">Log and take picture</button><button type="button" class="btn btn-primary" id="mpSave">Log point</button>';
     function saveMeasure(thenPhoto) {
       var pt = String(($("mpPt") && $("mpPt").value) || "").trim();
@@ -1258,6 +1257,7 @@
     }
     $("mpSave").onclick = function () { saveMeasure(false); };
     $("mpSavePhoto").onclick = function () { saveMeasure(true); };
+    if ($("mpRangeLink")) $("mpRangeLink").onclick = function () { openPointRange(); };
   }
   function openPointRange(existing) {
     var ev = existing || null;
@@ -2275,7 +2275,7 @@
     var ok = FNCrs.isComplete(crsObj());
     var el = $("crsStatus");
     if (el) { el.textContent = ok ? "Complete" : "Required"; el.className = "badge " + (ok ? "pass" : "incomplete"); }
-    if ($("crsFromJxl")) $("crsFromJxl").textContent = state.header.crsFromJxl || "";
+    if ($("crsFromJxl")) { $("crsFromJxl").textContent = ""; $("crsFromJxl").classList.add("hidden"); }
   }
   function fillCrsOptions() {
     var sel = $("crsZone");
@@ -2651,11 +2651,19 @@
     }
     var skip = skipEventId || "";
     var hits = collectPointEntries().filter(function (e) {
-      return e.point.toLowerCase() === key.toLowerCase() && e.eventId !== skip;
+      if (e.point.toLowerCase() !== key.toLowerCase() || e.eventId === skip) return false;
+      /* v51: a point also sitting in the day's point list is not a duplicate entry of itself */
+      if (e.source === "imported" && skip) {
+        var self = (state.events || []).filter(function (ev) { return ev.id === skip; })[0];
+        if (self && eventPoint(self).toLowerCase() === key.toLowerCase()) return false;
+      }
+      return true;
     });
     if (hits.length) {
       result.duplicate = true;
-      result.messages.push("Point " + key + " already exists (" + hits[0].source + ").");
+      var srcLab = String(hits[0].source || "");
+      if (/^imported/i.test(srcLab)) srcLab = "point list";
+      result.messages.push("Point " + key + " already exists" + (srcLab ? " (" + srcLab + ")" : "") + ".");
     }
     return result;
   }
@@ -2673,7 +2681,7 @@
     if (type === "network_rtk") return "Network RTK setup";
     if (type === "ts_setup") return "Total station setup";
     if (type === "photo") return "Photo";
-    if (type === "jxl") return "Imported from JXL";
+    if (type === "jxl") return "Note";
     if (type === "field_collection") return "Field collection";
     if (type === "stake_point") return "Stake point";
     if (type === "stakeout") return "Stakeout";
@@ -2686,6 +2694,14 @@
     return pointKey(ev.pointNo || f.pointNo || f.pt || f.point || f.station || f.occupied);
   }
   function eventTime(ev) { return ev.time || ev.ts || ""; }
+  /* v51: order by the entry's date, then its time. A controller job can span several days; sorting by clock time
+     alone put the next morning's setups before the previous afternoon's shots. Ties keep stored order (stable sort). */
+  function eventSortKey(ev) {
+    var d = new Date((ev && ev.ts) || "");
+    var day = "";
+    if (!isNaN(d.getTime())) day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    return day + " " + String(eventTime(ev));
+  }
 
   function renderMoreLog() {
     var root = $("moreLog");
@@ -2706,7 +2722,7 @@
     var root = $("timeline");
     if (!root) return;
     var evs = (state.events || []).slice().sort(function (a, b) {
-      return String(eventTime(a)).localeCompare(String(eventTime(b)));
+      return eventSortKey(a).localeCompare(eventSortKey(b));
     });
     if (!evs.length) {
       root.innerHTML = '<p class="hint">No entries yet. Use Field Action to log a setup, collection, stake, photo, or note.</p>';
@@ -2721,13 +2737,12 @@
         ? '<div class="point-chip-warn">' + esc((chk.messages && chk.messages.join(" ")) || "Point-number warning") + "</div>"
         : "";
       var st = ev.status ? '<span class="badge ' + esc(ev.status) + '">' + esc(ev.status) + "</span>" : "";
-      var src = ev.importedFrom ? '<span class="hint">imported from ' + esc(ev.importedFrom) + "</span>" : "";
       var detail = eventDetails(ev);
       return '<article class="event" data-eid="' + esc(ev.id) + '"><header><strong>' + esc(eventLabel(ev)) + "</strong>" +
         (pt ? " · pt " + esc(pt) : "") + " " + st +
         '<span class="when">' + esc(ev.time || "") + '</span></header>' +
         (detail ? "<p>" + esc(detail) + "</p>" : "") +
-        '<p>' + esc(ev.notes || ev.title || "") + "</p>" + src + warn +
+        '<p>' + esc(stripImportMarker(ev.notes || ev.title || "")) + "</p>" + warn +
         '<div class="actions"><button type="button" class="btn btn-sm" data-edit>Edit</button><button type="button" class="btn btn-sm" data-del>Delete</button></div></article>';
     }).join("");
     root.querySelectorAll("[data-eid]").forEach(function (art) {
@@ -4364,10 +4379,9 @@
     else if (/international\s*foot|intl-ft/.test(bits)) units = "intl-ft";
     else if (/meter|metre/.test(bits)) units = "m";
     var h = state.header;
-    var note = "From JXL" + (cs.systemName || cs.zoneName ? ": " + [cs.systemName, cs.zoneName, cs.datumName].filter(Boolean).join(" / ") : "");
     if (zone && !h.crsZone) h.crsZone = zone;
     if (units && !h.crsUnits) h.crsUnits = units;
-    h.crsFromJxl = note;
+
     h.crsEpochConfirmed = false;
     writeHeader();
   }
@@ -4379,6 +4393,27 @@
     }
     var m = String(ts).match(/(\d{1,2}):(\d{2})/);
     return m ? String(m[1]).padStart(2, "0") + ":" + m[2] : "";
+  }
+  /* Controller heights are stored in metres. Shown as recorded (rounded to the mm) with an "m" so a
+     metre value is never read as feet. Method words are spaced ("TrueHeight" -> "True height"). */
+  function jxlMetres(v) {
+    var x = num(v);
+    if (x === null) return fbTxt(v);
+    return x.toFixed(3) + " m";
+  }
+  function jxlSignedMetres(v) {
+    var x = num(v);
+    if (x === null) return "";
+    var t = x.toFixed(3);
+    if (x > 0 && t !== "0.000") t = "+" + t;
+    if (t === "-0.000") t = "0.000";
+    return t + " m";
+  }
+  function jxlWords(v) {
+    var t = fbTxt(v);
+    if (!t) return "";
+    t = t.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+    return t.charAt(0).toUpperCase() + t.slice(1);
   }
   function mapJxlEvent(raw, fileName, jobTs) {
     var f = raw.fields || {};
@@ -4400,16 +4435,17 @@
         antenna: f.antennaType || "",
         receiver: f.receiver || "",
         antennaReceiver: antennaReceiverFrom({ antenna: f.antennaType || "", receiver: f.receiver || "" }),
-        height: f.measuredHeight || "", heightMethod: f.heightMethod || ""
+        height: jxlMetres(f.measuredHeight), heightMethod: jxlWords(f.heightMethod)
       };
-      ev.notes = [f.notes, f.unitsNote].filter(Boolean).join(" ");
+      ev.notes = [f.notes].filter(Boolean).join(" ");
     } else if (ev.type === "ts_setup") {
       ev.pointNo = f.occ || f.stationName || "";
       ev.fields = {
-        occupied: ev.pointNo, hi: f.hi1 || "", hiMethod: f.hiMethod || "",
-        bsPt: f.bs || f.bsPt || "", instMake: f.instMake || "", instSN: f.instSN || ""
+        occupied: ev.pointNo, hi: jxlMetres(f.hi1), hiMethod: jxlWords(f.hiMethod),
+        bsPt: f.bs || f.bsPt || "", instMake: f.instMake || "", instSN: f.instSN || "",
+        ht: jxlMetres(f.bsHR), bsDH: jxlSignedMetres(f.bsPolarHD), bsDV: jxlSignedMetres(f.bsPolarVD)
       };
-      ev.notes = [f.notes, f.unitsNote, f.instMake ? ("Instrument " + f.instMake + (f.instSN ? " SN " + f.instSN : "")) : ""].filter(Boolean).join(" · ");
+      ev.notes = [f.notes].filter(Boolean).join(" ");
     } else if (ev.type === "bs_check") {
       ev.pointNo = f.bs || f.pt || f.backsight || "";
       ev.fields = {
@@ -4421,23 +4457,110 @@
       ev.check = emptyCheck();
       ev.check.pt = ev.pointNo;
       ev.check.nRec = f.n || ""; ev.check.eRec = f.e || ""; ev.check.elevRec = f.z || "";
-      ev.notes = f.notes || f.desc || [f.occ ? ("Occupied " + f.occ) : "", f.face1HA ? ("HA " + f.face1HA) : ""].filter(Boolean).join(" · ");
+      ev.fields.classification = f.classification || "";
+      ev.fields.code = f.code || "";
+      ev.fields.desc = f.desc || "";
+      ev.notes = f.notes || "";
     } else if (ev.type === "point_log") {
       ev.pointNo = f.pt || f.name || f.Name || "";
-      ev.fields = { code: f.code || "", n: f.n || "", e: f.e || "", z: f.z || "", method: f.method || f.surveyMethod || "" };
+      ev.fields = { code: f.code || "", desc: f.desc || "", classification: f.classification || "", n: f.n || "", e: f.e || "", z: f.z || "", method: f.method || f.surveyMethod || "" };
       ev.lat = f.lat || ""; ev.lon = f.lon || "";
-      ev.notes = [f.desc, f.code, f.method || f.surveyMethod].filter(Boolean).join(" · ");
+      /* v51: code / description as recorded only (no controller method words) */
+      ev.notes = "";
+      /* v51: stakeout GridDeltas stored by the controller (design − measured), printed as recorded in metres */
+      if (f.stkDN || f.stkDE || f.stkDZ) {
+        ev.check = emptyCheck();
+        ev.check.pt = f.designPt || "";
+        ev.check.dN = jxlSignedMetres(f.stkDN);
+        ev.check.dE = jxlSignedMetres(f.stkDE);
+        ev.check.dV = jxlSignedMetres(f.stkDZ);
+      }
     } else {
       ev.pointNo = f.pt || f.pointName || f.basePt || f.occ || "";
       ev.notes = f.text || f.notes || "";
       ev.fields = f;
     }
-    if (!ev.notes) ev.notes = "Imported from JXL";
-    else if (ev.notes.indexOf("Imported from JXL") < 0) ev.notes += " · Imported from JXL";
-    if (fileName && ev.notes.indexOf(fileName) < 0) ev.notes += " (" + fileName + ")";
     var warn = checkPointNumber(ev.pointNo, ev.id);
     ev.warnOutside = warn.outside; ev.warnDuplicate = warn.duplicate;
     return ev;
+  }
+  /* v51: keep only field steps from a controller job, in time order.
+     - system notes ("Exported file: ...", "Used last station setup") are dropped
+     - keyed-in / copied points (not observed in the field) are dropped from the log (still available to point pickers)
+     - a setup re-recorded with the same occupied point + HI before any other setup is the same setup
+     - face 1 / face 2 / mean-turned-angle records of one point are one measured point
+     - the backsight observation right after its setup is part of the setup (BS PT) */
+  function jxlIsSystemNote(t) {
+    t = String(t || "").trim();
+    if (!t) return true;
+    return /^(exported|imported)\s+file\s*:/i.test(t) || /^used last station setup\.?$/i.test(t);
+  }
+  function filterJxlFieldActions(raws) {
+    var out = [];
+    var curSetup = null;
+    var lastPoint = null;
+    function sameSetup(a, b) {
+      var fa = a.fields || {}, fb = b.fields || {};
+      return String(fa.occ || fa.stationName || "") === String(fb.occ || fb.stationName || "") &&
+        String(fa.hi1 || "") === String(fb.hi1 || "");
+    }
+    (raws || []).forEach(function (raw) {
+      var f = raw.fields || {};
+      if (raw.type === "note") {
+        if (f.kind === "NTRIP") {
+          var mp = String(f.mountPoint || "").trim();
+          if (!mp) return;
+          out.push({ type: "network_rtk", ts: raw.ts, fields: { mount: mp }, importedFrom: raw.importedFrom });
+          curSetup = null; lastPoint = null;
+          return;
+        }
+        if (jxlIsSystemNote(f.text || f.notes)) return;
+        out.push(raw); lastPoint = null;
+        return;
+      }
+      var method = String(f.method || "").toLowerCase();
+      var cls = String(f.classification || "").toLowerCase();
+      if (raw.type === "ts_setup") {
+        if (curSetup && sameSetup(curSetup, raw)) { lastPoint = null; return; }
+        curSetup = raw;
+        out.push(raw); lastPoint = null;
+        return;
+      }
+      if (raw.type === "bs_check" && !f.classification && (f.face1HA || f.face2HA || f.bs)) {
+        /* BackBearingRecord: backsight of the current setup */
+        if (curSetup) {
+          curSetup.fields = curSetup.fields || {};
+          if (!curSetup.fields.bsPt && f.bs) curSetup.fields.bsPt = f.bs;
+          lastPoint = null;
+          return;
+        }
+        out.push(raw); lastPoint = null;
+        return;
+      }
+      if (raw.type === "point_log" || raw.type === "bs_check") {
+        if (method === "copiedpoint") return;
+        var name = String(f.pt || f.name || f.Name || "");
+        /* one measured point: face 1 / face 2 / MTA records share the point name */
+        var key = name;
+        if (lastPoint && lastPoint.key === key) return;
+        if (cls === "backsight" && curSetup) {
+          curSetup.fields = curSetup.fields || {};
+          if (!curSetup.fields.bsPt && name) curSetup.fields.bsPt = name;
+          /* v51: the backsight observation's rod height and stored polar deltas belong to the setup block (HR, ΔH. DIST, ΔV. DIST) */
+          if (!curSetup.fields.bsHR && f.targetHeight) curSetup.fields.bsHR = f.targetHeight;
+          if (!curSetup.fields.bsPolarHD && f.polarHD) curSetup.fields.bsPolarHD = f.polarHD;
+          if (!curSetup.fields.bsPolarVD && f.polarVD) curSetup.fields.bsPolarVD = f.polarVD;
+          lastPoint = { key: key };
+          return;
+        }
+        out.push(raw);
+        lastPoint = { key: key };
+        return;
+      }
+      out.push(raw);
+      lastPoint = null;
+    });
+    return out;
   }
   function importJxlFile(file) {
     if (FNJxl.isBinaryJobName(file.name)) { toast(FNJxl.JOB_MESSAGE); return; }
@@ -4450,7 +4573,7 @@
           state.header.jobName = parsed.header.jobName;
         }
         var nSetup = 0, nBs = 0, nPts = 0, nOther = 0;
-        (parsed.events || []).forEach(function (raw) {
+        filterJxlFieldActions(parsed.events || []).forEach(function (raw) {
           var ev = mapJxlEvent(raw, file.name, parsed.header && parsed.header.timeStamp);
           if (ev.type === "gnss_base" || ev.type === "ts_setup") nSetup++;
           else if (ev.type === "bs_check") nBs++;
@@ -4474,12 +4597,8 @@
         (parsed.reductions || []).forEach(function (r) {
           var name = r.pt || r.name || "";
           if (!name || seen[name.toLowerCase()]) { addImportedPoint(r); return; }
+          /* v51: reductions are computed coordinates, not a field step — point pickers only */
           addImportedPoint(r);
-          var already = (state.events || []).some(function (e) { return eventPoint(e).toLowerCase() === name.toLowerCase() && e.sourceFile === file.name; });
-          if (!already) {
-            state.events.push(mapJxlEvent({ type: "point_log", ts: parsed.header && parsed.header.timeStamp, fields: r }, file.name, parsed.header && parsed.header.timeStamp));
-            nPts++;
-          }
         });
         saveNow();
         writeHeader();
@@ -4490,7 +4609,8 @@
         if (nBs) bits.push(nBs + " backsight" + (nBs === 1 ? "" : "s"));
         if (nPts || (state.importedPoints || []).length) bits.push((nPts || parsed.points.length) + " point" + ((nPts || parsed.points.length) === 1 ? "" : "s"));
         if (nOther) bits.push(nOther + " other");
-        toast("Imported JobXML" + (bits.length ? ": " + bits.join(", ") : "") + ". Confirm the coordinate-system epoch before export.");
+        var total = nSetup + nBs + nPts + nOther;
+        toast(total ? ("Added " + total + " field " + (total === 1 ? "entry" : "entries")) : "No field entries found in that file");
       } catch (err) {
         toast(err && err.message ? err.message : "Could not parse that JobXML file");
       }
@@ -4741,7 +4861,7 @@
   }
   function timelineAsWorkReport() {
     return (state.events || []).slice().sort(function (a, b) {
-      return String(eventTime(a)).localeCompare(String(eventTime(b)));
+      return eventSortKey(a).localeCompare(eventSortKey(b));
     }).map(function (ev) {
       var pt = eventPoint(ev);
       var line = (ev.time ? ev.time + "  " : "") + eventLabel(ev);
@@ -5410,7 +5530,7 @@
     return '<div class="meta">' + bits.join("<br>") + "</div>";
   }
   function printFieldNotes() {
-    var evs = (state.events || []).slice().sort(function (a, b) { return String(eventTime(a)).localeCompare(String(eventTime(b))); });
+    var evs = (state.events || []).slice().sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
     var body = '<div class="hdr">' + printLogoHtml() + "<div><h1>Field Notes</h1></div></div>" + headerMetaHtml();
     if (!evs.length) body += '<p class="muted">No entries were logged this day.</p>';
     evs.forEach(function (ev) {
@@ -5438,7 +5558,6 @@
         }
       }
       if (ev.warnOutside || ev.warnDuplicate) body += '<div class="muted">Point-number warning on this entry.</div>';
-      if (ev.importedFrom) body += '<div class="muted">Imported from ' + esc(ev.importedFrom) + "</div>";
       body += "</div>";
     });
     if (state.level && state.level.rows && state.level.rows.some(function (r) { return r.sta || r.bs || r.fs; })) {
@@ -6020,21 +6139,33 @@
       ? '<p class="hint">Imported circle data (as recorded): ' +
         [f.face1HA ? "F1 HA " + f.face1HA : "", f.face2HA ? "F2 HA " + f.face2HA : "", f.orientationCorrection ? "orient. " + f.orientationCorrection : ""].filter(Boolean).join(" · ") + "</p>"
       : "";
+    var measuredPt = fbTxt(f.measuredPt || ch.measuredPt);
+    var hasDetail = !!(fbTxt(f.occupied || f.occ) || fbTxt(ch.tol) || fbTxt(ch.hdObs) || fbTxt(ch.hdRec) || fbTxt(ch.elevObs) || fbTxt(ch.elevRec) || fbTxt(ch.nObs) || fbTxt(ch.nRec) || fbTxt(ch.eObs) || fbTxt(ch.eRec));
     $("ovBody").innerHTML = '<div class="grid g2">' +
+      fieldHtml("bMeasured", "Measured point (left column)", measuredPt, { ph: "Point number as measured" }) +
+      fieldHtml("bPt", "Checked point (CHK / …)", ch.pt, { list: "ctrlList", ph: "Known point checked into" }) +
+      fieldHtml("bDN", "ΔNorth", ch.dN, { ph: "As entered, e.g. 0.012" }) +
+      fieldHtml("bDE", "ΔEast", ch.dE, { ph: "As entered, e.g. -0.008" }) +
+      fieldHtml("bDV", "V. dist / ΔZ", ch.dV, { ph: "As entered, e.g. -0.021 or C=0.021" }) +
+      fieldHtml("bDH", "ΔH. dist (optional)", ch.dH, { ph: "Optional" }) +
+      "</div>" +
+      '<details class="chk-more"' + (hasDetail ? " open" : "") + '><summary>More: time, occupied point, observed / record values</summary><div class="grid g2">' +
       fieldHtml("bTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("bOcc", "Occupied point", f.occupied || f.occ || "") +
-      fieldHtml("bPt", "Backsight / check point", ch.pt) +
       fieldHtml("bTol", "Tolerance", ch.tol, { ph: "Same units as the observations" }) +
       fieldHtml("bHdO", "HD observed", ch.hdObs) + fieldHtml("bHdR", "HD record", ch.hdRec) +
       fieldHtml("bElO", "Elev observed", ch.elevObs) + fieldHtml("bElR", "Elev record", ch.elevRec) +
       fieldHtml("bNO", "N observed", ch.nObs) + fieldHtml("bNR", "N record", ch.nRec) +
       fieldHtml("bEO", "E observed", ch.eObs) + fieldHtml("bER", "E record", ch.eRec) +
-      "</div>" + extra + '<p class="hint" id="bRes"></p>' +
+      "</div>" + extra + '<p class="hint" id="bRes"></p></details>' +
       fieldHtml("bNotes", "Notes", ev.notes, { span: true, type: "textarea" });
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="bSave">Save check</button>';
     function readCheck() {
+      var prev = ev.check || {};
       return {
         pt: $("bPt").value, tol: $("bTol").value,
+        dN: $("bDN").value, dE: $("bDE").value, dV: $("bDV").value, dH: $("bDH").value,
+        measuredPt: $("bMeasured").value,
         hdObs: $("bHdO").value, hdRec: $("bHdR").value,
         elevObs: $("bElO").value, elevRec: $("bElR").value,
         nObs: $("bNO").value, nRec: $("bNR").value,
@@ -6061,6 +6192,7 @@
       ev.fields = ev.fields || {};
       ev.fields.occupied = $("bOcc").value;
       ev.fields.bsPt = ev.pointNo;
+      ev.fields.measuredPt = String($("bMeasured").value || "").trim();
       ev.type = "bs_check";
       var warn = warnIfPointIssue(ev.pointNo, ev.id);
       ev.warnOutside = warn.outside; ev.warnDuplicate = warn.duplicate;
@@ -6150,6 +6282,12 @@
     landscape: { w: 800, h: 560 },
     portrait: { w: 560, h: 800 }
   };
+  /* v51: fixed square drawing workspace; the sheet border is centered in it at 1:1 scale. */
+  var SKETCH_WORKSPACE = 800;
+  function sketchSheetRect(orient) {
+    var sz = SKETCH_PAGE_SIZES[orient === "portrait" ? "portrait" : "landscape"];
+    return { x: (SKETCH_WORKSPACE - sz.w) / 2, y: (SKETCH_WORKSPACE - sz.h) / 2, w: sz.w, h: sz.h };
+  }
   function sketchOrientationOf(src) {
     var f = src && src.fields ? src.fields : src;
     if (f && f.sketchOrientation === "portrait") return "portrait";
@@ -7209,15 +7347,8 @@
     var orient = opts.orientation === "portrait" ? "portrait" : "landscape";
     var sz = opts.width && opts.height ? { w: opts.width, h: opts.height } : sketchPageSizeOf(orient, opts.fields);
     var src = renderSketchCanvas(objects, { width: sz.w, height: sz.h, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
-    var painted;
-    if (orient === "portrait") painted = src;
-    else {
-      var b = sketchContentBounds(objects, sz.w, sz.h, 44);
-      painted = document.createElement("canvas");
-      painted.width = b.w; painted.height = b.h;
-      painted.getContext("2d").drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
-    }
-    return rotateSketchCanvas(painted, opts.rotation != null ? opts.rotation : sketchRotationOf(opts));
+    /* v51: the whole sheet prints (matches the drawing-screen border 1:1); no crop to content. */
+    return rotateSketchCanvas(src, opts.rotation != null ? opts.rotation : sketchRotationOf(opts));
   }
   function detectLegendCropHeight(img) {
     var w = img.width, h = img.height;
@@ -7452,6 +7583,36 @@
     var hover = null;
     var pending = null;
     var sizeKey = ev.fields.sketchSize === "s" || ev.fields.sketchSize === "l" ? ev.fields.sketchSize : "m";
+    /* v51 steady drawing canvas: one fixed square workspace (800x800). The sheet border
+       (portrait 560x800 or landscape 800x560) is centered in it; Portrait/Landscape only
+       turns the border. Objects live in workspace coordinates while editing and are saved
+       back in sheet coordinates, so stored sketches keep their old format. */
+    var WS = SKETCH_WORKSPACE;
+    function sheetRect(orient) { return sketchSheetRect(orient); }
+    function toWorkspace(list, orient) {
+      var r = sheetRect(orient);
+      return (list || []).map(function (o) { return transformSketchObject(o, 1, r.x, r.y); });
+    }
+    function toSheet(list, orient) {
+      var r = sheetRect(orient);
+      return (list || []).map(function (o) { return transformSketchObject(o, 1, -r.x, -r.y); });
+    }
+    objects = toWorkspace(objects, orientation);
+    function drawSheetBorder() {
+      var r = sheetRect(orientation);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "rgba(60, 52, 36, 0.16)";
+      ctx.beginPath();
+      ctx.rect(0, 0, canvas.width, canvas.height);
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.fill("evenodd");
+      ctx.strokeStyle = "rgba(70, 60, 40, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([10, 7]);
+      ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+      ctx.restore();
+    }
     function syncOrientButtons() {
       document.querySelectorAll("[data-skorient]").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-skorient") === orientation);
@@ -7462,14 +7623,7 @@
     }
     function applySketchOrientation(next, remap) {
       next = next === "landscape" ? "landscape" : "portrait";
-      var fromW = canvas.width, fromH = canvas.height;
-      var sz = sketchPageSizeOf(next, next === orientation ? ev : null);
-      if (remap && (fromW !== sz.w || fromH !== sz.h) && (objects.length || current)) {
-        pushUndo();
-        objects = transformSketchObjects(objects, fromW, fromH, sz.w, sz.h);
-        if (current) current = transformSketchObject(current, Math.min(sz.w / fromW, sz.h / fromH), (sz.w - fromW * Math.min(sz.w / fromW, sz.h / fromH)) / 2, (sz.h - fromH * Math.min(sz.w / fromW, sz.h / fromH)) / 2);
-        selected = null;
-      }
+      var sz = SKETCH_PAGE_SIZES[next];
       orientation = next;
       ev.fields.sketchOrientation = orientation;
       if (!rotateTouched) {
@@ -7478,9 +7632,9 @@
       }
       ev.fields.sketchPageW = sz.w;
       ev.fields.sketchPageH = sz.h;
-      if (canvas.width !== sz.w || canvas.height !== sz.h) {
-        canvas.width = sz.w;
-        canvas.height = sz.h;
+      if (canvas.width !== WS || canvas.height !== WS) {
+        canvas.width = WS;
+        canvas.height = WS;
         if (typeof invalidateScene === "function") invalidateScene();
       }
       syncOrientButtons();
@@ -7646,7 +7800,7 @@
         target.fillStyle = paper;
         target.fillRect(0, 0, w, h);
         drawSketchPaperGrid(target, w, h);
-        if (baseImage) target.drawImage(baseImage, 0, 0, w, h);
+        if (baseImage) { var br = sheetRect(orientation); target.drawImage(baseImage, br.x, br.y, br.w, br.h); }
         if (doLayout) layoutSketchAnnotations(target, list, { w: w, h: h, mode: layoutMode, extras: [] });
         list.forEach(function (o) { drawSketchObject(target, o); });
         list.forEach(function (o) { drawSketchAnnotation(target, o); });
@@ -7727,6 +7881,7 @@
           paintChromeAndGhosts();
           ctx.restore();
         });
+        drawSheetBorder();
         return;
       }
       if (!exportMode) {
@@ -7741,6 +7896,7 @@
           paintChromeAndGhosts();
           ctx.restore();
         });
+        drawSheetBorder();
         return;
       }
       withSketchStyle(style, function () {
@@ -7753,7 +7909,7 @@
           ctx.fillStyle = "#fff";
           ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
-        if (baseImage) ctx.drawImage(baseImage, 0, 0, canvas.width, canvas.height);
+        if (baseImage) { var br2 = sheetRect(orientation); ctx.drawImage(baseImage, br2.x, br2.y, br2.w, br2.h); }
         layoutSketchAnnotations(ctx, objects, {
           w: canvas.width,
           h: canvas.height,
@@ -8917,7 +9073,7 @@
       img.src = URL.createObjectURL(blob);
     }
     if (Array.isArray(ev.fields.sketchObjects)) {
-      objects = ev.fields.sketchObjects.slice();
+      objects = toWorkspace(ev.fields.sketchObjects, orientation);
       redraw();
     } else if (ev.fileId) {
       FNIdb.fileGet(ev.fileId).then(function (rec) {
@@ -9031,19 +9187,30 @@
         var includeKey = $("skIncludeKey") && $("skIncludeKey").checked;
         var transparent = !includeKey && $("skTransparent") && $("skTransparent").checked;
         redraw({ export: true, transparent: transparent });
+        /* v51: the saved image is exactly the sheet inside the border (1:1) */
+        var r = sheetRect(orientation);
+        var sheet = document.createElement("canvas");
+        sheet.width = r.w;
+        sheet.height = r.h;
+        var sctx = sheet.getContext("2d");
+        if (!transparent || includeKey) {
+          sctx.fillStyle = "#fff";
+          sctx.fillRect(0, 0, r.w, r.h);
+        }
+        sctx.drawImage(canvas, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
         if (!includeKey) {
-          canvas.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
+          sheet.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
           return;
         }
-        var legendH = sketchLegendHeight(canvas.width);
+        var legendH = sketchLegendHeight(sheet.width);
         var out = document.createElement("canvas");
-        out.width = canvas.width;
-        out.height = canvas.height + legendH;
+        out.width = sheet.width;
+        out.height = sheet.height + legendH;
         var octx = out.getContext("2d");
         octx.fillStyle = "#fff";
         octx.fillRect(0, 0, out.width, out.height);
-        octx.drawImage(canvas, 0, 0);
-        drawSketchLegend(octx, 0, canvas.height, out.width, legendH);
+        octx.drawImage(sheet, 0, 0);
+        drawSketchLegend(octx, 0, sheet.height, out.width, legendH);
         out.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
       });
     }
@@ -9057,9 +9224,10 @@
       ev.fields.sketchSize = sizeKey;
       ev.fields.sketchOrientation = orientation;
       ev.fields.sketchRotation = pageRotation;
-      ev.fields.sketchPageW = canvas.width;
-      ev.fields.sketchPageH = canvas.height;
-      ev.fields.sketchObjects = objects.map(stripSketchMeta);
+      var sheetSz = SKETCH_PAGE_SIZES[orientation === "portrait" ? "portrait" : "landscape"];
+      ev.fields.sketchPageW = sheetSz.w;
+      ev.fields.sketchPageH = sheetSz.h;
+      ev.fields.sketchObjects = toSheet(objects, orientation).map(stripSketchMeta);
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
       exportSketchPng().then(function (blob) {
@@ -9280,12 +9448,27 @@
       reader.readAsDataURL(file);
     });
   }
+  function stripImportMarker(s) {
+    /* v51: entries imported from a controller job print exactly like hand-entered notes. */
+    return String(s == null ? "" : s)
+      .replace(/\s*[·\-–]?\s*Imported from (JXL|JobXML)(\s*\([^)]*\))?/gi, "")
+      .replace(/^Imported from (JXL|JobXML)\s*/i, "")
+      .replace(/\s*[\u00b7\-\u2013]?\s*JobXML (stores|antenna\/target\/instrument heights)[^.]*\.?/gi, "")
+      .trim();
+  }
   function fillControlDatalist() {
     var el = $("ctrlList");
     if (!el) return;
-    el.innerHTML = (state.controlList || []).map(function (p) {
-      var name = p.name || p.pt || "";
-      return name ? '<option value="' + esc(name) + '"></option>' : "";
+    var seen = {};
+    var names = [];
+    (state.controlList || []).concat(state.importedPoints || []).forEach(function (p) {
+      var name = String(p.name || p.pt || "").trim();
+      if (!name || seen[name.toLowerCase()]) return;
+      seen[name.toLowerCase()] = true;
+      names.push(name);
+    });
+    el.innerHTML = names.map(function (name) {
+      return '<option value="' + esc(name) + '"></option>';
     }).join("");
   }
   function writeCurrentPoint() {
@@ -9412,6 +9595,44 @@
     out.sort(function (a, b) { return a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }); });
     return out;
   }
+  /* v51 point selection dialog: the open day, or (from the Main Sheet) a chosen job/day. */
+  function pointsFromDayState(st) {
+    var out = [], seen = {};
+    function add(p, source) {
+      if (!p) return;
+      var nm = pointKey(p.name || p.pt || p.point);
+      if (!nm) return;
+      var nn = num(p.n), ee = num(p.e);
+      if (nn === null || ee === null) return;
+      var key = nm.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push({ name: nm, n: nn, e: ee, z: p.z || "", desc: String(p.desc || p.code || "").trim(), source: source || "" });
+    }
+    (st.controlList || []).forEach(function (p) { add(p, "control"); });
+    (st.importedPoints || []).forEach(function (p) { add(p, "imported"); });
+    (st.events || []).forEach(function (ev) {
+      var f = ev.fields || {};
+      add({ name: ev.pointNo || f.pointNo || f.pt || f.point || f.station || f.occupied, n: f.n || ev.n, e: f.e || ev.e, z: f.z || ev.z, desc: f.code || f.desc || f.description || "" }, "logged");
+    });
+    out.sort(function (a, b) { return a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }); });
+    return out;
+  }
+  function listPointSources() {
+    var out = [];
+    (jobsList || []).forEach(function (job) {
+      (daysByJob[job.id] || []).forEach(function (d) {
+        out.push({ jobId: job.id, dayId: d.id, job: jobTitle(job) || "Job", day: d.date || "Day", active: job.id === activeJobId && d.id === activeDayId });
+      });
+    });
+    return { activeDay: !!(activeJobId && activeDayId), sources: out };
+  }
+  function loadPointsForDay(jobId, dayId) {
+    if (jobId === activeJobId && dayId === activeDayId && state) return Promise.resolve(pointsFromDayState(state));
+    return FNIdb.kvGet(jobDayRecordKey(jobId, dayId)).then(function (saved) {
+      return saved ? pointsFromDayState(normalizeDay(saved)) : [];
+    }).catch(function () { return []; });
+  }
   function codebookHasCode(code) {
     var want = String(code || "").trim().toLowerCase();
     if (!want) return false;
@@ -9427,7 +9648,9 @@
       toast: toast,
       esc: esc,
       getCrs: crsObj,
-      listPoints: listJobCoordPoints,
+      listPoints: function () { return pointsFromDayState(state || {}); },
+      listPointSources: listPointSources,
+      loadPointsForDay: loadPointsForDay,
       codeAllowed: function (code) { return !codebookHasCode(code); },
       addCalculatedPoint: function (pt) {
         if (!activeJobId || !activeDayId || !state) return { error: "Open a job day first to save a point" };
@@ -9480,6 +9703,7 @@
     var usedN = list.filter(function (p) { return p.used; }).length;
     var html = '<div class="ctrl-toolbar">' +
       '<button type="button" class="btn btn-primary" id="btnImportControl">Import CSV</button>' +
+      '<button type="button" class="btn" id="btnAddCtrlPoint">Add point</button>' +
       '<button type="button" class="btn" id="btnNavControl">Navigate</button>' +
       '<button type="button" class="btn" id="btnExportCtrlKmz">Export KMZ</button>' +
       '<button type="button" class="btn" id="btnExportCtrlKml">Export KML</button>' +
@@ -9501,6 +9725,7 @@
     });
     root.innerHTML = html;
     $("btnImportControl").onclick = function () { $("controlInput").click(); };
+    if ($("btnAddCtrlPoint")) $("btnAddCtrlPoint").onclick = openAddControlPoint;
     if ($("btnNavControl")) $("btnNavControl").onclick = openNavigate;
     $("btnExportCtrlKmz").onclick = function () { exportControlEarth("kmz"); };
     $("btnExportCtrlKml").onclick = function () { exportControlEarth("kml"); };
@@ -9509,6 +9734,35 @@
     };
   }
 
+  function openAddControlPoint() {
+    openOverlay("Add point", "Control list");
+    $("ovBody").innerHTML = '<p class="hint">Add one point to this day\'s control list, as you know it. Nothing is calculated.</p><div class="grid g2">' +
+      fieldHtml("acPt", "Point", "", { ph: "Point number" }) +
+      fieldHtml("acDesc", "Description", "") +
+      fieldHtml("acN", "Northing", "") +
+      fieldHtml("acE", "Easting", "") +
+      fieldHtml("acZ", "Elevation", "") +
+      fieldHtml("acLat", "Latitude (optional)", "") +
+      fieldHtml("acLon", "Longitude (optional)", "") +
+      "</div>";
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="acSave">Add point</button>';
+    $("acSave").onclick = function () {
+      var name = String($("acPt").value || "").trim();
+      if (!name) { toast("Enter a point number"); return; }
+      var p = {
+        name: name, desc: String($("acDesc").value || "").trim(),
+        n: String($("acN").value || "").trim(), e: String($("acE").value || "").trim(), z: String($("acZ").value || "").trim(),
+        lat: String($("acLat").value || "").trim(), lon: String($("acLon").value || "").trim()
+      };
+      state.controlList = state.controlList || [];
+      state.controlList.push(p);
+      saveNow();
+      fillControlDatalist();
+      closeOverlay();
+      renderControl();
+      toast("Point " + name + " added");
+    };
+  }
   function exportControlEarth(kind) {
     var list = state.controlList || [];
     if (!list.length) { toast("Import control first"); return; }
@@ -9637,6 +9891,7 @@
     add(f.description);
     add(ev.description);
     add(f.code);
+    add(f.desc);
     add(ev.code);
     add(ev.notes);
     return parts.join("  ");
@@ -9660,15 +9915,15 @@
     } else if (ev.type === "bs_check" || ev.type === "rover_check") {
       var pt = eventPoint(ev);
       parts.push(pt ? ("CHK/" + pt) : "CHK");
-      if (ev.notes) parts.push(ev.notes);
+      if (stripImportMarker(ev.notes)) parts.push(stripImportMarker(ev.notes));
       else if (det) parts.push(det);
     } else if (ev.type === "photo") {
-      var pnotes = typeof baseUserNotes === "function" ? baseUserNotes(ev.notes) : ev.notes;
+      var pnotes = typeof baseUserNotes === "function" ? baseUserNotes(stripImportMarker(ev.notes)) : stripImportMarker(ev.notes);
       if (pnotes) parts.push(pnotes);
     } else if (ev.type === "sketch") {
-      if (ev.notes) parts.push(ev.notes);
-    } else if (ev.notes) {
-      parts.push(ev.notes);
+      if (stripImportMarker(ev.notes)) parts.push(stripImportMarker(ev.notes));
+    } else if (stripImportMarker(ev.notes)) {
+      parts.push(stripImportMarker(ev.notes));
     } else {
       if (lab) parts.push(lab);
       if (det) parts.push(det);
@@ -9676,14 +9931,155 @@
     if (ev.status && ev.status !== "ok") parts.push(ev.status);
     return parts.filter(Boolean).join("  ");
   }
+  /* v51 Field Book layouts in Gabriel's handwritten book style. Only entered / derived-from-entered values. */
+  function fbTxt(v) { return String(v == null ? "" : v).trim(); }
+  function checkDeltaText(direct, obs, rec) {
+    var d = fbTxt(direct);
+    if (d) return d;
+    var r = residual(obs, rec);
+    if (r === null) return "";
+    return fmtRes(r);
+  }
+  function checkShotDeltas(ch) {
+    ch = ch || {};
+    return {
+      dN: checkDeltaText(ch.dN, ch.nObs, ch.nRec),
+      dE: checkDeltaText(ch.dE, ch.eObs, ch.eRec),
+      dV: checkDeltaText(ch.dV != null && fbTxt(ch.dV) ? ch.dV : ch.dZ, ch.elevObs, ch.elevRec),
+      dH: checkDeltaText(ch.dH, ch.hdObs, ch.hdRec)
+    };
+  }
+  function checkShotRows(measuredPt, checkedPt, deltas, extraNotes) {
+    var rows = [];
+    var desc = fbTxt(checkedPt) ? "CHK / " + fbTxt(checkedPt) : "CHK";
+    rows.push({ left: fbTxt(measuredPt), right: desc });
+    var hasCols = !!(deltas.dN || deltas.dE || deltas.dV);
+    if (hasCols) {
+      rows.push({ left: "", right: "", indent: true, cols: [
+        { text: deltas.dN ? "\u0394NORTH" : "", small: true },
+        { text: deltas.dE ? "\u0394EAST" : "", small: true },
+        { text: deltas.dV ? "V. DIST" : "", small: true }
+      ] });
+      rows.push({ left: "", right: "", indent: true, cols: [
+        { text: deltas.dN }, { text: deltas.dE }, { text: deltas.dV }
+      ] });
+    }
+    if (deltas.dH) rows.push({ left: "", right: "\u0394H. DIST = " + deltas.dH });
+    String(extraNotes || "").split(/\r?\n/).forEach(function (ln) {
+      if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
+    });
+    return rows;
+  }
+  function setupBlockRows(icon, lines) {
+    /* lines: [{ text, side }] — blank lines already removed by caller */
+    var rows = lines.filter(function (l) { return fbTxt(l.text) || fbTxt(l.side); }).map(function (l) {
+      return { left: "", right: fbTxt(l.text), side: fbTxt(l.side) };
+    });
+    if (!rows.length) return [];
+    rows[0].icon = icon;
+    rows[0].iconRows = rows.length;
+    return rows;
+  }
+  function withFt(v) {
+    var t = fbTxt(v);
+    if (!t) return "";
+    return /\b(ft|feet|m|meter|metre|meters|metres|')\b|'$/i.test(t) ? t : t + " FT";
+  }
+  function tsSetupBlockRows(ev) {
+    var f = (ev && ev.fields) || {};
+    var occ = fbTxt(ev.pointNo || f.occupied);
+    var res = residualsFrom(ev);
+    var dH = fbTxt(f.bsDH) || fbTxt((res.distance || {}).residual) || fbTxt((res.horizontal || {}).residual);
+    var dV = fbTxt(f.bsDV) || fbTxt((res.vertical || {}).residual);
+    var lines = [];
+    if (occ) lines.push({ text: "INST PT. " + occ });
+    if (fbTxt(f.hi)) lines.push({ text: "HI = " + fbTxt(f.hi) + (fbTxt(f.hiMethod) && isNaN(Number(f.hiMethod)) ? "  " + fbTxt(f.hiMethod) : "") });
+    else if (fbTxt(f.hiMethod) && isNaN(Number(f.hiMethod))) lines.push({ text: fbTxt(f.hiMethod) });
+    if (fbTxt(f.bsPt)) lines.push({ text: "BS PT = " + fbTxt(f.bsPt), side: dH ? "\u0394H. DIST = " + dH : "" });
+    else if (dH) lines.push({ text: "", side: "\u0394H. DIST = " + dH });
+    if (fbTxt(f.ht)) lines.push({ text: "HR = " + withFt(f.ht), side: dV ? "\u0394V. DIST = " + dV : "" });
+    else if (dV) lines.push({ text: "", side: "\u0394V. DIST = " + dV });
+    var rows = setupBlockRows("ts", lines);
+    String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
+      if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
+    });
+    return rows;
+  }
+  function gnssSetupBlockRows(ev) {
+    var f = (ev && ev.fields) || {};
+    var pt = fbTxt(ev.pointNo || f.occupied || f.station);
+    var lines = [];
+    if (pt) lines.push({ text: "GNSS BASE PT. " + pt });
+    else lines.push({ text: "GNSS BASE" });
+    if (fbTxt(f.height)) lines.push({ text: "ANT HT = " + fbTxt(f.height) + (fbTxt(f.heightMethod) ? "  " + fbTxt(f.heightMethod) : "") });
+    var ant = antennaReceiverFrom(f);
+    if (ant) lines.push({ text: "ANTENNA / RECEIVER = " + ant });
+    if (fbTxt(f.sessionStart) || fbTxt(f.sessionEnd)) lines.push({ text: "SESSION " + fbTxt(f.sessionStart) + (fbTxt(f.sessionEnd) ? " \u2013 " + fbTxt(f.sessionEnd) : "") });
+    var rows = setupBlockRows("gnss", lines);
+    String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
+      if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
+    });
+    return rows;
+  }
+  function networkSetupBlockRows(ev) {
+    var f = (ev && ev.fields) || {};
+    var lines = [{ text: "NETWORK RTK" + (fbTxt(f.provider) ? " \u2014 " + fbTxt(f.provider) : "") }];
+    NET_FIELDS.forEach(function (d) {
+      if (d[0] === "provider") return;
+      if (nv(f[d[0]])) lines.push({ text: NET_BOOK[d[0]] + " = " + nv(f[d[0]]) });
+    });
+    var rows = setupBlockRows("gnss", lines);
+    var c = f.check || {};
+    if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
+      rows = rows.concat(checkShotRows("", c.pt, { dN: nv(c.dN), dE: nv(c.dE), dV: nv(c.dZ), dH: "" }, ""));
+    }
+    String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
+      if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
+    });
+    return rows;
+  }
+  function pointRangeLeft(ev) {
+    var f = (ev && ev.fields) || {};
+    var a = fbTxt(f.startPt), b = fbTxt(f.endPt);
+    if (a && b) return a + " \u2014 " + b;
+    var r = fbTxt(f.range || ev.pointNo);
+    var m = r.match(/^(.+?)\s*[-\u2013\u2014]\s*(.+)$/);
+    return m ? (m[1].trim() + " \u2014 " + m[2].trim()) : r;
+  }
+  function pointRangeDesc(ev) {
+    var f = (ev && ev.fields) || {};
+    return fbTxt(f.label || stripImportMarker(ev.notes) || "TOPO POINTS") || "TOPO POINTS";
+  }
   function fieldBookItems(st) {
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
-      return String(eventTime(a)).localeCompare(String(eventTime(b)));
+      return eventSortKey(a).localeCompare(eventSortKey(b));
     });
     var items = [];
     evs.forEach(function (ev) {
       var left = fieldBookLeft(ev);
       var right = fieldBookRight(ev);
+      if (ev.type === "ts_setup") {
+        var tsr = tsSetupBlockRows(ev);
+        if (tsr.length) items.push({ kind: "block", rows: tsr });
+        return;
+      }
+      if (ev.type === "gnss_base") {
+        var gnr = gnssSetupBlockRows(ev);
+        if (gnr.length) items.push({ kind: "block", rows: gnr });
+        return;
+      }
+      if (ev.type === "bs_check" || ev.type === "rover_check") {
+        var bch = ev.check || {};
+        if (!bch.pt) bch = Object.assign({}, bch, { pt: (ev.fields && (ev.fields.bsPt || ev.fields.pt)) || ev.pointNo || "" });
+        var measured = fbTxt((ev.fields && ev.fields.measuredPt) || bch.measuredPt);
+        var cnotes = stripImportMarker(ev.notes || "");
+        items.push({ kind: "block", rows: checkShotRows(measured, bch.pt, checkShotDeltas(bch), cnotes) });
+        return;
+      }
+      if (ev.type === "point_range") {
+        items.push({ kind: "line", left: pointRangeLeft(ev), right: pointRangeDesc(ev) });
+        return;
+      }
       if (ev.type === "stakeout") {
         var sf = ev.fields || {};
         var code = String(sf.codeLine || "").trim();
@@ -9719,9 +10115,20 @@
         return;
       }
       if (ev.type === "network_rtk") {
-        networkBookLines(ev).forEach(function (ln, i) {
-          items.push({ kind: "line", left: i === 0 ? (ev.time ? String(ev.time).slice(0, 5) : "") : "", right: ln });
-        });
+        var ntr = networkSetupBlockRows(ev);
+        if (ntr.length) items.push({ kind: "block", rows: ntr });
+        return;
+      }
+      if (isPointLogEntry(ev) && /^chk\b/i.test(fbTxt((ev.fields && ev.fields.code) || ev.code))) {
+        var chkCode = fbTxt((ev.fields && ev.fields.code) || ev.code);
+        var chkTarget = fbTxt(chkCode.replace(/^chk\b[\s\/:\-]*/i, "")) || fbTxt(ev.fields && ev.fields.description);
+        var chkNotes = stripImportMarker(ev.notes || "");
+        if (ev.importedFrom) {
+          /* imported points: description is code + Description1 as recorded; drop controller method words */
+          var d1 = fbTxt(ev.fields && ev.fields.desc);
+          chkNotes = d1 && chkTarget.indexOf(d1) < 0 ? d1 : "";
+        }
+        items.push({ kind: "block", rows: checkShotRows(eventPoint(ev), chkTarget, checkShotDeltas(ev.check || (ev.fields && ev.fields.check) || {}), chkNotes) });
         return;
       }
       if (ev.type === "photo") {
@@ -10392,7 +10799,7 @@
     var typ = surveyTypeText(h) || surveyTypeFromJobAndHeader(state);
     doc.para([h.projectTitle || h.jobName || "Field notes", h.jobNo ? "Job " + h.jobNo : "", typ, h.date || "", h.weather || "", formatPointRangeLine(), "CRS: " + FNCrs.formatLine(crsObj())].filter(Boolean).join("  |  "), true);
     doc.gap(6);
-    var evs = (state.events || []).slice().sort(function (a, b) { return String(eventTime(a)).localeCompare(String(eventTime(b))); });
+    var evs = (state.events || []).slice().sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
     if (!evs.length) doc.para("No entries were logged this day.");
     var chain = Promise.resolve();
     evs.forEach(function (ev) {
@@ -10736,6 +11143,7 @@
               if (opts.header) Object.keys(opts.header).forEach(function (k) { st.header[k] = opts.header[k]; });
               if (opts.date) st.header.date = opts.date;
               if (opts.replaceEvents) st.events = [];
+              if (Array.isArray(opts.importedPoints)) st.importedPoints = opts.importedPoints.slice();
               (opts.events || []).forEach(function (ev) {
                 ev = ev || {};
                 if (!ev.id) ev.id = uid();

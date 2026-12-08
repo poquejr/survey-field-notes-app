@@ -258,6 +258,52 @@
     if (id === "spc") bindSpc();
     if (id === "opus") bindOpus();
     bindToolLengths(id);
+    enhancePickers();
+  }
+  /* v51: a "Search points" button beside every job-point select (and on Inverse) opens the shared point dialog. */
+  var pickObserver = null;
+  function enhancePickers() {
+    if (!screenEl) return;
+    screenEl.querySelectorAll("select[id$='Pick']").forEach(function (sel) {
+      if (sel.getAttribute("data-pt-enh")) return;
+      sel.setAttribute("data-pt-enh", "1");
+      var prefix = sel.id.replace(/Pick$/, "");
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-sm pt-pick-btn";
+      b.textContent = "Search points";
+      b.setAttribute("data-fill-n", prefix + "N");
+      b.setAttribute("data-fill-e", prefix + "E");
+      b.setAttribute("data-fill-sel", sel.id);
+      var host = sel.closest("label") || sel;
+      host.parentNode.insertBefore(b, host.nextSibling);
+    });
+    screenEl.querySelectorAll("[data-fill-n]").forEach(function (b) {
+      if (b.getAttribute("data-pt-bound")) return;
+      b.setAttribute("data-pt-bound", "1");
+      b.addEventListener("click", function () {
+        openPointDialog({
+          title: "Pick a point", multi: false,
+          onDone: function (list) {
+            var p = list[0];
+            if (!p) return;
+            var sel = b.getAttribute("data-fill-sel") ? $(b.getAttribute("data-fill-sel")) : null;
+            if (sel && Array.prototype.some.call(sel.options, function (o) { return o.value === p.name; })) {
+              sel.value = p.name;
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+              return;
+            }
+            var nEl = $(b.getAttribute("data-fill-n")), eEl = $(b.getAttribute("data-fill-e"));
+            if (nEl) { nEl.value = fmt(p.n, 4); nEl.dispatchEvent(new Event("input", { bubbles: true })); }
+            if (eEl) { eEl.value = fmt(p.e, 4); eEl.dispatchEvent(new Event("input", { bubbles: true })); }
+          }
+        });
+      });
+    });
+    if (!pickObserver && global.MutationObserver) {
+      pickObserver = new MutationObserver(function () { enhancePickers(); });
+      pickObserver.observe(screenEl, { childList: true, subtree: true });
+    }
   }
   function toolBareUnit(id) {
     var selId = { units: "uFrom", inverse: "invUnits", traverse: "trUnits", bisector: "biUnits", curve: "cuUnits", vcurve: "vcUnits", spc: "spUnits" }[id];
@@ -358,6 +404,7 @@
   function inverseHtml() {
     return '<p class="hint">Horizontal inverse. Elevations are optional (for slope distance only).</p><div class="card"><div class="grid g2">' +
       fld("invUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
+      '<div class="span-row"><button type="button" class="btn btn-sm pt-pick-btn" data-fill-n="invN1" data-fill-e="invE1">Search points: From</button> <button type="button" class="btn btn-sm pt-pick-btn" data-fill-n="invN2" data-fill-e="invE2">Search points: To</button></div>' +
       fld("invN1", "From North", { dec: true, len: 4 }) + fld("invE1", "From East", { dec: true, len: 4 }) +
       fld("invZ1", "From elev (optional)", { dec: true, len: 4 }) +
       fld("invN2", "To North", { dec: true, len: 4 }) + fld("invE2", "To East", { dec: true, len: 4 }) +
@@ -1213,38 +1260,311 @@
     run();
   }
 
+  /* ---------- v51 point selection dialog (shared by Area, Inverse, Bisector, Curves, Traverse) ---------- */
+  var pickDlg = null;
+  function ensurePickDlg() {
+    if (pickDlg && document.body.contains(pickDlg)) return pickDlg;
+    pickDlg = document.createElement("div");
+    pickDlg.className = "pt-pick-dlg hidden";
+    pickDlg.id = "ptPickDlg";
+    pickDlg.setAttribute("role", "dialog");
+    pickDlg.setAttribute("aria-modal", "true");
+    document.body.appendChild(pickDlg);
+    return pickDlg;
+  }
+  function closePickDlg() {
+    if (pickDlg) { pickDlg.classList.add("hidden"); pickDlg.innerHTML = ""; }
+  }
+  function ptLabel(p) {
+    return (p.name || "") + (p.desc ? "  " + p.desc : "");
+  }
+  /* opts: { title, multi, onDone(list), order (existing selection for multi) } */
+  function openPointDialog(opts) {
+    opts = opts || {};
+    var dlg = ensurePickDlg();
+    var src = (api && api.listPointSources) ? api.listPointSources() : { activeDay: true, sources: [] };
+    var chosen = [];
+    var all = [];
+    var query = "";
+    var needSource = !src.activeDay;
+    var sourceKey = "";
+    function render() {
+      var html = '<div class="pt-pick-card"><div class="pt-pick-head"><strong>' + esc(opts.title || "Pick points") + '</strong>' +
+        '<button type="button" class="btn btn-sm" id="ptPickCancel">Cancel</button></div>';
+      if (needSource) {
+        html += '<label class="fld"><span>Job / day</span><select id="ptPickSource"><option value="">Choose a job and day\u2026</option>' +
+          src.sources.map(function (d) {
+            var k = d.jobId + "|" + d.dayId;
+            return '<option value="' + esc(k) + '"' + (k === sourceKey ? " selected" : "") + ">" + esc(d.job + " \u2014 " + d.day) + "</option>";
+          }).join("") + "</select></label>";
+        if (!src.sources.length) html += '<p class="hint">No jobs or days on this device yet.</p>';
+      }
+      html += '<label class="fld"><span>Search</span><input id="ptPickSearch" type="search" placeholder="Point number or description" value="' + esc(query) + '" autocomplete="off"></label>';
+      if (opts.multi) {
+        html += '<div class="pt-pick-order" id="ptPickOrder">' + (chosen.length
+          ? chosen.map(function (p, i) {
+            return '<span class="pt-chip">' + (i + 1) + ". " + esc(p.name || "typed") +
+              ' <button type="button" data-ord-up="' + i + '" aria-label="Move up">\u2191</button>' +
+              '<button type="button" data-ord-dn="' + i + '" aria-label="Move down">\u2193</button>' +
+              '<button type="button" data-ord-rm="' + i + '" aria-label="Remove">\u00d7</button></span>';
+          }).join("")
+          : '<span class="hint">Tap points below to add them in order.</span>') + "</div>";
+      }
+      var q = query.trim().toLowerCase();
+      var list = all.filter(function (p) {
+        if (!q) return true;
+        return String(p.name || "").toLowerCase().indexOf(q) >= 0 || String(p.desc || "").toLowerCase().indexOf(q) >= 0;
+      });
+      html += '<div class="pt-pick-list" id="ptPickList">';
+      if (!list.length) html += '<p class="hint">' + (needSource && !sourceKey ? "Choose a job and day to see its points." : "No points with northing and easting here.") + "</p>";
+      list.forEach(function (p, i) {
+        var idx = chosen.indexOf(p);
+        html += '<button type="button" class="pt-pick-item' + (idx >= 0 ? " on" : "") + '" data-pick="' + all.indexOf(p) + '">' +
+          '<span class="pt-pick-name">' + esc(p.name || "") + "</span>" +
+          (p.desc ? '<span class="pt-pick-desc">' + esc(p.desc) + "</span>" : "") +
+          '<span class="pt-pick-ne">N ' + esc(fmt(p.n, 3)) + "  E " + esc(fmt(p.e, 3)) + "</span>" +
+          (idx >= 0 ? '<span class="pt-pick-ord">' + (idx + 1) + "</span>" : "") + "</button>";
+      });
+      html += "</div>";
+      html += '<div class="pt-pick-foot">' + (opts.multi
+        ? '<button type="button" class="btn btn-primary" id="ptPickDone">Use ' + chosen.length + " point" + (chosen.length === 1 ? "" : "s") + "</button>"
+        : '<span class="hint">Tap a point to use it.</span>') + "</div></div>";
+      dlg.innerHTML = html;
+      dlg.classList.remove("hidden");
+      $("ptPickCancel").onclick = closePickDlg;
+      var se = $("ptPickSearch");
+      se.oninput = function () {
+        query = se.value;
+        var pos = se.selectionStart;
+        render();
+        var s2 = $("ptPickSearch");
+        s2.focus();
+        try { s2.setSelectionRange(pos, pos); } catch (e) {}
+      };
+      if ($("ptPickSource")) $("ptPickSource").onchange = function () {
+        sourceKey = this.value;
+        var parts = sourceKey.split("|");
+        if (parts.length === 2 && api.loadPointsForDay) {
+          api.loadPointsForDay(parts[0], parts[1]).then(function (pts) { all = pts || []; render(); });
+        } else { all = []; render(); }
+      };
+      dlg.querySelectorAll("[data-pick]").forEach(function (b) {
+        b.onclick = function () {
+          var p = all[Number(b.getAttribute("data-pick"))];
+          if (!p) return;
+          if (!opts.multi) {
+            closePickDlg();
+            if (opts.onDone) opts.onDone([p]);
+            return;
+          }
+          var idx = chosen.indexOf(p);
+          if (idx >= 0) chosen.splice(idx, 1);
+          else chosen.push(p);
+          render();
+        };
+      });
+      dlg.querySelectorAll("[data-ord-up]").forEach(function (b) {
+        b.onclick = function (e) {
+          e.stopPropagation();
+          var i = Number(b.getAttribute("data-ord-up"));
+          if (i > 0) { var t = chosen[i - 1]; chosen[i - 1] = chosen[i]; chosen[i] = t; }
+          render();
+        };
+      });
+      dlg.querySelectorAll("[data-ord-dn]").forEach(function (b) {
+        b.onclick = function (e) {
+          e.stopPropagation();
+          var i = Number(b.getAttribute("data-ord-dn"));
+          if (i < chosen.length - 1) { var t = chosen[i + 1]; chosen[i + 1] = chosen[i]; chosen[i] = t; }
+          render();
+        };
+      });
+      dlg.querySelectorAll("[data-ord-rm]").forEach(function (b) {
+        b.onclick = function (e) {
+          e.stopPropagation();
+          chosen.splice(Number(b.getAttribute("data-ord-rm")), 1);
+          render();
+        };
+      });
+      if ($("ptPickDone")) $("ptPickDone").onclick = function () {
+        var out = chosen.slice();
+        closePickDlg();
+        if (opts.onDone) opts.onDone(out);
+      };
+    }
+    if (!needSource) {
+      all = (api && api.listPoints) ? (api.listPoints() || []) : [];
+    }
+    render();
+  }
+  function pickButton(id, label) {
+    return '<button type="button" class="btn btn-sm pt-pick-btn" id="' + id + '">' + esc(label || "Pick points") + "</button>";
+  }
+
+  /* ---------- Area ---------- */
+  var areaVerts = [];
   function areaHtml() {
-    return '<p class="hint">One point per line: North, East (comma, space, or tab). The figure is closed back to the first point automatically. Area uses the shoelace formula.</p><div class="card">' +
+    return '<p class="hint">Pick points from the day, or add a vertex by typing northing and easting. The figure is closed back to the first vertex automatically. Area uses the shoelace formula.</p><div class="card">' +
       fld("arUnits", "Units", { type: "select", options: unitOptions(jobUnits()) }) +
-      fld("arPts", "Coordinates", { type: "textarea", rows: 8, ph: "N, E", span: true }) +
-      resultBox('<p class="hint">Enter at least three points.</p>') + "</div>";
+      '<div class="actions" style="margin:6px 0"><button type="button" class="btn btn-primary" id="arPick">Pick points</button></div>' +
+      '<div id="arList" class="ar-list"></div>' +
+      '<details class="ar-manual"><summary>Add a vertex by typing N / E</summary><div class="grid g2" style="margin-top:6px">' +
+      fld("arManName", "Label (optional)", { ph: "e.g. corner" }) +
+      fld("arManN", "Northing", { dec: true, len: 4 }) +
+      fld("arManE", "Easting", { dec: true, len: 4 }) +
+      '</div><div class="actions"><button type="button" class="btn" id="arManAdd">Add vertex</button></div></details>' +
+      '<details class="ar-manual"><summary>Or paste a coordinate list</summary>' +
+      fld("arPts", "One point per line: N, E", { type: "textarea", rows: 5, ph: "N, E", span: true }) +
+      '<div class="actions"><button type="button" class="btn" id="arPasteAdd">Add pasted points</button></div></details>' +
+      resultBox('<p class="hint">Add at least three vertices.</p>') +
+      '<h3 style="margin-top:12px">Figure</h3><div class="ar-fig-wrap"><canvas id="arFig" width="640" height="480"></canvas></div>' +
+      "</div>";
+  }
+  function renderAreaList() {
+    var root = $("arList");
+    if (!root) return;
+    if (!areaVerts.length) { root.innerHTML = '<p class="hint">No vertices yet.</p>'; return; }
+    root.innerHTML = '<table class="ar-table"><thead><tr><th>#</th><th>Point</th><th>Northing</th><th>Easting</th><th></th></tr></thead><tbody>' +
+      areaVerts.map(function (v, i) {
+        return '<tr><td>' + (i + 1) + "</td><td>" + esc(v.name || "") + "</td><td>" + esc(fmt(v.n, 3)) + "</td><td>" + esc(fmt(v.e, 3)) + "</td>" +
+          '<td class="ar-row-acts"><button type="button" class="btn btn-sm" data-ar-up="' + i + '" aria-label="Move up"' + (i === 0 ? " disabled" : "") + '>\u2191</button>' +
+          '<button type="button" class="btn btn-sm" data-ar-dn="' + i + '" aria-label="Move down"' + (i === areaVerts.length - 1 ? " disabled" : "") + '>\u2193</button>' +
+          '<button type="button" class="btn btn-sm" data-ar-rm="' + i + '" aria-label="Remove">\u00d7</button></td></tr>';
+      }).join("") + "</tbody></table>";
+    root.querySelectorAll("[data-ar-up]").forEach(function (b) {
+      b.onclick = function () { var i = Number(b.getAttribute("data-ar-up")); if (i > 0) { var t = areaVerts[i - 1]; areaVerts[i - 1] = areaVerts[i]; areaVerts[i] = t; } runArea(); };
+    });
+    root.querySelectorAll("[data-ar-dn]").forEach(function (b) {
+      b.onclick = function () { var i = Number(b.getAttribute("data-ar-dn")); if (i < areaVerts.length - 1) { var t = areaVerts[i + 1]; areaVerts[i + 1] = areaVerts[i]; areaVerts[i] = t; } runArea(); };
+    });
+    root.querySelectorAll("[data-ar-rm]").forEach(function (b) {
+      b.onclick = function () { areaVerts.splice(Number(b.getAttribute("data-ar-rm")), 1); runArea(); };
+    });
+  }
+  function segCross(a, b, c, d) {
+    function o(p, q, r) { return (q.e - p.e) * (r.n - p.n) - (q.n - p.n) * (r.e - p.e); }
+    var o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b);
+    return (o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0) && o1 !== 0 && o2 !== 0 && o3 !== 0 && o4 !== 0;
+  }
+  function selfIntersections(pts) {
+    var hits = [], m = pts.length;
+    if (m < 4) return hits;
+    for (var i = 0; i < m; i++) {
+      for (var j = i + 1; j < m; j++) {
+        if (j === i + 1) continue;
+        if (i === 0 && j === m - 1) continue;
+        if (segCross(pts[i], pts[(i + 1) % m], pts[j], pts[(j + 1) % m])) hits.push([i, j]);
+      }
+    }
+    return hits;
+  }
+  function drawAreaFigure(pts, bad) {
+    var c = $("arFig");
+    if (!c) return;
+    var ctx = c.getContext("2d");
+    var W = c.width, H = c.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#fbfaf5";
+    ctx.fillRect(0, 0, W, H);
+    /* north arrow */
+    ctx.save();
+    ctx.strokeStyle = "#1a1a1a"; ctx.fillStyle = "#1a1a1a"; ctx.lineWidth = 2;
+    var nx = W - 34, ny = 26;
+    ctx.beginPath(); ctx.moveTo(nx, ny + 34); ctx.lineTo(nx, ny); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(nx, ny - 6); ctx.lineTo(nx - 7, ny + 10); ctx.lineTo(nx + 7, ny + 10); ctx.closePath(); ctx.fill();
+    ctx.font = "bold 16px sans-serif"; ctx.textAlign = "center"; ctx.fillText("N", nx, ny + 54);
+    ctx.restore();
+    if (!pts.length) {
+      ctx.fillStyle = "#6b6b6b"; ctx.font = "16px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("Add vertices to see the figure.", W / 2, H / 2);
+      return;
+    }
+    var pad = 56;
+    var minN = Infinity, maxN = -Infinity, minE = Infinity, maxE = -Infinity;
+    pts.forEach(function (p) { minN = Math.min(minN, p.n); maxN = Math.max(maxN, p.n); minE = Math.min(minE, p.e); maxE = Math.max(maxE, p.e); });
+    var spanE = Math.max(maxE - minE, 1e-9), spanN = Math.max(maxN - minN, 1e-9);
+    var sc = Math.min((W - pad * 2 - 40) / spanE, (H - pad * 2) / spanN);
+    var offX = (W - 40 - spanE * sc) / 2, offY = (H - spanN * sc) / 2;
+    function X(e) { return offX + (e - minE) * sc; }
+    function Y(nn) { return H - offY - (nn - minN) * sc; }
+    if (pts.length >= 3) {
+      ctx.beginPath();
+      pts.forEach(function (p, i) { if (i === 0) ctx.moveTo(X(p.e), Y(p.n)); else ctx.lineTo(X(p.e), Y(p.n)); });
+      ctx.closePath();
+      ctx.fillStyle = bad ? "rgba(190, 40, 30, 0.12)" : "rgba(60, 120, 190, 0.14)";
+      ctx.fill();
+    }
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = bad ? "#b3261e" : "#1f4e79";
+    ctx.beginPath();
+    pts.forEach(function (p, i) { if (i === 0) ctx.moveTo(X(p.e), Y(p.n)); else ctx.lineTo(X(p.e), Y(p.n)); });
+    if (pts.length >= 3) ctx.closePath();
+    ctx.stroke();
+    pts.forEach(function (p, i) {
+      ctx.beginPath();
+      ctx.arc(X(p.e), Y(p.n), 5, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = "#1a1a1a"; ctx.stroke();
+      var lab = (i + 1) + (p.name ? "  " + p.name : "");
+      ctx.font = "15px sans-serif"; ctx.fillStyle = "#1a1a1a"; ctx.textAlign = "left";
+      ctx.fillText(lab, X(p.e) + 8, Y(p.n) - 8);
+    });
+  }
+  function runArea() {
+    renderAreaList();
+    var unit = $("arUnits") ? $("arUnits").value : "us-ft";
+    var pts = areaVerts;
+    var box = $("toolResult");
+    var bad = selfIntersections(pts);
+    drawAreaFigure(pts, bad.length > 0);
+    if (!box) return;
+    if (pts.length < 3) { box.innerHTML = '<p class="hint">Add at least three vertices.</p>'; return; }
+    var sum = 0, per = 0;
+    for (var i = 0; i < pts.length; i++) {
+      var a = pts[i], b = pts[(i + 1) % pts.length];
+      sum += a.e * b.n - b.e * a.n;
+      per += Math.sqrt(Math.pow(b.n - a.n, 2) + Math.pow(b.e - a.e, 2));
+    }
+    var area = Math.abs(sum) / 2;
+    var ul = esc(unitLabel(unit));
+    var html = "<div class=\"row\"><span>Vertices</span><span>" + pts.length + "</span></div>" +
+      "<div class=\"row\"><span>Area</span><span>" + fmt(area, 2) + " sq " + ul + "</span></div>";
+    if (unit === "m") html += "<div class=\"row\"><span>Acres</span><span>" + fmt(area / 4046.8564224, 4) + "</span></div>";
+    else html += "<div class=\"row\"><span>Acres</span><span>" + fmt(area / 43560, 4) + "</span></div>";
+    html += "<div class=\"row\"><span>Perimeter</span><span>" + fmt(per, 3) + " " + ul + "</span></div>";
+    if (bad.length) html += '<div class="row ar-bad"><span>Figure</span><span>Self-intersecting \u2014 check vertex order</span></div>';
+    box.innerHTML = html;
   }
   function bindArea() {
-    function run() {
-      var unit = $("arUnits").value;
-      var pts = [];
+    areaVerts = [];
+    $("arUnits").addEventListener("change", runArea);
+    $("arPick").onclick = function () {
+      openPointDialog({
+        title: "Pick area points", multi: true,
+        onDone: function (list) {
+          list.forEach(function (p) { areaVerts.push({ name: p.name || "", n: p.n, e: p.e }); });
+          runArea();
+        }
+      });
+    };
+    $("arManAdd").onclick = function () {
+      var nn = n($("arManN").value), ee = n($("arManE").value);
+      if (nn == null || ee == null) { toast("Enter northing and easting"); return; }
+      areaVerts.push({ name: String($("arManName").value || "").trim(), n: nn, e: ee });
+      $("arManN").value = ""; $("arManE").value = ""; $("arManName").value = "";
+      runArea();
+    };
+    $("arPasteAdd").onclick = function () {
+      var added = 0;
       String($("arPts").value || "").split(/\r?\n/).forEach(function (line) {
         var p = line.trim().split(/[,\s\t]+/).filter(Boolean);
-        if (p.length >= 2 && n(p[0]) != null && n(p[1]) != null) pts.push({ n: n(p[0]), e: n(p[1]) });
+        if (p.length >= 3 && n(p[1]) != null && n(p[2]) != null && n(p[0]) == null) { areaVerts.push({ name: p[0], n: n(p[1]), e: n(p[2]) }); added++; }
+        else if (p.length >= 2 && n(p[0]) != null && n(p[1]) != null) { areaVerts.push({ name: "", n: n(p[0]), e: n(p[1]) }); added++; }
       });
-      var box = $("toolResult");
-      if (pts.length < 3) { box.innerHTML = '<p class="hint">Enter at least three points.</p>'; return; }
-      var sum = 0;
-      for (var i = 0; i < pts.length; i++) {
-        var a = pts[i], b = pts[(i + 1) % pts.length];
-        sum += a.e * b.n - b.e * a.n;
-      }
-      var area = Math.abs(sum) / 2;
-      var html = "<div class=\"row\"><span>Points</span><span>" + pts.length + "</span></div>" +
-        "<div class=\"row\"><span>Area</span><span>" + fmt(area, 4) + " sq " + esc(unitLabel(unit)) + "</span></div>";
-      if (unit === "us-ft") html += "<div class=\"row\"><span>Acres (43,560 sq US survey ft)</span><span>" + fmt(area / 43560, 4) + "</span></div>";
-      else if (unit === "intl-ft") html += "<div class=\"row\"><span>Acres (43,560 sq international ft)</span><span>" + fmt(area / 43560, 4) + "</span></div>";
-      else html += "<div class=\"row\"><span>Hectares</span><span>" + fmt(area / 10000, 4) + "</span></div>" +
-        "<div class=\"row\"><span>Acres (1 ac = 4046.8564224 m², international)</span><span>" + fmt(area / 4046.8564224, 4) + "</span></div>";
-      box.innerHTML = html;
-    }
-    $("arPts").addEventListener("input", run);
-    $("arUnits").addEventListener("change", run);
+      if (added) $("arPts").value = "";
+      runArea();
+    };
+    runArea();
   }
 
   function csfHtml() {
