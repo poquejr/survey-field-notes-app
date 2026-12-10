@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 56;
+  var APP_VERSION = 57;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -2978,7 +2978,6 @@
       updateImportSummary();
       return;
     }
-    var netIds = networkPointIds(evs);
     root.innerHTML = evs.map(function (ev) {
       var pt = eventPoint(ev);
       var chk = pt ? checkPointNumber(pt, ev.id) : { outside: ev.warnOutside, duplicate: ev.warnDuplicate, messages: [] };
@@ -2987,7 +2986,7 @@
         : "";
       var st = ev.status ? '<span class="badge ' + esc(ev.status) + '">' + esc(ev.status) + "</span>" : "";
       var detail = eventDetails(ev);
-      return '<article class="event" data-eid="' + esc(ev.id) + '"><header>' + (netIds[ev.id] ? '<span class="net-tag">network</span>' : "") + '<strong>' + esc(eventLabel(ev)) + "</strong>" +
+      return '<article class="event" data-eid="' + esc(ev.id) + '"><header>' + '<strong>' + esc(eventLabel(ev)) + "</strong>" +
         (pt ? " · pt " + esc(pt) : "") + " " + st +
         '<span class="when">' + esc(ev.time || "") + '</span></header>' +
         (detail ? "<p>" + esc(detail) + "</p>" : "") +
@@ -7285,7 +7284,7 @@
     lines = lines.filter(Boolean);
     var base = kind === "text"
       ? (obj.fontSize || 22)
-      : (kind === "pole" ? Math.max(10, Math.round((obj.size || 18) * 0.72)) : Math.max(11, Math.round((obj.size || 18) * 0.9)));
+      : (kind === "pole" ? Math.max(10, Math.round((obj.labelSize || obj.size || 18) * 0.72)) : Math.max(11, Math.round((obj.size || 18) * 0.9)));
     var fs = Math.max(8, Math.round(base * scale));
     ctx.save();
     ctx.font = "bold " + fs + "px sans-serif";
@@ -10832,19 +10831,6 @@
     });
     return rows;
   }
-  /* v56: points logged or imported while a Network RTK setup is the active setup get a small "network" tag (Total Station and GNSS base points do not) */
-  function networkPointIds(evs) {
-    var ids = {}, cur = "";
-    (evs || []).slice().sort(function (a, b) {
-      return eventSortKey(a).localeCompare(eventSortKey(b));
-    }).forEach(function (ev) {
-      if (ev.type === "network_rtk") cur = "network";
-      else if (ev.type === "gnss_base") cur = (jxlIsVirtualBase(ev) && cur === "network") ? "network" : "gnss";
-      else if (ev.type === "ts_setup") cur = "ts";
-      else if (cur === "network" && (ev.type === "point_log" || ev.type === "topo")) ids[ev.id] = true;
-    });
-    return ids;
-  }
   function networkSetupBlockRows(ev) {
     var f = (ev && ev.fields) || {};
     var lines = [{ text: "NETWORK RTK" + (fbTxt(f.provider) ? " \u2014 " + fbTxt(f.provider) : "") }];
@@ -10904,12 +10890,18 @@
     });
     return out;
   }
+  function sketchHasDrawing(objs) {
+    return Array.isArray(objs) && objs.some(function (o) {
+      if (!o) return false;
+      if (o.type === "text") return !!String(o.text || "").trim();
+      return true;
+    });
+  }
   function fieldBookItems(st) {
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
       return eventSortKey(a).localeCompare(eventSortKey(b));
     });
     evs = tidyImportedBookEvents(evs);
-    var netIds = networkPointIds(evs);
     var items = [];
     function addItemsFor(ev) {
       var left = fieldBookLeft(ev);
@@ -10952,7 +10944,8 @@
       }
       if (ev.type === "sketch") {
         var objs = ev.fields && Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects : null;
-        var hasMedia = !!(ev.fileId || (objs && objs.length));
+        /* v57: an empty hand sketch (no strokes or objects, or only blank text) is left out of the book */
+        var hasMedia = !!(ev.fileId || sketchHasDrawing(objs));
         var notes = String(ev.notes || "").trim();
         if (hasMedia) {
           items.push({
@@ -10997,7 +10990,7 @@
         if (photoNotes) items.push({ kind: "line", left: left, right: photoNotes });
         return;
       }
-      items.push({ kind: "line", left: left, right: right, net: !!netIds[ev.id] });
+      items.push({ kind: "line", left: left, right: right});
     }
     evs.forEach(function (ev) {
       var n0 = items.length, k;

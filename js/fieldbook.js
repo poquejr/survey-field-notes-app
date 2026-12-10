@@ -176,6 +176,22 @@
     return { font: hardMin, lines: wrapLines(raw, family, hardMin, maxW, "600", tracking) };
   }
 
+  /* v57: name of a sketch in its timeline reference line */
+  function footerText(page) {
+    var refs = (page.footerRefs || []).map(function (r) { return (r.left ? r.left + " " : "") + (r.right || ""); });
+    return [page.footer || ""].concat(refs).filter(Boolean).join("  \u00b7  ");
+  }
+  function sketchRefText(name, page) {
+    var pg = " (page " + page + ")";
+    var nm = String(name || "");
+    if (/\bsketch\b/i.test(nm)) return nm + pg;
+    return "Sketch" + (nm ? ": " + nm : "") + pg;
+  }
+  function sketchRefName(notes) {
+    var t = String(notes || "").trim().split(/\r?\n/)[0].trim();
+    if (t.length > 48) t = t.slice(0, 46).trim() + "\u2026";
+    return t;
+  }
   function paginate(model) {
     model = model || {};
     var settings = model.settings || loadSettings();
@@ -282,6 +298,7 @@
         return false;
       }
       var i, it, photoNotes;
+      var deferredSketches = [];
       for (i = 0; i < items.length; i++) {
         it = items[i];
         if (it.kind === "line") {
@@ -289,18 +306,56 @@
         } else if (it.kind === "block") {
           pushBlock(it.rows, it.evId);
         } else if (it.kind === "sketch") {
-          if (String(it.right || "").trim()) pushNote(it.left || "", it.right, it.evId, it.net);
-          pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape", rotation: it.rotation || 0, eventId: it.eventId || "" }]);
+          /* v57: sketches go to the final pages of the book; the timeline keeps a one-line reference with the page they are on */
+          deferredSketches.push(it);
+          /* the reference text is sized with a two-digit page placeholder so its wrapped lines are already counted in the page fit */
+          var refName = sketchRefName(it.right || it.caption || "");
+          var refLines = wrapText(caps(sketchRefText(refName, "88")), font.family, 17, rightW);
+          if (refLines.length > 1 && notes.length && notes.length + refLines.length > pageRows(pageNo) && refLines.length <= pageRows(pageNo)) flushNotes(true, false);
+          refLines.forEach(function (ln, li) {
+            if (notes.length >= pageRows(pageNo)) flushNotes(true, false);
+            notes.push({ left: li === 0 ? caps(it.left || "") : "", right: ln, evId: it.evId || "", sketchRef: true, sketchPart: li, sketchName: refName, sketchKey: it.eventId || it.evId || "" });
+          });
         } else if (it.kind === "photo") {
           /* v43/v45: never place photo images on Field Book pages. Legacy kind:"photo" items become a notes line only when the crew typed notes. */
           photoNotes = String(it.caption || it.right || "").trim();
           if (photoNotes && !isAutoPhotoLine(photoNotes)) pushNote(it.left || "", photoNotes);
         }
       }
-      if (notes.length || pages.length === startLen) flushNotes(false, true);
+      if (notes.length || (pages.length === startLen && !deferredSketches.length)) flushNotes(deferredSketches.length > 0, true);
+      /* v57: the Sketches section, in time order; Pole Sketch sheets keep their 1-of-N order (they are made in that order) */
+      deferredSketches.forEach(function (sk) {
+        var pg = tag({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: "sketch", items: [{ title: sk.title || "", caption: sk.caption || "", fileId: sk.fileId || "", sketchObjects: sk.sketchObjects || null, media: "sketch", orientation: sk.orientation || "landscape", rotation: sk.rotation || 0, eventId: sk.eventId || "" }] });
+        pg.sketchKey = sk.eventId || sk.evId || "";
+        pg.sketchSection = true;
+        pages.push(pg);
+      });
       if (sec.finished && pages.length > startLen) pages[pages.length - 1].footer = "END SURVEY";
     });
     pages = pages.filter(function (p) { return p && p.kind !== "cover"; });
+    /* v57: a notes page that holds nothing but sketch reference lines (the notes before it filled their page exactly) is dropped;
+       its reference lines move into the footer of the notes page before it, so no nearly blank ruled page is left. */
+    for (var pi = pages.length - 1; pi > 0; pi--) {
+      var pgx = pages[pi], prev = pages[pi - 1];
+      if (pgx.kind !== "notes" || !(pgx.rows || []).length || !pgx.rows.every(function (r) { return r.sketchRef; })) continue;
+      if (!prev || prev.kind !== "notes" || prev.dayId !== pgx.dayId) continue;
+      prev.footerRefs = (prev.footerRefs || []).concat(pgx.rows);
+      pages.splice(pi, 1);
+    }
+    pages.forEach(function (p, i) { p.pageNo = i + 1; });
+    /* v57: fill in "see page N" on the timeline reference lines */
+    var sketchPage = {};
+    pages.forEach(function (p) { if (p.sketchSection && p.sketchKey) sketchPage[p.sketchKey] = p.pageNo; });
+    pages.forEach(function (p) {
+      (p.rows || []).concat(p.footerRefs || []).forEach(function (r) {
+        if (!r.sketchRef) return;
+        var pg = sketchPage[r.sketchKey];
+        if (!pg) return;
+        var full = caps(sketchRefText(r.sketchName || "", String(pg)));
+        var lines = wrapText(full, font.family, 17, rightW);
+        if (lines.length > r.sketchPart) r.right = lines[r.sketchPart];
+      });
+    });
     return pages;
   }
 
@@ -590,7 +645,7 @@
           if (rowHasRich(r)) {
             html += richRowHtml(r);
           } else {
-            html += '<div class="fb-row"' + evAttr(r.evId) + '><span class="fb-left">' + escapeHtml(r.left || "") + '</span>' + (r.net ? '<span class="fb-net">network</span>' : "") + '<span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
+            html += '<div class="fb-row"' + evAttr(r.evId) + '><span class="fb-left">' + escapeHtml(r.left || "") + '</span>' + '<span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
           }
         });
         html += "</div>";
@@ -604,7 +659,7 @@
         });
         html += "</div>";
       }
-      if (page.footer) html += '<div class="fb-foot">' + escapeHtml(caps(page.footer)) + "</div>";
+      if (page.footer || (page.footerRefs && page.footerRefs.length)) html += '<div class="fb-foot">' + escapeHtml(caps(footerText(page))) + "</div>";
     }
     el.innerHTML = html;
     return el;
@@ -829,7 +884,6 @@
         inkFont(row.small ? baseFont * 0.78 : baseFont);
         var leftX = geo.pad * s + 2 * s;
         if (row.left) ctx.fillText(row.left, leftX, y);
-        if (row.net && !(row.icon && FB_ICON_KINDS[row.icon])) drawNetLabel(ctx, "network", gutterX - 8 * s, y, s, inkFont, baseFont);
         var descX = gutterX + 8 * s;
         var descRight = W - geo.pad * s - 6 * s;
         var descW = descRight - descX;
@@ -886,10 +940,10 @@
         }
       });
     }
-    if (page.footer) {
+    if (page.footer || (page.footerRefs && page.footerRefs.length)) {
       inkFont(16);
       ctx.textAlign = "center";
-      ctx.fillText(caps(page.footer), W / 2, H - (geo.pad + 6) * s);
+      ctx.fillText(caps(footerText(page)), W / 2, H - (geo.pad + 6) * s);
       ctx.textAlign = "left";
     }
     return c;

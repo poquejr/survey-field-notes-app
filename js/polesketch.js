@@ -21,8 +21,12 @@
   var PAGES = { portrait: { w: 560, h: 800 }, landscape: { w: 800, h: 560 } };
   var MARGIN = { l: 90, r: 90, t: 96, b: 70 };
   var MAX_PX_PER_M = 14;
-  var POLE_SIZE = 18;
-  var POLE_INSET = 16;
+  var POLE_SIZE_BASE = 18;
+  var POLE_SCALE = 0.75;        /* v57: pole symbols are drawn at 3/4 of the old size (labels keep their old size) */
+  var POLE_SIZE = Math.round(POLE_SIZE_BASE * POLE_SCALE * 10) / 10;
+  var POLE_RADIUS = POLE_SIZE * 0.85;          /* drawn radius of a pole circle */
+  var CROWD_PX = 3 * POLE_RADIUS;              /* v57: poles whose drawn spots are closer than about 1.5 symbol widths are pulled apart */
+  var POLE_INSET = 12;            /* v57: was 16, scaled with the pole symbols */
   var MIN_GUY_PX = 48;          /* a guy shorter than this on the page would hide behind its pole, so it is drawn this long, in the true direction */
 
   function anyMatch(list, s) { for (var i = 0; i < list.length; i++) if (list[i].test(s)) return true; return false; }
@@ -284,28 +288,94 @@
     return res;
   }
 
+  /* v57: schematic de-overlap. Poles whose true spots are closer than about 1.5 symbol widths are moved apart on the sheet only:
+     along the perpendicular of the pole line, existing poles to the left of the direction of travel and new poles to the right;
+     poles of the same kind that are still crowded are spread along the line. Stored point coordinates are never changed.
+     -> [{ t: true px, d: drawn px }] parallel to pts */
+  function spreadPoles(pts) {
+    var n = pts.length, i, j;
+    var res = pts.map(function (q) { return { t: { x: q.xy.x, y: q.xy.y }, d: { x: q.xy.x, y: q.xy.y } }; });
+    if (n < 2) return res;
+    var parent = pts.map(function (_, k) { return k; });
+    function find(k) { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; }
+    function near(p1, p2) { return Math.hypot(pts[p1].xy.x - pts[p2].xy.x, pts[p1].xy.y - pts[p2].xy.y) < CROWD_PX; }
+    for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
+      if (!near(i, j) || find(i) === find(j)) continue;
+      var gi = [], gj = [], ok = true;
+      for (var m = 0; m < n; m++) { if (find(m) === find(i)) gi.push(m); else if (find(m) === find(j)) gj.push(m); }
+      gi.forEach(function (x) { gj.forEach(function (y) { if (!near(x, y)) ok = false; }); });
+      if (ok) parent[find(i)] = find(j);
+    }
+    var groups = {};
+    for (i = 0; i < n; i++) { var r = find(i); (groups[r] = groups[r] || []).push(i); }
+    Object.keys(groups).forEach(function (k) {
+      var idx = groups[k].sort(function (a, b) { return a - b; });
+      if (idx.length < 2) return;
+      var f = idx[0], l = idx[idx.length - 1];
+      var a = f > 0 ? f - 1 : f, b = l < n - 1 ? l + 1 : l;
+      var dx = pts[b].xy.x - pts[a].xy.x, dy = pts[b].xy.y - pts[a].xy.y, L = Math.hypot(dx, dy);
+      var u = L > 1 ? { x: dx / L, y: dy / L } : { x: 0, y: -1 };   /* direction of travel (north when unknown) */
+      var v = { x: u.y, y: -u.x };                                    /* left of travel */
+      var cx = 0, cy = 0;
+      idx.forEach(function (m) { cx += pts[m].xy.x; cy += pts[m].xy.y; });
+      cx /= idx.length; cy /= idx.length;
+      var ex = [], nw = [];
+      idx.forEach(function (m) { (pts[m].p.isNew ? nw : ex).push(m); });
+      function alongOf(m) { return (pts[m].xy.x - cx) * u.x + (pts[m].xy.y - cy) * u.y; }
+      ex.sort(function (p1, p2) { return alongOf(p1) - alongOf(p2); });
+      nw.sort(function (p1, p2) { return alongOf(p1) - alongOf(p2); });
+      var apart = ex.length && nw.length;
+      function place(list, side) {
+        var alongs = list.map(function (m) { return (pts[m].xy.x - cx) * u.x + (pts[m].xy.y - cy) * u.y; });
+        for (var q = 1; q < alongs.length; q++) if (alongs[q] - alongs[q - 1] < CROWD_PX) alongs[q] = alongs[q - 1] + CROWD_PX;
+        if (alongs.length > 1) {
+          var shift = 0;
+          alongs.forEach(function (x) { shift += x; });
+          shift /= alongs.length;
+          alongs = alongs.map(function (x) { return x - shift; });
+        }
+        list.forEach(function (m, q) {
+          var off = apart ? side * CROWD_PX / 2 : 0;
+          res[m].d = { x: r1(cx + alongs[q] * u.x + off * v.x), y: r1(cy + alongs[q] * u.y + off * v.y) };
+        });
+      }
+      place(ex, 1);    /* existing: left of travel */
+      place(nw, -1);   /* new: right of travel */
+    });
+    return res;
+  }
+
   /* ---- turn one planned sheet into ordinary sketch objects ---- */
   function build(sh, all) {
     var obj = [];
     var pts = sh.poles.map(function (p) { return { p: p, xy: sh.toPx(p.e, p.n) }; });
+    /* v57: drawn positions (schematic de-overlap). Spans, poles and guy starts use the drawn spot; the true spot gets a thin leader. */
+    var drawn = spreadPoles(pts);
+    var drawnByName = {};
+    pts.forEach(function (q, k) { q.drawn = drawn[k].d; drawnByName[String(q.p.name)] = drawn[k].d; });
     /* spans between consecutive poles: solid when either end is new, dashed when both are existing */
     for (var i = 1; i < pts.length; i++) {
-      var a = pts[i - 1].xy, b = pts[i].xy, L = Math.hypot(b.x - a.x, b.y - a.y);
+      var a = pts[i - 1].drawn, b = pts[i].drawn, L = Math.hypot(b.x - a.x, b.y - a.y);
       if (L < POLE_INSET * 2 + 4) continue;
       var ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
       obj.push({ type: "line", x1: r1(a.x + ux * POLE_INSET), y1: r1(a.y + uy * POLE_INSET), x2: r1(b.x - ux * POLE_INSET), y2: r1(b.y - uy * POLE_INSET), dashed: !(pts[i - 1].p.isNew || pts[i].p.isNew), width: 1.3 });
     }
     pts.forEach(function (q) {
-      obj.push({ type: "symbol", kind: q.p.isNew ? "poleNew" : "poleExist", x: q.xy.x, y: q.xy.y, size: POLE_SIZE, label: q.p.name, pointNo: q.p.name, poleNo: q.p.poleNo || "", angle: 0 });
+      obj.push({ type: "symbol", kind: q.p.isNew ? "poleNew" : "poleExist", x: q.drawn.x, y: q.drawn.y, size: POLE_SIZE, labelSize: POLE_SIZE_BASE, label: q.p.name, pointNo: q.p.name, poleNo: q.p.poleNo || "", angle: 0 });
+    });
+    /* leaders: thin line from a moved symbol back to its true spot */
+    pts.forEach(function (q) {
+      if (Math.hypot(q.drawn.x - q.xy.x, q.drawn.y - q.xy.y) < 1) return;
+      obj.push({ type: "line", x1: q.xy.x, y1: q.xy.y, x2: q.drawn.x, y2: q.drawn.y, dashed: false, width: 0.6, leader: true });
     });
     /* anchors: guy line from the pole to the anchor, open U at the anchor; solid = new, dashed = existing */
     sh.anchors.forEach(function (x) {
-      var pxy = sh.toPx(x.pole.e, x.pole.n), axy = sh.toPx(x.a.e, x.a.n);
+      var pxy = drawnByName[String(x.pole.name)] || sh.toPx(x.pole.e, x.pole.n), axy = sh.toPx(x.a.e, x.a.n);
       var gl = Math.hypot(axy.x - pxy.x, axy.y - pxy.y);
       if (gl < 0.5) return;
       if (gl < MIN_GUY_PX) axy = { x: r1(pxy.x + (axy.x - pxy.x) / gl * MIN_GUY_PX), y: r1(pxy.y + (axy.y - pxy.y) / gl * MIN_GUY_PX) };
       var g = { type: "guy", x1: pxy.x, y1: pxy.y, x2: axy.x, y2: axy.y, size: POLE_SIZE, guyStyle: "anchor", dashed: !x.a.isNew, width: 1.8 };
-      if (x.pole.isNew) g.startInset = r1(POLE_SIZE * 0.85);
+      if (x.pole.isNew) g.startInset = r1(POLE_RADIUS);
       obj.push(g);
     });
     /* north arrow (plain editable lines and a letter) */
