@@ -55,6 +55,14 @@
   function fileDelete(id) {
     return tx("files", "readwrite", function (s) { return s.delete(id); });
   }
+  function kvByPrefix(prefix) {
+    return tx("kv", "readonly", function (s) {
+      return s.getAll(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+    });
+  }
+  function fileKeys() {
+    return tx("files", "readonly", function (s) { return s.getAllKeys(); });
+  }
   function fileGetAll() {
     return tx("files", "readonly", function (s) { return s.getAll(); });
   }
@@ -66,6 +74,8 @@
     filePut: filePut,
     fileGet: fileGet,
     fileDelete: fileDelete,
+    kvByPrefix: kvByPrefix,
+    fileKeys: fileKeys,
     fileGetAll: fileGetAll
   };
 })(window);

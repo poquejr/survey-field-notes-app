@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 53;
+  var APP_VERSION = 54;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -184,6 +184,35 @@
     return false;
   }
 
+  /* v54: transient draft fields (leading underscore) and functions never go into storage. */
+  function storableEvent(ev) {
+    if (!ev || typeof ev !== "object") return ev;
+    var dirty = false, k;
+    for (k in ev) {
+      if (Object.prototype.hasOwnProperty.call(ev, k) && (k.charAt(0) === "_" || typeof ev[k] === "function")) { dirty = true; break; }
+    }
+    if (!dirty) return ev;
+    var out = {};
+    for (k in ev) {
+      if (!Object.prototype.hasOwnProperty.call(ev, k)) continue;
+      if (k.charAt(0) === "_" || typeof ev[k] === "function") continue;
+      out[k] = ev[k];
+    }
+    return out;
+  }
+  function storableState(st) {
+    if (!st || !Array.isArray(st.events)) return st;
+    var copy = Object.assign({}, st);
+    copy.events = st.events.map(storableEvent);
+    return copy;
+  }
+  function storeErrorMessage(err, fallback) {
+    var name = err && err.name;
+    if (name === "QuotaExceededError" || (err && /quota/i.test(String(err.message || "")))) {
+      return "This phone is out of storage for the app. Free up space (or turn on Settings \u2192 Also save each photo to the phone), then try again.";
+    }
+    return fallback;
+  }
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 250);
@@ -194,15 +223,29 @@
       state.jobId = activeJobId;
       state.dayId = activeDayId;
       syncActiveMeta();
-      var writes = [
-        FNIdb.kvSet(jobDayRecordKey(activeJobId, activeDayId), state),
-        FNIdb.kvSet(DAY_KEY, state),
-        persistJobs(),
-        persistDays(activeJobId),
-        FNIdb.kvSet(ACTIVE_JOB_KEY, activeJobId),
-        FNIdb.kvSet(ACTIVE_DAY_KEY, activeDayId)
-      ];
-      return Promise.all(writes).catch(function () { toast("Could not save on this device"); });
+      /* v54: never hand IndexedDB the live state directly. A draft property that cannot be cloned
+         (a function, a DOM node) used to make every later save fail with "Could not save on this device". */
+      var snap = storableState(state);
+      function writeAll(st) {
+        return Promise.all([
+          FNIdb.kvSet(jobDayRecordKey(activeJobId, activeDayId), st),
+          FNIdb.kvSet(DAY_KEY, st),
+          persistJobs(),
+          persistDays(activeJobId),
+          FNIdb.kvSet(ACTIVE_JOB_KEY, activeJobId),
+          FNIdb.kvSet(ACTIVE_DAY_KEY, activeDayId)
+        ]);
+      }
+      return writeAll(snap).catch(function (err) {
+        if (err && err.name === "DataCloneError") {
+          /* last resort: plain-JSON copy drops anything that cannot be stored */
+          try { return writeAll(JSON.parse(JSON.stringify(snap))); } catch (e2) { err = e2; }
+        }
+        throw err;
+      }).catch(function (err) {
+        console.error("save failed", err);
+        toast(storeErrorMessage(err, "Could not save on this device"));
+      });
     }
     return Promise.resolve();
   }
@@ -385,7 +428,7 @@
     return Promise.all([
       persistJobs(),
       persistDays(job.id),
-      FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st)
+      FNIdb.kvSet(jobDayRecordKey(job.id, day.id), storableState(st))
     ]);
   }
   function loadStartup() {
@@ -464,7 +507,7 @@
     st.jobId = job.id;
     st.dayId = day.id;
     persistDays(job.id);
-    FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st).catch(function () {});
+    FNIdb.kvSet(jobDayRecordKey(job.id, day.id), storableState(st)).catch(function () {});
     return { meta: day, state: st };
   }
   function dayByDate(jobId, date) {
@@ -500,8 +543,50 @@
         fieldFrom = "";
         showView(opts.view || "collect");
       }
+      setTimeout(maybeRecoverOrphanPhotos, 1500);
       return FNIdb.kvSet(ACTIVE_JOB_KEY, jobId).then(function () { return FNIdb.kvSet(ACTIVE_DAY_KEY, dayId); });
     }).catch(function () { toast("Could not open that day"); });
+  }
+  /* v54: photo files that are in the phone's storage but not listed in any day (what an earlier
+     failed save leaves behind). Offered once per session; nothing is added without a yes. */
+  var orphanChecked = false;
+  function maybeRecoverOrphanPhotos() {
+    if (orphanChecked || !activeJobId || !activeDayId) return;
+    orphanChecked = true;
+    Promise.all([FNIdb.kvByPrefix("job-day-v1:"), FNIdb.fileKeys(), FNIdb.kvGet("orphan-dismissed-v1")]).then(function (r) {
+      var referenced = {};
+      (r[0] || []).forEach(function (day) {
+        ((day && day.events) || []).forEach(function (e) { if (e && e.fileId) referenced[e.fileId] = true; });
+      });
+      referenced[""] = true;
+      var dismissed = (r[2] && r[2].ids) || {};
+      var orphans = (r[1] || []).filter(function (k) {
+        return String(k).indexOf("photo-") === 0 && !referenced[k] && !dismissed[k];
+      });
+      if (!orphans.length) return;
+      return Promise.all(orphans.map(function (k) { return FNIdb.fileGet(k); })).then(function (recs) {
+        recs = recs.filter(function (x) { return x && x.kind === "photo" && x.blob && x.name; });
+        if (!recs.length) return;
+        var names = recs.map(function (x) { return x.name; });
+        var msg = recs.length + " photo file" + (recs.length === 1 ? " is" : "s are") + " saved on this phone but not listed in any day (" + names.slice(0, 6).join(", ") + (names.length > 6 ? ", \u2026" : "") + "). This can happen if a save failed. Add " + (recs.length === 1 ? "it" : "them") + " to today\u2019s notes?";
+        if (confirm(msg)) {
+          recs.forEach(function (x) {
+            var base = String(x.name).replace(/\.jpe?g$/i, "").replace(/_\d+$/, "");
+            var m = /^(.*\d)[a-d]$/i.exec(base);
+            if (m) base = m[1];
+            state.events.push({ id: uid(), type: "photo", time: "", ts: new Date().toISOString(), pointNo: base, notes: "Recovered photo file " + x.name, fields: { recovered: true }, filename: x.name, fileId: x.id });
+          });
+          renderTimeline();
+          saveNow();
+          toast("Added " + recs.length + " photo" + (recs.length === 1 ? "" : "s") + " to today");
+        } else {
+          var ids = {};
+          Object.keys(dismissed).forEach(function (k) { ids[k] = true; });
+          recs.forEach(function (x) { ids[x.id] = true; });
+          FNIdb.kvSet("orphan-dismissed-v1", { ids: ids }).catch(function () {});
+        }
+      });
+    }).catch(function (err) { console.warn("orphan check", err); });
   }
   function markDayPackaged() {
     if (!activeJobId || !activeDayId) return;
@@ -1380,8 +1465,35 @@
         '<button type="button" class="circle-btn" id="moreCheckUpdate">Check for update</button>' +
       "</div>" +
       '<p class="hint">Default equipment fills new days. A template can fill equipment too, and any other start-of-day field.</p>' +
+      '<label class="fld span-row" style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="morePhoneCopy" type="checkbox"' + (phoneCopyOn() ? " checked" : "") + '><span style="text-transform:none;letter-spacing:0;font-size:14px;font-weight:700;color:var(--ink)">Also save each photo to the phone</span></label>' +
+      '<p class="hint" id="morePhoneHint"></p>' +
+      (folderPickerAvailable() ? '<button type="button" class="btn btn-sm' + (phoneCopyOn() ? "" : " hidden") + '" id="morePhoneFolder">Choose folder</button>' : "") +
       '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>';
     $("ovFoot").innerHTML = "";
+    function refreshPhoneHint() {
+      getPhoneDir().then(function (dir) {
+        if ($("morePhoneHint")) $("morePhoneHint").textContent = phoneCopyOn() ? photoCopyHintText(dir && dir.name) : "Off. Photos stay in the app only (Photo Report and Finish Day zip still include them).";
+        if ($("morePhoneFolder")) { $("morePhoneFolder").classList.toggle("hidden", !phoneCopyOn()); $("morePhoneFolder").textContent = dir ? "Change folder" : "Choose folder"; }
+      });
+    }
+    refreshPhoneHint();
+    $("morePhoneCopy").addEventListener("change", function () {
+      var on = $("morePhoneCopy").checked;
+      setPhoneCopyOn(on);
+      refreshPhoneHint();
+      if (on) {
+        requestPersistentStorage();
+        if (folderPickerAvailable()) {
+          getPhoneDir().then(function (dir) {
+            if (dir) return;
+            pickPhoneDir().then(refreshPhoneHint, function () { toast("No folder chosen \u2014 copies will go to Downloads"); refreshPhoneHint(); });
+          });
+        }
+      }
+    });
+    if ($("morePhoneFolder")) $("morePhoneFolder").onclick = function () {
+      pickPhoneDir().then(refreshPhoneHint, function (err) { if (!err || err.name !== "AbortError") toast("Could not use that folder"); });
+    };
     $("gearEquip").onclick = function () { overlayReturn = openMoreMenu; openDefaultEquip(); };
     $("moreBooks").onclick = function () { closeOverlay(); openFieldBooksShelf(); };
     $("moreScan").onclick = function () { closeOverlay(); showView("scan"); };
@@ -2450,6 +2562,7 @@
     $("overlay").classList.add("hidden");
     $("ovBody").innerHTML = "";
     $("ovFoot").innerHTML = "";
+    discardPhotoDraftFile();
     photoDraft = null;
     guidedDraft = null;
     if (!(opts.fromBack || opts.discardReturn)) {
@@ -3183,16 +3296,134 @@
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     return canvas;
   }
+  /* v54: take the phone's photo file (a 12 MP JPEG is about 48 MB decoded) straight to a
+     2048 px JPEG. No base64 of the original, bitmap released right after. Returns {blob, dataUrl}. */
+  function preparePhotoFile(file, opts) {
+    var wantUrl = !(opts && opts.dataUrl === false);
+    function fromDrawable(src) {
+      var canvas = downscaleImage(src);
+      if (src.close) { try { src.close(); } catch (e) {} }
+      return canvasToJpeg(canvas, null, { dataUrl: wantUrl });
+    }
+    if (typeof createImageBitmap === "function") {
+      return createImageBitmap(file, { imageOrientation: "from-image" }).then(fromDrawable, function () {
+        return loadImage(file).then(fromDrawable);
+      });
+    }
+    return loadImage(file).then(fromDrawable);
+  }
   function prepareCapturedDataUrl(src) {
-    return new Promise(function (resolve, reject) {
-      var img = new Image();
-      img.onload = function () {
-        canvasToJpeg(downscaleImage(img)).then(resolve);
-      };
-      img.onerror = function () { reject(new Error("image")); };
-      img.src = src;
+    return loadImage(src).then(function (img) { return canvasToJpeg(downscaleImage(img)); });
+  }
+  /* ---- v54: keep the browser from evicting photos, and the optional copy to the phone ---- */
+  var PHONE_COPY_KEY = "fn-photo-to-phone-v1";
+  var PHONE_DIR_KEY = "photo-save-dir-v1";
+  function requestPersistentStorage() {
+    try {
+      if (navigator.storage && navigator.storage.persist) {
+        return navigator.storage.persisted().then(function (already) {
+          return already || navigator.storage.persist();
+        }).catch(function () { return false; });
+      }
+    } catch (e) {}
+    return Promise.resolve(false);
+  }
+  function phoneCopyOn() {
+    try { return localStorage.getItem(PHONE_COPY_KEY) === "1"; } catch (e) { return false; }
+  }
+  function setPhoneCopyOn(on) {
+    try { localStorage.setItem(PHONE_COPY_KEY, on ? "1" : "0"); } catch (e) {}
+  }
+  function folderPickerAvailable() { return typeof window.showDirectoryPicker === "function"; }
+  function getPhoneDir() {
+    return FNIdb.kvGet(PHONE_DIR_KEY).then(function (h) { return h || null; }).catch(function () { return null; });
+  }
+  function pickPhoneDir() {
+    if (!folderPickerAvailable()) return Promise.reject(new Error("unsupported"));
+    function pick(opts) { return window.showDirectoryPicker(opts); }
+    return pick({ id: "fn-photos", mode: "readwrite", startIn: "pictures" }).catch(function (err) {
+      if (err && err.name === "AbortError") throw err;
+      return pick({ mode: "readwrite" });
+    }).then(function (h) {
+      return FNIdb.kvSet(PHONE_DIR_KEY, h).then(function () { return h; });
     });
   }
+  function dirPermission(dir) {
+    if (!dir.queryPermission) return Promise.resolve(true);
+    return dir.queryPermission({ mode: "readwrite" }).then(function (st) {
+      if (st === "granted") return true;
+      return dir.requestPermission({ mode: "readwrite" }).then(function (r) { return r === "granted"; });
+    });
+  }
+  function uniqueNameInDir(dir, name) {
+    var m = /^(.*?)(\.[^.]+)?$/.exec(name), base = m[1], ext = m[2] || "";
+    function tryName(i) {
+      var n = i === 1 ? name : base + "-" + i + ext;
+      return dir.getFileHandle(n).then(function () { return i < 99 ? tryName(i + 1) : n; }, function () { return n; });
+    }
+    return tryName(1);
+  }
+  function writeBlobToDir(dir, blob, name) {
+    return dirPermission(dir).then(function (ok) {
+      if (!ok) { var e = new Error("permission"); e.name = "NotAllowedError"; throw e; }
+      return uniqueNameInDir(dir, name);
+    }).then(function (n) {
+      return dir.getFileHandle(n, { create: true }).then(function (fh) {
+        return fh.createWritable();
+      }).then(function (w) {
+        return w.write(blob).then(function () { return w.close(); });
+      }).then(function () { return n; });
+    });
+  }
+  function downloadBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = name; a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+  }
+  /* Never rejects: a failed copy must not undo or block the in-app save. */
+  function savePhotoCopies(list) {
+    list = (list || []).filter(function (x) { return x && x.blob && x.name; });
+    if (!list.length || !phoneCopyOn()) return Promise.resolve();
+    return getPhoneDir().then(function (dir) {
+      var wrote = 0, viaDownload = 0, folderFailed = false, chain = Promise.resolve();
+      list.forEach(function (item) {
+        chain = chain.then(function () {
+          if (dir && !folderFailed) {
+            return writeBlobToDir(dir, item.blob, item.name).then(function () { wrote++; }, function (err) {
+              console.warn("folder write failed", err);
+              folderFailed = true;
+              downloadBlob(item.blob, item.name); viaDownload++;
+              return new Promise(function (r) { setTimeout(r, 350); });
+            });
+          }
+          downloadBlob(item.blob, item.name); viaDownload++;
+          return new Promise(function (r) { setTimeout(r, 350); });
+        });
+      });
+      return chain.then(function () {
+        var n = wrote + viaDownload;
+        var what = n === 1 ? "1 photo" : n + " photos";
+        if (folderFailed) toast("Saved in the app. The phone folder was not available, so " + what + " went to Downloads instead.");
+        else if (wrote) toast("Also saved " + what + " to " + (dir && dir.name ? "the folder \u201c" + dir.name + "\u201d" : "the phone"));
+        else toast("Also saved " + what + " to Downloads");
+      });
+    }).catch(function (err) {
+      console.warn("phone copy failed", err);
+      toast("Saved in the app. The extra copy to the phone did not work.");
+    });
+  }
+  function photoCopyHintText(dirName) {
+    if (folderPickerAvailable()) {
+      return dirName
+        ? "Photos are also written to the folder \u201c" + dirName + "\u201d each time you save. Tap Change folder to pick a different one."
+        : "Pick a folder once (you can make a new one, for example Pictures \u2192 FieldNotes) and each saved photo is also written there with its normal name. If you skip the folder, copies go to Downloads.";
+    }
+    return "This browser cannot write to a folder you pick, so each saved photo is also downloaded to the phone's Downloads folder (it shows in Files and usually in the Gallery under Downloads). Chrome may ask once to allow multiple downloads \u2014 tap Allow.";
+  }
+
   function baseUserNotes(notes) {
     return String(notes || "").split(/\n/).filter(function (line) {
       var s = line.trim();
@@ -3288,10 +3519,29 @@
     var fontSize = Math.max(16, Math.round(w * 0.028));
     return (fontSize + 6) * lines.length + pad;
   }
-  function canvasToJpeg(canvas, quality) {
+  /* v54: encode once (toBlob) and only build a base64 string when a caller needs one; always
+     release the canvas backing store afterwards (Android Chrome keeps big canvases until GC). */
+  function freeCanvas(canvas) {
+    try { canvas.width = 1; canvas.height = 1; } catch (e) {}
+  }
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(r.result); };
+      r.onerror = function () { reject(r.error || new Error("read")); };
+      r.readAsDataURL(blob);
+    });
+  }
+  function canvasToJpeg(canvas, quality, opts) {
     var q = quality == null ? PHOTO_JPEG_QUALITY : quality;
-    return new Promise(function (resolve) {
-      canvas.toBlob(function (b) { resolve({ blob: b, dataUrl: canvas.toDataURL("image/jpeg", q) }); }, "image/jpeg", q);
+    var wantUrl = !(opts && opts.dataUrl === false);
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (b) {
+        if (!b) { freeCanvas(canvas); reject(new Error("encode")); return; }
+        freeCanvas(canvas);
+        if (!wantUrl) { resolve({ blob: b, dataUrl: "" }); return; }
+        blobToDataUrl(b).then(function (u) { resolve({ blob: b, dataUrl: u }); }, reject);
+      }, "image/jpeg", q);
     });
   }
   function drawWatermark(img, meta, opts) {
@@ -3301,7 +3551,7 @@
     var ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, 0);
     stampWatermark(ctx, canvas.width, canvas.height, meta, opts);
-    return canvasToJpeg(canvas);
+    return canvasToJpeg(canvas, null, { dataUrl: false });
   }
   function wrapTextLines(ctx, text, maxW) {
     var words = String(text || "").split(/\s+/).filter(Boolean);
@@ -3418,7 +3668,7 @@
     });
     drawCommentBox(ctx, canvas.width, canvas.height, comment, barH);
     stampWatermark(ctx, canvas.width, canvas.height, meta, opts);
-    return canvasToJpeg(canvas);
+    return canvasToJpeg(canvas, null, { dataUrl: !(opts && opts.blobOnly) });
   }
   function composeGuidedPhoto(baseImg, insetImg, meta, comment, insetShape, opts) {
     var insets = insetImg ? [{ img: insetImg, anchor: "tl", widthFrac: insetShape === "portrait" ? 0.22 : 0.25 }] : [];
@@ -3446,9 +3696,16 @@
   function loadImage(src) {
     return new Promise(function (resolve, reject) {
       var img = new Image();
-      img.onload = function () { resolve(img); };
-      img.onerror = function () { reject(new Error("image")); };
-      img.src = src;
+      var url = null;
+      if (typeof Blob !== "undefined" && src instanceof Blob) { url = URL.createObjectURL(src); }
+      function done() { if (url) { try { URL.revokeObjectURL(url); } catch (e) {} url = null; } }
+      img.onload = function () {
+        /* decode now so the object URL can be revoked without losing the pixels */
+        var fin = function () { done(); resolve(img); };
+        if (img.decode) img.decode().then(fin, fin); else fin();
+      };
+      img.onerror = function () { done(); reject(new Error("image")); };
+      img.src = url || src;
     });
   }
   function photoMetaFromGuided(draft, when) {
@@ -3560,6 +3817,7 @@
   function openGuidedPhoto(mode, existingSetId) {
     var cfg = GUIDED_PHOTO[mode];
     if (!cfg) return;
+    discardPhotoDraftFile(); photoDraft = null;
     var draft = {
       mode: mode,
       setId: existingSetId || uid(),
@@ -3902,9 +4160,8 @@
     if (!step) return;
     var fromCam = !!draft.captureFromCam;
     draft.captureFromCam = false;
-    var reader = new FileReader();
-    reader.onload = function () {
-      prepareCapturedDataUrl(reader.result).then(function (raw) {
+    (function () {
+      preparePhotoFile(file).then(function (raw) {
         var prev = draft.shots[step.id] || {};
         var shot = { dataUrl: raw.dataUrl, crop: step.crop ? (prev.crop || { x: 0.08, y: 0.08, w: 0.84, h: 0.84 }) : null, lookId: "", lookSource: "", headingDeg: "" };
         draft.shots[step.id] = shot;
@@ -3921,9 +4178,8 @@
           }
           renderGuidedPhoto();
         });
-      }).catch(function () { toast("Could not read that photo"); });
-    };
-    reader.readAsDataURL(file);
+      }).catch(function (err) { console.error("guided photo", err); toast(storeErrorMessage(err, "Could not read that photo \u2014 try again")); });
+    })();
   }
   function saveGuidedPhotos() {
     if (!guidedDraft) return;
@@ -3945,10 +4201,14 @@
     var fileList = "Files: " + cfg.letters.map(function (l) { return names[l]; }).join(", ");
     var warn = warnIfPointIssue(pt);
     var skipNewComposite = draft.legacyComposite && !draft.retaken[cfg.composite.base];
+    if (draft._saving) return;
+    draft._saving = true;
+    if ($("gSave")) $("gSave").disabled = true;
     var chain = Promise.resolve();
     var saved = 0;
-    function putShot(partId, letter, dataUrl, lookId, headingDeg, isComposite) {
-      return loadImage(dataUrl).then(function (img) {
+    var phoneCopies = [];
+    function putShot(partId, letter, dataUrl, lookId, headingDeg, isComposite, preBlob) {
+      return (isComposite ? Promise.resolve(null) : loadImage(dataUrl)).then(function (img) {
         var meta = photoStampMeta({
           pointNo: pt,
           lat: draft.lat,
@@ -3960,16 +4220,8 @@
           heading: headingDeg
         }, when, lookId);
         var looking = lookingLine(lookId);
-        var work = isComposite ? Promise.resolve({ dataUrl: dataUrl, blob: null }) : drawWatermark(img, meta, { annotate: true });
+        var work = isComposite ? Promise.resolve({ blob: preBlob || null }) : drawWatermark(img, meta, { annotate: true });
         return work.then(function (out) {
-          if (isComposite) {
-            return fetch(dataUrl).then(function (r) { return r.blob(); }).then(function (b) {
-              out.blob = b;
-              return out;
-            });
-          }
-          return out;
-        }).then(function (out) {
           if (!out || !out.blob) throw new Error("encode");
           var ev = draft.events[partId] || { id: uid(), type: "photo", ts: when.toISOString() };
           ev.time = draft.time || nowTime();
@@ -4002,6 +4254,7 @@
           return FNIdb.filePut({ id: ev.fileId, kind: "photo", name: ev.filename, type: "image/jpeg", blob: out.blob }).then(function () {
             upsertEvent(ev);
             saved++;
+            phoneCopies.push({ blob: out.blob, name: ev.filename });
           });
         });
       });
@@ -4039,9 +4292,9 @@
             lookId: lookId,
             heading: baseShot.headingDeg
           }, when, lookId);
-          return composeSetPhoto(pack.baseImg, pack.insets, meta, draft.comment || "", { annotate: true }).then(function (out) {
-            if (!out || !out.dataUrl) throw new Error("encode");
-            return putShot(cfg.composite.id, cfg.composite.letter, out.dataUrl, lookId, baseShot.headingDeg, true);
+          return composeSetPhoto(pack.baseImg, pack.insets, meta, draft.comment || "", { annotate: true, blobOnly: true }).then(function (out) {
+            if (!out || !out.blob) throw new Error("encode");
+            return putShot(cfg.composite.id, cfg.composite.letter, "", lookId, baseShot.headingDeg, true, out.blob);
           });
         });
       });
@@ -4051,9 +4304,12 @@
       guidedDraft = null;
       closeOverlay();
       toast("Saved " + saved + " " + cfg.title.toLowerCase() + (saved === 1 ? "" : "s"));
+      return savePhotoCopies(phoneCopies);
     }).catch(function (err) {
       console.error(err);
-      toast("Could not save those photos");
+      draft._saving = false;
+      if ($("gSave")) $("gSave").disabled = false;
+      toast(storeErrorMessage(err, "Could not save those photos \u2014 nothing was lost, tap Save photos to try again"));
     });
   }
 
@@ -4081,7 +4337,11 @@
     openPhotoForm(existing, true);
   }
   function openPhotoForm(ev, isEdit) {
+    /* v54: a new standalone form starts clean: no leftover guided draft, no stale temp file */
+    if (photoDraft && photoDraft !== ev) discardPhotoDraftFile();
+    guidedDraft = null;
     photoDraft = ev;
+    ev._isEdit = !!isEdit;
     openOverlay("Photo", isEdit ? "Edit" : "New");
     ev.fields = ev.fields || {};
     var gpsLine = ev.lat && ev.lon ? (ev.lat + ", " + ev.lon + (ev.gpsAccuracy ? " ±" + ev.gpsAccuracy + " m" : "")) : "";
@@ -4099,13 +4359,17 @@
       '<p class="hint" id="pGpsLine">' + esc(gpsLine) + "</p>" +
       '<p class="hint">The file is named from the point (1045_1.jpg, 1045_2.jpg, …). The stamp includes job, date/time, point number, view direction (for example Looking North), code, GPS, crew, and note when those are known — never invented.</p>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="pSave">Save photo</button>';
+    var prevUrl = null;
     function showPrev(url) {
+      if (prevUrl) { try { URL.revokeObjectURL(prevUrl); } catch (e) {} prevUrl = null; }
+      if (!$("pPrev")) { if (url) try { URL.revokeObjectURL(url); } catch (e2) {} return; }
+      prevUrl = url || null;
       $("pPrev").innerHTML = url ? '<img alt="Photo preview" src="' + url + '">' : "";
     }
     if (ev.fileId) {
       FNIdb.fileGet(ev.fileId).then(function (rec) {
         if (rec && rec.blob) showPrev(URL.createObjectURL(rec.blob));
-      });
+      }).catch(function () {});
     }
     function applyFix(pos) {
       if (!pos || pos.lat == null || pos.lon == null) return;
@@ -4117,7 +4381,7 @@
       if ($("pGpsLine")) $("pGpsLine").textContent = line;
     }
     function restampPhotoDraft() {
-      if (!ev._rawDataUrl) return Promise.resolve();
+      if (!ev._rawBlob) return Promise.resolve();
       ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
       ev.code = $("pCode") ? $("pCode").value : ev.code;
       ev.notes = $("pNote") ? $("pNote").value : ev.notes;
@@ -4134,20 +4398,28 @@
         lookId: ev.fields.lookId,
         heading: ev.fields.headingDeg
       }, ev._when || new Date(), ev.fields.lookId);
-      return loadImage(ev._rawDataUrl).then(function (img) {
+      return loadImage(ev._rawBlob).then(function (img) {
         return drawWatermark(img, meta, { annotate: true });
       }).then(function (out) {
         if (!out || !out.blob) throw new Error("encode");
         ev._when = ev._when || new Date();
         var name = ev.filename || buildPhotoName(ev.pointNo, ev._when);
         ev.filename = name;
+        var firstWrite = !ev.fileId;
         ev.fileId = ev.fileId || ("photo-" + ev.id);
+        if (firstWrite && !ev._isEdit) ev._tempFile = true;
         ev.ts = ev.ts || ev._when.toISOString();
         ev.fields.looking = looking;
         return FNIdb.filePut({ id: ev.fileId, kind: "photo", name: name, type: "image/jpeg", blob: out.blob }).then(function () {
-          if ($("pPrev")) $("pPrev").innerHTML = '<img alt="Watermarked preview" src="' + out.dataUrl + '">';
+          ev._phoneBlob = out.blob;
+          showPrev(URL.createObjectURL(out.blob));
+          return true;
         });
-      }).catch(function () { toast("Could not watermark that photo"); });
+      }).catch(function (err) {
+        console.error("restamp", err);
+        toast(storeErrorMessage(err, "Could not watermark that photo \u2014 tap Take photo to try again"));
+        return false;
+      });
     }
     ev._fromCam = false;
     $("pCam").onclick = function () {
@@ -4190,54 +4462,77 @@
       var warn = warnIfPointIssue(ev.pointNo, ev.id);
       ev.warnOutside = warn.outside; ev.warnDuplicate = warn.duplicate;
       setCurrentPoint(ev.pointNo);
+      /* v54: drafts never ride along into storage */
+      var phoneCopy = ev._phoneBlob ? [{ blob: ev._phoneBlob, name: ev.filename }] : [];
+      clearPhotoDraftProps(ev);
+      if (prevUrl) { try { URL.revokeObjectURL(prevUrl); } catch (e) {} prevUrl = null; }
       upsertEvent(ev); photoDraft = null; closeOverlay();
+      savePhotoCopies(phoneCopy);
     };
+  }
+  /* A new photo form that is closed without Save leaves a stamped file behind; remove it. */
+  function discardPhotoDraftFile() {
+    var ev = photoDraft;
+    if (!ev) return;
+    if (ev._tempFile && ev.fileId) {
+      FNIdb.fileDelete(ev.fileId).catch(function () {});
+    }
+    clearPhotoDraftProps(ev);
+  }
+  function clearPhotoDraftProps(ev) {
+    if (!ev) return;
+    delete ev._restamp; delete ev._rawBlob; delete ev._rawDataUrl; delete ev._when;
+    delete ev._fromCam; delete ev._tempFile; delete ev._phoneBlob; delete ev._isEdit;
   }
 
   function handlePhotoFile(file) {
-    if (guidedDraft) { handleGuidedPhotoFile(file); return; }
+    /* v54: route by the form that is actually open, not by leftover state */
+    if (photoDraft && !$("overlay").classList.contains("hidden") && $("pCam")) {
+      /* standalone Photo form is on screen */
+    } else if (guidedDraft) { handleGuidedPhotoFile(file); return; }
     if (!file || !photoDraft) return;
     var ev = photoDraft;
     var fromCam = !!ev._fromCam;
     ev._fromCam = false;
-    var reader = new FileReader();
-    reader.onload = function () {
-      ev.time = $("pTime") ? $("pTime").value || nowTime() : nowTime();
-      ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
-      if (!String(ev.pointNo || "").trim()) { toast("Enter a point number for the photo name"); return; }
-      ev.code = $("pCode") ? $("pCode").value : ev.code;
-      ev.notes = $("pNote") ? $("pNote").value : ev.notes;
-      ev.fields = ev.fields || {};
-      ev.fields.code = ev.code || "";
-      ev._when = new Date();
-      prepareCapturedDataUrl(reader.result).then(function (raw) {
-        ev._rawDataUrl = raw.dataUrl;
-        var wait = fromCam ? readCompassHeading() : Promise.resolve(null);
-        return wait.then(function (compass) {
-          if (fromCam && compass && compass.deg != null) {
-            var look = lookFromHeading(compass.deg);
-            if (look && ev.fields.lookSource !== "user") {
-              ev.fields.lookId = look.id;
-              ev.fields.lookSource = "compass";
-              ev.fields.headingDeg = String(Math.round(compass.deg));
-              ev.heading = ev.fields.headingDeg;
-            }
+    ev.time = $("pTime") ? $("pTime").value || nowTime() : nowTime();
+    ev.pointNo = $("pPt") ? $("pPt").value : ev.pointNo;
+    if (!String(ev.pointNo || "").trim()) { toast("Enter a point number for the photo name"); return; }
+    ev.code = $("pCode") ? $("pCode").value : ev.code;
+    ev.notes = $("pNote") ? $("pNote").value : ev.notes;
+    ev.fields = ev.fields || {};
+    ev.fields.code = ev.code || "";
+    ev._when = new Date();
+    preparePhotoFile(file, { dataUrl: false }).then(function (raw) {
+      ev._rawBlob = raw.blob;
+      var wait = fromCam ? readCompassHeading() : Promise.resolve(null);
+      return wait.then(function (compass) {
+        if (fromCam && compass && compass.deg != null) {
+          var look = lookFromHeading(compass.deg);
+          if (look && ev.fields.lookSource !== "user") {
+            ev.fields.lookId = look.id;
+            ev.fields.lookSource = "compass";
+            ev.fields.headingDeg = String(Math.round(compass.deg));
+            ev.heading = ev.fields.headingDeg;
           }
-          if ($("lookRow")) {
-            var selected = ev.fields.lookId || "";
-            $("lookRow").querySelectorAll("[data-look]").forEach(function (x) {
-              x.classList.toggle("on", (x.getAttribute("data-look") || "") === selected);
-            });
-            var hint = $("lookRow").querySelector(".look-hint");
-            if (hint && !selected) hint.textContent = "Which way is the photo looking? Tap a direction, or skip — nothing is filled in for you.";
-          }
-          if (typeof ev._restamp === "function") return ev._restamp();
-        });
-      }).then(function () {
-        if (ev.filename) toast("Watermarked as " + ev.filename);
-      }).catch(function () { toast("Could not watermark that photo"); });
-    };
-    reader.readAsDataURL(file);
+        }
+        if ($("lookRow")) {
+          var selected = ev.fields.lookId || "";
+          $("lookRow").querySelectorAll("[data-look]").forEach(function (x) {
+            x.classList.toggle("on", (x.getAttribute("data-look") || "") === selected);
+          });
+          var hint = $("lookRow").querySelector(".look-hint");
+          if (hint && !selected) hint.textContent = "Which way is the photo looking? Tap a direction, or skip \u2014 nothing is filled in for you.";
+        }
+        if (typeof ev._restamp === "function") return ev._restamp();
+      });
+    }).then(function (ok) {
+      if (ok === false) return;
+      if (ev.filename) toast("Watermarked as " + ev.filename);
+      requestPersistentStorage();
+    }).catch(function (err) {
+      console.error("photo", err);
+      toast(storeErrorMessage(err, "Could not read that photo \u2014 tap Take photo to try again"));
+    });
   }
 
   function parseDelimited(text) {
@@ -11165,6 +11460,7 @@
     });
   }
   function init() {
+    requestPersistentStorage();
     bindHeader();
     bindUi();
     bindFiles();
