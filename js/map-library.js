@@ -522,12 +522,8 @@
         return layerRow(l, !!cached[absoluteUrl(l.file)]);
       }).join("");
 
-      var navHtml = api.openNavigate
-        ? '<div class="card"><h3>Navigate to a point</h3><p class="hint">Open Google Maps directions to an imported or control point from the open job day.</p><div class="actions" style="margin-top:0"><button type="button" class="btn btn-primary" id="mapNavigate">Navigate</button></div></div>'
-        : "";
       homeEl.innerHTML =
         '<p class="hint">Download a state\'s layers and open the KMZ in Google Earth. Files stay on this device for offline use. There is no map inside the app.</p>' +
-        navHtml +
         '<div class="card"><h3>NGS control marks</h3>' +
         '<p class="hint">Official NGS Survey Map — datasheets, marks, CORS, and OPUS Share. This is a link, not a bundled file. (The old NGS Data Explorer was retired in 2023.)</p>' +
         '<div class="actions" style="margin-top:0"><a class="btn btn-primary" href="' + esc(catalog.ngsMapUrl) + '" target="_blank" rel="noopener">Open NGS Survey Map</a></div></div>' +
@@ -556,7 +552,6 @@
       }
       if ($("mapState")) $("mapState").addEventListener("change", function () { currentState = this.value; render(); });
       if ($("mapZonePick")) $("mapZonePick").addEventListener("change", function () { applyPickedZone(this.value); });
-      if ($("mapNavigate")) $("mapNavigate").onclick = function () { api.openNavigate(); };
       if ($("mapLookup")) $("mapLookup").onclick = runLookup;
       if ($("mapUseJob")) $("mapUseJob").onclick = function () { useJobLocation().then(function (ll) { if (ll) runLookup(); }); };
       homeEl.querySelectorAll("[data-set-zone]").forEach(function (btn) {

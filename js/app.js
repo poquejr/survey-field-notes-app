@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 54;
+  var APP_VERSION = 55;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -214,38 +214,211 @@
     return fallback;
   }
   function scheduleSave() {
+    journalSoon();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNow, 250);
   }
+
+  /* ---------- v55: every entry is its own durable record ----------
+     The day object is still written (header, imports, everything else), but each entry is also saved the moment it
+     changes as its own IndexedDB record ("ev1:<job>:<day>:<entry id>"). One failed write cannot touch another
+     entry, and a failed or half-written day object can no longer lose entries: on load the day is rebuilt from
+     the day record plus these records. A newer entry record beats an older day record, a delete is a tombstone. */
+  var EV_PREFIX = "ev1:";
+  var BAK_PREFIX = "job-day-bak-v1:";
+  var journalSig = {};       /* record key -> signature of the last write that succeeded ("DEL" after a tombstone) */
+  var journalFailed = {};    /* record key -> error, still waiting to be written */
+  var journalSeqLast = 0;
+  var journalSoonQueued = false;
+  var journalBusy = Promise.resolve();
+  function nextSeq() { journalSeqLast = Math.max(journalSeqLast + 1, Date.now()); return journalSeqLast; }
+  function evKey(jobId, dayId, id) { return EV_PREFIX + jobId + ":" + dayId + ":" + id; }
+  function evPrefix(jobId, dayId) { return EV_PREFIX + jobId + ":" + dayId + ":"; }
+  function journalSoon() {
+    if (journalSoonQueued) return;
+    journalSoonQueued = true;
+    Promise.resolve().then(function () { journalSoonQueued = false; return journalDiff(); });
+  }
+  function eventSig(ev) {
+    var se = storableEvent(ev);
+    try { return { se: se, sig: JSON.stringify(se) }; } catch (e) { /* cannot be written as is */ }
+    try { se = JSON.parse(JSON.stringify(se, function (k, v) { return typeof v === "function" ? undefined : v; })); return { se: se, sig: JSON.stringify(se) }; } catch (e2) { return null; }
+  }
+  /* Write whatever changed since the last successful write, each entry on its own. Never rejects. */
+  function journalDiff() {
+    var jid = activeJobId, did = activeDayId, st = state;
+    if (!jid || !did || !st || !Array.isArray(st.events)) return Promise.resolve();
+    var pre = evPrefix(jid, did), seen = {}, work = [];
+    st.events.forEach(function (ev) {
+      if (!ev || !ev.id) return;
+      var key = evKey(jid, did, ev.id);
+      seen[key] = true;
+      var es = eventSig(ev);
+      if (!es) { journalFailed[key] = new Error("entry cannot be stored"); return; }
+      if (journalSig[key] !== es.sig) work.push({ key: key, sig: es.sig, rec: { ev: es.se, seq: nextSeq() } });
+    });
+    Object.keys(journalSig).forEach(function (key) {
+      if (key.indexOf(pre) === 0 && !seen[key] && journalSig[key] !== "DEL") work.push({ key: key, sig: "DEL", rec: { deleted: true, seq: nextSeq() } });
+    });
+    if (!work.length && !Object.keys(journalFailed).length) return Promise.resolve();
+    var run = journalBusy.then(function () {
+      var results = [];
+      function one(w) {
+        return FNIdb.kvSet(w.key, w.rec).then(function () { journalSig[w.key] = w.sig; delete journalFailed[w.key]; return true; },
+          function (err) { journalFailed[w.key] = err || new Error("write failed"); console.error("entry save failed", w.key, err); return false; });
+      }
+      var chain = Promise.resolve();
+      if (work.length > 40) {
+        for (var i = 0; i < work.length; i += 100) {
+          (function (chunk) {
+            chain = chain.then(function () {
+              return FNIdb.kvSetMany(chunk.map(function (w) { return [w.key, w.rec]; })).then(function () {
+                chunk.forEach(function (w) { journalSig[w.key] = w.sig; delete journalFailed[w.key]; });
+                results.push(chunk.length);
+              }, function () {
+                var sub = Promise.resolve();
+                chunk.forEach(function (w) { sub = sub.then(function () { return one(w); }).then(function (ok) { if (ok) results.push(1); }); });
+                return sub;
+              });
+            });
+          })(work.slice(i, i + 100));
+        }
+      } else {
+        work.forEach(function (w) { chain = chain.then(function () { return one(w); }).then(function (ok) { if (ok) results.push(1); }); });
+      }
+      return chain.then(function () {
+        var failedKeys = Object.keys(journalFailed).filter(function (k) { return k.indexOf(pre) === 0; });
+        if (failedKeys.length) showSaveBanner(failedKeys.length, journalFailed[failedKeys[0]]);
+        else { hideSaveBanner(); if (results.length) flashSaved(); }
+      });
+    }).catch(function (err) { console.error("journal", err); });
+    journalBusy = run;
+    return run;
+  }
+  var savedMarkTimer = null;
+  function flashSaved() {
+    var el = $("saveMark");
+    if (!el) return;
+    el.classList.add("show");
+    clearTimeout(savedMarkTimer);
+    savedMarkTimer = setTimeout(function () { el.classList.remove("show"); }, 1600);
+  }
+  function showSaveBanner(n, err) {
+    var el = $("saveBanner");
+    if (!el) return;
+    var full = err && (err.name === "QuotaExceededError" || /quota/i.test(String(err.message || "")));
+    el.innerHTML = "<strong>\u26a0 " + (n === 1 ? "1 entry is not saved" : n + " entries are not saved") + " on this phone.</strong> " +
+      (full ? "The phone is out of storage. " : "") + "It is still on screen \u2014 keep the app open. " +
+      '<button type="button" class="btn btn-sm" id="saveRetry">Retry</button>';
+    el.classList.remove("hidden");
+    var b = $("saveRetry");
+    if (b) b.onclick = function () { b.disabled = true; journalDiff().then(function () { b.disabled = false; }); saveNow(); };
+  }
+  function hideSaveBanner() {
+    var el = $("saveBanner");
+    if (el) { el.classList.add("hidden"); el.innerHTML = ""; }
+  }
+  /* day record + per-entry records -> one saved-day object */
+  function mergeJournal(saved, recs, jid, did) {
+    if (!saved) saved = null;
+    var base = saved ? saved : null;
+    var rSeq = (saved && Number(saved.savedSeq)) || 0;
+    var evs = base && Array.isArray(base.events) ? base.events.slice() : [];
+    var idx = {};
+    evs.forEach(function (e, i) { if (e && e.id) idx[e.id] = i; });
+    var drop = {};
+    (recs || []).forEach(function (r) {
+      if (!r || !r.rec) return;
+      var rec = r.rec, id = String(r.key).slice(evPrefix(jid, did).length);
+      if (Number(rec.seq) <= rSeq && id in idx) { journalSig[r.key] = rec.deleted ? "DEL" : (eventSig(evs[idx[id]]) || {}).sig; return; }
+      if (rec.deleted) { if (id in idx) drop[id] = true; journalSig[r.key] = "DEL"; return; }
+      if (!rec.ev) return;
+      if (id in idx) evs[idx[id]] = rec.ev; else { idx[id] = evs.length; evs.push(rec.ev); }
+      var es = eventSig(rec.ev); if (es) journalSig[r.key] = es.sig;
+    });
+    if (!base && !evs.length) return saved;
+    var out = Object.assign({}, base || {});
+    out.events = evs.filter(function (e) { return !(e && drop[e.id]); });
+    return out;
+  }
+  function loadDayRecord(jobId, dayId) {
+    return Promise.all([
+      FNIdb.kvGet(jobDayRecordKey(jobId, dayId)),
+      FNIdb.kvByPrefix(evPrefix(jobId, dayId)).catch(function () { return []; }),
+      FNIdb.kvKeysByPrefix(evPrefix(jobId, dayId)).catch(function () { return []; })
+    ]).then(function (r) {
+      var recs = (r[2] || []).map(function (k, i) { return { key: k, rec: (r[1] || [])[i] }; });
+      return mergeJournal(r[0], recs, jobId, dayId);
+    });
+  }
+  /* rolling backup of the last good day object: two copies, rotated every few minutes */
+  var lastBackupAt = 0;
+  function maybeBackupDay(jid, did, snap, force) {
+    var now = Date.now();
+    if (!force && now - lastBackupAt < 120000) return;
+    lastBackupAt = now;
+    var slot = Math.floor(now / 120000) % 2;
+    FNIdb.kvSet(BAK_PREFIX + jid + ":" + did + ":" + slot, { savedAt: new Date(now).toISOString(), state: snap }).catch(function () {});
+  }
+  function openRecoverFromBackup() {
+    if (!activeJobId || !activeDayId) { toast("Open a day first"); return; }
+    FNIdb.kvByPrefix(BAK_PREFIX + activeJobId + ":" + activeDayId + ":").then(function (list) {
+      list = (list || []).filter(function (b) { return b && b.state; }).sort(function (a, b) { return String(b.savedAt).localeCompare(String(a.savedAt)); });
+      if (!list.length) { toast("No backup of this day yet"); return; }
+      var have = {};
+      (state.events || []).forEach(function (e) { have[e.id] = true; });
+      var best = null;
+      list.forEach(function (b) {
+        var missing = ((b.state.events) || []).filter(function (e) { return e && e.id && !have[e.id]; });
+        if (!best || missing.length > best.missing.length) best = { b: b, missing: missing };
+      });
+      if (!best.missing.length) { toast("Nothing missing: today already has every entry in the backup (" + list.length + " backup" + (list.length === 1 ? "" : "s") + ")"); return; }
+      if (!confirm("The backup from " + new Date(best.b.savedAt).toLocaleString() + " has " + best.missing.length + " entr" + (best.missing.length === 1 ? "y" : "ies") + " that today does not. Add " + (best.missing.length === 1 ? "it" : "them") + " back? Nothing is removed.")) return;
+      best.missing.forEach(function (e) { state.events.push(e); });
+      renderTimeline();
+      saveNow();
+      toast("Added back " + best.missing.length + " from the backup");
+    }).catch(function () { toast("Could not read the backup"); });
+  }
+  var forceBackupNext = false;
+  /* leaving the app (switching apps, locking the phone) saves and takes a backup right away */
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" && activeDayId && state) { forceBackupNext = true; saveNow(); }
+  });
   function saveNow() {
     if (activeJobId && activeDayId && state) {
       if ($("projectTitle")) readHeader();
       state.jobId = activeJobId;
       state.dayId = activeDayId;
       syncActiveMeta();
+      var jid = activeJobId, did = activeDayId;
+      var entries = journalDiff();
       /* v54: never hand IndexedDB the live state directly. A draft property that cannot be cloned
          (a function, a DOM node) used to make every later save fail with "Could not save on this device". */
       var snap = storableState(state);
+      snap.savedSeq = nextSeq();
       function writeAll(st) {
         return Promise.all([
-          FNIdb.kvSet(jobDayRecordKey(activeJobId, activeDayId), st),
+          FNIdb.kvSet(jobDayRecordKey(jid, did), st),
           FNIdb.kvSet(DAY_KEY, st),
           persistJobs(),
-          persistDays(activeJobId),
-          FNIdb.kvSet(ACTIVE_JOB_KEY, activeJobId),
-          FNIdb.kvSet(ACTIVE_DAY_KEY, activeDayId)
+          persistDays(jid),
+          FNIdb.kvSet(ACTIVE_JOB_KEY, jid),
+          FNIdb.kvSet(ACTIVE_DAY_KEY, did)
         ]);
       }
-      return writeAll(snap).catch(function (err) {
+      var whole = writeAll(snap).catch(function (err) {
         if (err && err.name === "DataCloneError") {
           /* last resort: plain-JSON copy drops anything that cannot be stored */
           try { return writeAll(JSON.parse(JSON.stringify(snap))); } catch (e2) { err = e2; }
         }
         throw err;
-      }).catch(function (err) {
-        console.error("save failed", err);
-        toast(storeErrorMessage(err, "Could not save on this device"));
+      }).then(function () { var f = forceBackupNext; forceBackupNext = false; maybeBackupDay(jid, did, snap, f); }, function (err) {
+        console.error("day save failed", err);
+        /* the entries are saved one by one, so this is not loud unless an entry itself failed */
+        toast(storeErrorMessage(err, "Day summary not saved \u2014 your entries are saved individually"));
       });
+      return Promise.all([entries, whole]);
     }
     return Promise.resolve();
   }
@@ -527,7 +700,7 @@
     var prev = (activeJobId && activeDayId && (activeJobId !== jobId || activeDayId !== dayId))
       ? saveNow() : Promise.resolve();
     return prev.then(function () {
-      return FNIdb.kvGet(jobDayRecordKey(jobId, dayId));
+      return loadDayRecord(jobId, dayId);
     }).then(function (saved) {
       if (!saved) { toast("That day is not on this device"); return; }
       var job = findJob(jobId);
@@ -544,6 +717,7 @@
         showView(opts.view || "collect");
       }
       setTimeout(maybeRecoverOrphanPhotos, 1500);
+      journalSoon(); /* older days are moved to per-entry records the first time they open */
       return FNIdb.kvSet(ACTIVE_JOB_KEY, jobId).then(function () { return FNIdb.kvSet(ACTIVE_DAY_KEY, dayId); });
     }).catch(function () { toast("Could not open that day"); });
   }
@@ -553,8 +727,9 @@
   function maybeRecoverOrphanPhotos() {
     if (orphanChecked || !activeJobId || !activeDayId) return;
     orphanChecked = true;
-    Promise.all([FNIdb.kvByPrefix("job-day-v1:"), FNIdb.fileKeys(), FNIdb.kvGet("orphan-dismissed-v1")]).then(function (r) {
+    Promise.all([FNIdb.kvByPrefix("job-day-v1:"), FNIdb.fileKeys(), FNIdb.kvGet("orphan-dismissed-v1"), FNIdb.kvByPrefix(EV_PREFIX)]).then(function (r) {
       var referenced = {};
+      (r[3] || []).forEach(function (j) { if (j && j.ev && j.ev.fileId) referenced[j.ev.fileId] = true; });
       (r[0] || []).forEach(function (day) {
         ((day && day.events) || []).forEach(function (e) { if (e && e.fileId) referenced[e.fileId] = true; });
       });
@@ -605,7 +780,7 @@
     sortDays(activeJobId);
     if (!days.length) {
       sel.innerHTML = "";
-      if ($("ioDayHint")) $("ioDayHint").textContent = "Start a day in this job before importing or exporting.";
+      if ($("ioDayHint")) $("ioDayHint").textContent = "Start a day in this job before importing.";
       if ($("ioImportSummary")) $("ioImportSummary").textContent = "";
       return;
     }
@@ -992,7 +1167,7 @@
   function loadJobNavPoints(jobId) {
     var days = (daysByJob[jobId] || []).slice();
     return Promise.all(days.map(function (d) {
-      return FNIdb.kvGet(jobDayRecordKey(jobId, d.id)).catch(function () { return null; });
+      return loadDayRecord(jobId, d.id).catch(function () { return null; });
     })).then(function (recs) {
       var out = [], seen = {};
       recs.forEach(function (st) {
@@ -1192,34 +1367,99 @@
     overlayReturnBackOnly = true;
     fn();
   }
+  /* v55: new setups start from the collection menu; this list is for opening one that is already in today's book. */
+  var EDITABLE_TODAY = { gnss_base: 1, ts_setup: 1, network_rtk: 1, calibration: 1, bs_check: 1, field_collection: 1 };
   function openSetupPicker() {
     if (!activeDayId) { toast("Open a day first"); return; }
-    openOverlay("Setup", "Today’s setups");
-    var list = todaysSetups();
+    openOverlay("Today\u2019s setups", "Tap one to edit");
+    var list = ((state && state.events) || []).filter(function (e) { return EDITABLE_TODAY[e.type]; })
+      .sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
     var listHtml = list.length ? list.map(function (ev) {
       var det = eventDetails(ev);
       return '<button type="button" class="job-row setup-row" data-setup-id="' + esc(ev.id) + '"><strong>' + esc(typeLabel(ev.type)) + (eventPoint(ev) ? " \u00b7 " + esc(eventPoint(ev)) : "") + '</strong><span class="sub">' + esc([ev.time || "", det].filter(Boolean).join(" \u00b7 ")) + "</span></button>";
-    }).join("") : '<p class="jobs-empty">No setups yet today.</p>';
-    $("ovBody").innerHTML = '<p class="hint">Pick a new setup. Today’s setups are listed below; tap one to edit it.</p>' +
-      '<div class="menu-grid menu-grid-3" id="setupGrid">' +
-      '<button type="button" class="circle-btn sm" id="suGnss">GNSS Base</button>' +
-      '<button type="button" class="circle-btn sm" id="suTs">Total Station</button>' +
-      '<button type="button" class="circle-btn sm" id="suNet">Network RTK</button>' +
-      '<button type="button" class="circle-btn sm" id="suCheck">Backsight / Check</button>' +
-      '<button type="button" class="circle-btn sm" id="suRover">Rover session</button>' +
-      "</div><h3>Today</h3><div class=\"jobs-list\" id=\"setupList\">" + listHtml + "</div>";
+    }).join("") : '<p class="jobs-empty">No setups yet today. Use Base, Total Station, or Network on the collection menu.</p>';
+    $("ovBody").innerHTML = '<div class="jobs-list" id="setupList">' + listHtml + "</div>";
     $("ovFoot").innerHTML = "";
-    $("suGnss").onclick = function () { fromPicker(openSetupPicker, function () { openGnss(); }); };
-    $("suTs").onclick = function () { fromPicker(openSetupPicker, function () { openTs(); }); };
-    $("suNet").onclick = function () { fromPicker(openSetupPicker, function () { openNetwork(); }); };
-    $("suCheck").onclick = function () { fromPicker(openSetupPicker, function () { openBsCheck(); }); };
-    $("suRover").onclick = function () { fromPicker(openSetupPicker, function () { openCollection(); }); };
     $("ovBody").querySelectorAll("[data-setup-id]").forEach(function (b) {
       b.onclick = function () {
         var ev = state.events.filter(function (e) { return e.id === b.getAttribute("data-setup-id"); })[0];
-        if (ev) fromPicker(openSetupPicker, function () { editSetupEvent(ev); });
+        if (ev) fromPicker(openSetupPicker, function () { editEvent(ev); });
       };
     });
+  }
+  /* v55: Photo choices (Photo / Monument / Pole) */
+  function openPhotoChoices() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    openOverlay("Photo", "Pick one");
+    $("ovBody").innerHTML = '<div class="cm-photo-choices">' +
+      '<button type="button" class="cm-btn cm-wide" id="pcPhoto">Photo<span class="sub">One photo named from the point number</span></button>' +
+      '<button type="button" class="cm-btn cm-wide" id="pcMonument">Monument<span class="sub">Close-up and 10 ft shot, combined</span></button>' +
+      '<button type="button" class="cm-btn cm-wide" id="pcPole">Pole<span class="sub">Tag, bottom, whole pole, combined</span></button></div>';
+    $("ovFoot").innerHTML = "";
+    $("pcPhoto").onclick = function () { fromPicker(openPhotoChoices, function () { openPhoto(); }); };
+    $("pcMonument").onclick = function () { fromPicker(openPhotoChoices, function () { openGuidedPhoto("monument"); }); };
+    $("pcPole").onclick = function () { fromPicker(openPhotoChoices, function () { openGuidedPhoto("pole"); }); };
+  }
+  /* v55: Calibration: calibration points and check points with their residuals, as entered (known - measured). */
+  function openCalibration(existing) {
+    var isNew = !existing;
+    var ev = existing || { id: uid(), type: "calibration", time: nowTime(), ts: new Date().toISOString(), pointNo: "", notes: "", fields: { points: [] } };
+    var rows = ((ev.fields && ev.fields.points) || []).map(function (p) {
+      return { pt: p.pt || "", code: p.code || "", kind: p.kind === "chk" ? "chk" : "cal", h: p.h || "", v: p.v || "" };
+    });
+    if (!rows.length) rows.push({ pt: "", code: "", kind: "cal", h: "", v: "" });
+    openOverlay("Calibration", isNew ? "New" : "Edit");
+    function harvest() {
+      rows = rows.map(function (r, i) {
+        return {
+          pt: String(($("calPt" + i) && $("calPt" + i).value) || "").trim(),
+          code: String(($("calCode" + i) && $("calCode" + i).value) || "").trim(),
+          kind: ($("calKind" + i) && $("calKind" + i).value === "chk") ? "chk" : "cal",
+          h: String(($("calH" + i) && $("calH" + i).value) || "").trim(),
+          v: String(($("calV" + i) && $("calV" + i).value) || "").trim()
+        };
+      });
+    }
+    function draw() {
+      var html = '<p class="hint">Calibration (site / localization) points and check points with their residuals, typed as the controller shows them: <strong>known \u2212 measured</strong> (vertical: + = F fill, \u2212 = C cut). Nothing is computed or filled in.</p>';
+      rows.forEach(function (r, i) {
+        html += '<div class="cal-row"><div class="grid g2">' +
+          fieldHtml("calPt" + i, "Point no.", r.pt, { ph: "Required", list: "ctrlList" }) +
+          '<label class="fld"><span>Type</span><select id="calKind' + i + '"><option value="cal"' + (r.kind === "cal" ? " selected" : "") + '>Calibration point</option><option value="chk"' + (r.kind === "chk" ? " selected" : "") + ">Check point</option></select></label>" +
+          fieldHtml("calCode" + i, "Code (if relevant)", r.code, { ph: "Optional" }) +
+          fieldHtml("calH" + i, "H. residual", r.h, { ph: "As entered" }) +
+          fieldHtml("calV" + i, "V. residual", r.v, { ph: "As entered" }) +
+          (rows.length > 1 ? '<div class="fld"><span>&nbsp;</span><button type="button" class="btn btn-sm" data-cal-del="' + i + '">Remove</button></div>' : "") +
+          "</div></div>";
+      });
+      html += '<button type="button" class="btn btn-block" id="calAdd">Add another point</button>' +
+        '<div class="grid g2" style="margin-top:10px">' + fieldHtml("calNotes", "Note (optional)", stripImportMarker(ev.notes), { span: true, type: "textarea" }) + "</div>";
+      $("ovBody").innerHTML = html;
+      $("calAdd").onclick = function () {
+        harvest();
+        rows.push({ pt: "", code: "", kind: rows.length ? rows[rows.length - 1].kind : "cal", h: "", v: "" });
+        draw();
+        var last = $("calPt" + (rows.length - 1)); if (last) last.focus();
+      };
+      $("ovBody").querySelectorAll("[data-cal-del]").forEach(function (b) {
+        b.onclick = function () { harvest(); rows.splice(Number(b.getAttribute("data-cal-del")), 1); draw(); };
+      });
+    }
+    draw();
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="calSave">Save to field book</button>';
+    $("calSave").onclick = function () {
+      harvest();
+      var pts = rows.filter(function (r) { return r.pt || r.h || r.v || r.code; });
+      if (!pts.length || pts.some(function (r) { return !r.pt; })) { toast("Enter a point number for each point"); return; }
+      ev.type = "calibration";
+      ev.fields = Object.assign({}, ev.fields || {}, { points: pts });
+      ev.pointNo = pts[0].pt;
+      ev.notes = String(($("calNotes") && $("calNotes").value) || "").trim();
+      ev.time = ev.time || nowTime();
+      upsertEvent(ev);
+      closeOverlay();
+      toast("Calibration saved");
+    };
   }
   function openNoteSketch() {
     if (!activeDayId) { toast("Open a day first"); return; }
@@ -1230,16 +1470,20 @@
     $("nsSketch").onclick = function () { fromPicker(openNoteSketch, function () { openSketch(); }); };
   }
   var DAY_MENU = [
+    ["dmNoteSketch", "Note / Sketch", function () { openNoteSketch(); }],
     ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
+    ["dmBsCheck", "Backsight / check", function () { openBsCheck(); }],
+    ["dmRover", "Rover session", function () { openCollection(); }],
     ["dmPhotoReport", "Photo Report", function () { openPhotoReport("collect"); }],
-    ["dmStakePts", "Stake points (cut/fill)", function () { openStake(); }],
+    ["dmStakePts", "Stake cut / fill", function () { openStake(); }],
     ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
     ["dmDaily", "Daily Report", function () { fieldFrom = "collect"; showView("daily"); }],
     ["dmManhole", "Manhole Dips", function () { fieldFrom = "collect"; showView("manhole"); }],
     ["dmNavigate", "Navigate", function () { openNavigate(); }],
     ["dmTools", "Tools", function () { toolsFrom = "collect"; showView("tools"); }],
-    ["dmIO", "Imports & Exports", function () { ioFrom = "collect"; showView("io"); }],
+    ["dmIO", "Imports", function () { ioFrom = "collect"; showView("io"); }],
     ["dmReports", "Reports", function () { fieldFrom = "collect"; toolsFrom = ""; showView("reports"); }],
+    ["dmRecover", "Recover from backup", function () { openRecoverFromBackup(); }],
     ["dmFinish", "Finish Day", function () { openFinishDay(); }]
   ];
   function openDayMenu() {
@@ -1251,7 +1495,7 @@
     $("ovFoot").innerHTML = "";
     DAY_MENU.forEach(function (d) {
       $(d[0]).onclick = function () {
-        var overlayTarget = d[0] === "dmStakePts" || d[0] === "dmNavigate" || d[0] === "dmFinish";
+        var overlayTarget = d[0] === "dmStakePts" || d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNoteSketch" || d[0] === "dmBsCheck" || d[0] === "dmRover";
         if (overlayTarget) { fromPicker(openDayMenu, d[2]); return; }
         closeOverlay({ noReturn: true });
         d[2]();
@@ -1262,9 +1506,10 @@
     var el = $("daySetupLine");
     if (!el) return;
     var list = todaysSetups().filter(function (e) { return e.type !== "bs_check"; });
-    if (!list.length) { el.textContent = "No setup yet today — tap Setup."; return; }
+    el.disabled = false;
+    if (!list.length) { el.textContent = "No setup yet today"; el.disabled = true; return; }
     var last = list[list.length - 1];
-    el.textContent = "Current setup: " + typeLabel(last.type) + (eventPoint(last) ? " on " + eventPoint(last) : "") + (last.time ? " (" + last.time + ")" : "") + (list.length > 1 ? " \u00b7 " + list.length + " setups today" : "");
+    el.textContent = "Current setup: " + typeLabel(last.type) + (eventPoint(last) ? " on " + eventPoint(last) : "") + (last.time ? " (" + last.time + ")" : "") + (list.length > 1 ? " \u00b7 " + list.length + " setups today" : "") + " \u2014 tap to edit";
   }
 
   /* ---------- v50: Field notes Preview from any screen ---------- */
@@ -1284,7 +1529,6 @@
     var go = function () {
       var parked = overlayIsOpen();
       if (parked) $("overlay").classList.add("parked");
-      if (fabIsOpen()) closeFab({ fromBack: true });
       previewReturn = { view: currentView, parked: parked, toolOpen: toolIsOpen() };
       openFieldBook("preview");
     };
@@ -1314,7 +1558,7 @@
     var ev = existing || null;
     var f = (ev && ev.fields) || {};
     var last = ev ? (ev.pointNo || "") : (bumpPoint(lastUsedPointNo()) || lastUsedPointNo() || "");
-    openOverlay("Measure Point", ev ? "Edit" : "Log");
+    openOverlay("Log Point", ev ? "Edit" : "New");
     $("ovBody").innerHTML = '<p class="hint">Log one point as entered. Nothing else is filled in. A photo is optional and uses the same stamp as other photos.</p><div class="grid g2">' +
       fieldHtml("mpTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
       fieldHtml("mpPt", "Point number", ev ? ev.pointNo : last, { ph: "Required", list: "ctrlList" }) +
@@ -1390,7 +1634,7 @@
   function openStakeout(existing) {
     var ev = existing || null;
     var f = (ev && ev.fields) || {};
-    openOverlay("Stakeout", ev ? "Edit" : "As entered");
+    openOverlay("Stake Point", ev ? "Edit" : "As entered");
     $("ovBody").innerHTML = '<p class="hint">The code and the three values are written on the Field Book exactly as you type them. Nothing is computed or renamed.</p><div class="grid g2">' +
       fieldHtml("soTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
       fieldHtml("soCode", "Code", f.codeLine || "", { ph: "CHK / 70010", span: true }) +
@@ -1538,6 +1782,23 @@
       openJob(job.id);
     };
   }
+  /* v55: the other days of this job carry their own header copy; a changed job number or name must show in those books too */
+  function propagateJobToDays(job, oldName) {
+    (daysByJob[job.id] || []).forEach(function (d) {
+      if (d.id === activeDayId && job.id === activeJobId) return;
+      FNIdb.kvGet(jobDayRecordKey(job.id, d.id)).then(function (rec) {
+        if (!rec || !rec.header) return;
+        var h = rec.header;
+        h.jobNo = job.jobNo;
+        h.jobName = job.name;
+        var pt = String(h.projectTitle || "").trim();
+        if (!pt || pt === oldName) h.projectTitle = job.name;
+        h.surveyType = job.surveyType;
+        h.surveyTypeOther = job.surveyTypeOther;
+        return FNIdb.kvSet(jobDayRecordKey(job.id, d.id), storableState(rec));
+      }).catch(function () {});
+    });
+  }
   function openEditJobForm() {
     var job = findJob(activeJobId);
     if (!job) return;
@@ -1548,6 +1809,7 @@
     $("editJobSave").onclick = function () {
       var fields = readProjectForm("edit");
       if (!fields.name) { toast("Enter a job name"); return; }
+      var oldName = job.name;
       job.jobNo = fields.jobNo;
       job.name = fields.name;
       job.client = fields.client;
@@ -1556,10 +1818,12 @@
       job.surveyTypeOther = fields.surveyTypeOther;
       job.updatedAt = isoNow();
       persistJobs();
+      propagateJobToDays(job, oldName);
       if (state && state.jobId === job.id && state.header) {
         state.header.jobNo = job.jobNo;
         state.header.jobName = job.name;
-        if (!String(state.header.projectTitle || "").trim()) state.header.projectTitle = job.name;
+        var pt0 = String(state.header.projectTitle || "").trim();
+        if (!pt0 || pt0 === oldName) state.header.projectTitle = job.name;
         state.header.surveyType = job.surveyType;
         state.header.surveyTypeOther = job.surveyTypeOther;
         writeHeader();
@@ -1568,6 +1832,8 @@
       if ($("jobScreenTitle")) $("jobScreenTitle").textContent = jobTitle(job);
       if (currentView === "job") renderProjectHub();
       closeOverlay();
+      if (currentView === "collect") renderCollectHub();
+      toast("Job saved");
     };
   }
   function renderJobs() {
@@ -1660,8 +1926,18 @@
     if (ev.type === "stake_point") return stakeSummary(ev);
     if (ev.type === "stakeout") return stakeoutSummary(ev);
     if (ev.type === "point_range") return pointRangeSummary(ev);
+    if (ev.type === "calibration") return calibrationSummary(ev);
     if (ev.type === "photo") return [ev.filename || "", ev.fields && ev.fields.photoMode, ev.fields && ev.fields.part].filter(Boolean).join(" ");
     return "";
+  }
+  function calibrationSummary(ev) {
+    var pts = ((ev && ev.fields && ev.fields.points) || []).filter(function (p) { return p && String(p.pt || "").trim(); });
+    var cal = pts.filter(function (p) { return p.kind !== "chk"; }).length;
+    var chk = pts.length - cal;
+    var parts = [];
+    if (cal) parts.push(cal + " calibration point" + (cal === 1 ? "" : "s"));
+    if (chk) parts.push(chk + " check point" + (chk === 1 ? "" : "s"));
+    return parts.join(" \u00b7 ");
   }
   function collectionSummary(ev) {
     var f = (ev && ev.fields) || {};
@@ -1982,180 +2258,13 @@
     }, true);
   }
 
-  /* Quick bar inside a day: one tap for the most frequent logs. Prefill only from what the crew already entered. */
-  var QUICK_TYPES = { point_log: 1, photo: 1, bs_check: 1, note: 1, stake_point: 1, ts_setup: 1, gnss_base: 1 };
-  function sortedDayEvents() {
-    return (state.events || []).slice().filter(function (e) { return !e.importedFrom; }).sort(function (a, b) {
-      return String(a.ts || "").localeCompare(String(b.ts || ""));
-    });
-  }
-  function lastEventOf(types) {
-    var list = sortedDayEvents();
-    for (var i = list.length - 1; i >= 0; i--) {
-      if (!types || types[list[i].type]) return list[i];
-    }
-    return null;
-  }
-  function lastShotPoint() {
-    var ev = lastEventOf({ point_log: 1, stake_point: 1, photo: 1 });
-    return (ev && eventPoint(ev)) || state.currentPoint || "";
-  }
-  function quickShot() {
-    if (state.collectionSession && state.collectionSession.status === "active") { openCollection(); return; }
-    var lastLog = lastEventOf({ point_log: 1 });
-    var lastPt = lastShotPoint();
-    var next = bumpPoint(lastPt) || "";
-    var code = (lastLog && lastLog.fields && lastLog.fields.code) || "";
-    openEventEditor({ type: "point_log", pointNo: next, fields: { code: code } });
-  }
-  function quickCheck() {
-    var last = lastEventOf({ bs_check: 1 });
-    var setup = lastEventOf({ ts_setup: 1 });
-    var ch = emptyCheck();
-    var occ = "";
-    if (last) {
-      var lc = last.check || {};
-      ch.pt = lc.pt || last.pointNo || "";
-      ch.tol = lc.tol || "";
-      occ = (last.fields && (last.fields.occupied || last.fields.occ)) || "";
-    }
-    if (setup && (!last || String(setup.ts || "") > String(last.ts || ""))) {
-      occ = (setup.fields && setup.fields.occupied) || setup.pointNo || occ;
-      if (!ch.pt) ch.pt = (setup.fields && setup.fields.bsPt) || "";
-    }
-    openBsCheck({ id: uid(), type: "bs_check", time: nowTime(), ts: isoNow(), pointNo: ch.pt, fields: { occupied: occ }, check: ch, __quick: true });
-  }
-  function quickNote() {
-    openEventEditor({ type: "note", pointNo: "" });
-    setTimeout(function () { if ($("evNotes")) $("evNotes").focus(); }, 30);
-  }
-  function quickRepeat() {
-    var last = lastEventOf(QUICK_TYPES);
-    if (!last) { toast("Nothing to repeat yet — log one entry first"); return; }
-    var f = last.fields || {};
-    if (last.type === "point_log") {
-      if (f.sessionId && state.collectionSession && state.collectionSession.status === "active") { openCollection(); return; }
-      openEventEditor({ type: "point_log", pointNo: bumpPoint(eventPoint(last)) || "", fields: { code: f.code || "" } });
-    } else if (last.type === "photo") {
-      if (f.photoMode === "pole" || f.photoMode === "monument") openGuidedPhoto(f.photoMode);
-      else openPhoto();
-    } else if (last.type === "bs_check") {
-      quickCheck();
-    } else if (last.type === "note") {
-      quickNote();
-    } else if (last.type === "stake_point") {
-      openStake({ id: uid(), type: "stake_point", time: nowTime(), ts: isoNow(), pointNo: bumpPoint(eventPoint(last)) || "", notes: "", fields: { mode: f.mode === "sta" ? "sta" : "ne" }, __quick: true });
-    } else if (last.type === "ts_setup") {
-      openTs({ id: uid(), type: "ts_setup", time: nowTime(), ts: isoNow(), pointNo: last.pointNo || "", notes: "",
-        fields: { occupied: f.occupied || "", bsPt: f.bsPt || "", hi: f.hi || "", hiMethod: f.hiMethod || "", ht: f.ht || "", htMethod: f.htMethod || "" }, __quick: true });
-    } else if (last.type === "gnss_base") {
-      var copy = {};
-      Object.keys(f).forEach(function (k) { if (k !== "sessionStart" && k !== "sessionEnd") copy[k] = f[k]; });
-      openGnss({ id: uid(), type: "gnss_base", time: nowTime(), ts: isoNow(), pointNo: last.pointNo || "", notes: "", fields: copy, __quick: true });
-    }
-  }
-  function quickLabel() {
-    var last = lastEventOf(QUICK_TYPES);
-    if (!last) return "";
-    var names = { point_log: "Shot", photo: "Photo", bs_check: "Check", note: "Note", stake_point: "Stake", ts_setup: "TS setup", gnss_base: "Base" };
-    return names[last.type] || "";
-  }
-  function openToolsFromDay() {
-    closeFab();
-    toolsFrom = (currentView === "collect" || fieldFrom === "collect") ? "collect" : "day";
-    showView("tools");
-  }
   function openToolsFromJob() {
-    closeFab();
     toolsFrom = "job";
     showView("tools");
   }
   function openToolsFromMenu() {
-    closeFab();
     toolsFrom = "menu";
     showView("tools");
-  }
-  function updateQuickBar() {
-    var bar = $("quickBar");
-    if (!bar) return;
-    var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
-    var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
-    var on = false; // v50: quick bar retired; logging lives on the Day screen
-    bar.classList.toggle("hidden", !on);
-    bar.hidden = !on;
-    document.body.classList.toggle("has-quick", on);
-    var sub = $("qbRepeatSub");
-    if (sub) sub.textContent = quickLabel() || "last";
-    var btn = $("qbRepeat");
-    if (btn) btn.disabled = !lastEventOf(QUICK_TYPES);
-  }
-  function bindQuickBar() {
-    var map = { qbPhoto: function () { openPhoto(); }, qbShot: quickShot, qbCheck: quickCheck, qbNote: quickNote, qbRepeat: quickRepeat, qbTools: openToolsFromDay };
-    Object.keys(map).forEach(function (id) {
-      if ($(id)) $(id).addEventListener("click", function () { closeFab(); map[id](); });
-    });
-    if ($("btnDayTools")) $("btnDayTools").addEventListener("click", openToolsFromDay);
-  }
-
-  function closeFab(opts) {
-    opts = opts || {};
-    var was = fabIsOpen();
-    var sheet = $("fabSheet");
-    if (sheet) { sheet.classList.add("hidden"); sheet.hidden = true; }
-    if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "false");
-    if (was && opts.recycle) recycleNavSlot = true;
-    else if (was && !opts.fromBack) consumeNav();
-    syncBackButton();
-  }
-  function openFab() {
-    var sheet = $("fabSheet");
-    if (!sheet) return;
-    var already = fabIsOpen();
-    sheet.classList.remove("hidden");
-    sheet.hidden = false;
-    if ($("btnFab")) $("btnFab").setAttribute("aria-expanded", "true");
-    if (!already) pushNav();
-    syncBackButton();
-  }
-  function updateFab() {
-    var dayViews = { field: 1, level: 1, daily: 1, control: 1, manhole: 1, reports: 1 };
-    var overlayOpen = $("overlay") && !$("overlay").classList.contains("hidden");
-    var on = false; // v50: Field Action retired; the Day screen and Day menu replace it
-    if ($("btnFab")) $("btnFab").classList.toggle("hidden", !on);
-    document.body.classList.toggle("has-fab", on);
-    if (!on) closeFab();
-    updateQuickBar();
-  }
-  function runFab(action) {
-    closeFab({ recycle: true });
-    if (action === "base") openGnss();
-    else if (action === "ts") openTs();
-    else if (action === "collect") openCollection();
-    else if (action === "stake") openStake();
-    else if (action === "photo") openPhoto();
-    else if (action === "pole") openGuidedPhoto("pole");
-    else if (action === "monument") openGuidedPhoto("monument");
-    else if (action === "sketch") openSketch();
-    else if (action === "note") openEventEditor({ type: "note" });
-    else if (action === "level") showView("level");
-    else if (action === "daily") showView("daily");
-    else if (action === "control") showView("control");
-    else if (action === "manhole") showView("manhole");
-    else if (action === "bs") openBsCheck();
-    else if (action === "tools") openToolsFromDay();
-    else if (action === "fieldbook") openFieldBook(currentView === "collect" ? "collect" : "field");
-    else if (action === "navigate") openNavigate();
-  }
-  function bindFab() {
-    if ($("btnFab")) $("btnFab").addEventListener("click", function () {
-      if ($("fabSheet") && !$("fabSheet").classList.contains("hidden") && !$("fabSheet").hidden) closeFab();
-      else openFab();
-    });
-    if ($("fabBackdrop")) $("fabBackdrop").addEventListener("click", closeFab);
-    if ($("fabClose")) $("fabClose").addEventListener("click", closeFab);
-    document.querySelectorAll("[data-fab]").forEach(function (btn) {
-      btn.addEventListener("click", function () { runFab(btn.getAttribute("data-fab")); });
-    });
   }
 
   var navDepth = 0;
@@ -2169,10 +2278,6 @@
   function overlayIsOpen() {
     var o = $("overlay");
     return !!(o && !o.classList.contains("hidden") && !o.classList.contains("parked"));
-  }
-  function fabIsOpen() {
-    var sheet = $("fabSheet");
-    return !!(sheet && !sheet.classList.contains("hidden") && !sheet.hidden);
   }
   function toolIsOpen() {
     return currentView === "tools" && window.FNTools && typeof FNTools.isOpen === "function" && FNTools.isOpen();
@@ -2237,7 +2342,7 @@
     return false;
   }
   function syncBackButton() {
-    var show = currentView !== "menu" || overlayIsOpen() || fabIsOpen();
+    var show = currentView !== "menu" || overlayIsOpen();
     if ($("btnBack")) $("btnBack").classList.toggle("hidden", !show);
     document.body.classList.toggle("has-back", !!show);
     if ($("btnPreview")) $("btnPreview").classList.toggle("on", currentView === "fieldbook" && fieldbookFrom === "preview");
@@ -2266,7 +2371,6 @@
       if (fromPop) pushNav();
       return;
     }
-    if (fabIsOpen()) { closeFab({ fromBack: true }); syncBackButton(); return; }
     if (overlayIsOpen()) { requestCloseOverlay(fromPop); syncBackButton(); return; }
     if (toolIsOpen()) {
       if (window.FNTools) FNTools.renderHome();
@@ -2286,7 +2390,6 @@
   }
 
   function goBack() {
-    closeFab({ fromBack: true });
     if (currentView === "fieldbook") { closeFieldBook({ fromBack: true }); return; }
     if (currentView === "photoreport") { closePhotoReport({ fromBack: true }); return; }
     if (currentView === "books" || currentView === "scan") { showView("menu", { fromBack: true }); return; }
@@ -2345,7 +2448,6 @@
     if (name === "photoreport" || name === "fieldbook") updateMenuLine();
     if (name === "books") renderBooksShelf();
     updateMenuLine();
-    updateFab();
     if (opts.fromBack) {
       recycleNavSlot = false;
     } else if (recycleNavSlot) {
@@ -2582,15 +2684,12 @@
       overlayDirty = false;
     }
     overlayDirty = false;
-    updateFab();
     renderCollectionBar();
     if (currentView === "collect") renderDaySetupLine();
     syncBackButton();
   }
   function openOverlay(title, step) {
     var wasOverlay = overlayIsOpen();
-    if (fabIsOpen()) closeFab({ recycle: true });
-    else closeFab({ fromBack: true });
     $("ovTitle").textContent = title || "Entry";
     $("ovStep").textContent = step || "";
     $("overlay").classList.remove("hidden");
@@ -2604,7 +2703,6 @@
       pushNav();
     }
     overlayDirty = false;
-    updateFab();
     syncBackButton();
   }
   function openSettings() {
@@ -2799,6 +2897,7 @@
     if (type === "stake_point") return "Stake point";
     if (type === "stakeout") return "Stakeout";
     if (type === "point_range") return "Point range";
+    if (type === "calibration") return "Calibration";
     return type || "Event";
   }
   function eventPoint(ev) {
@@ -2862,20 +2961,7 @@
       var ev = state.events.filter(function (e) { return e.id === art.getAttribute("data-eid"); })[0];
       var edit = art.querySelector("[data-edit]");
       var del = art.querySelector("[data-del]");
-      if (edit) edit.addEventListener("click", function () {
-        if (!ev) return;
-        if (ev.type === "gnss_base") openGnss(ev);
-        else if (ev.type === "network_rtk") openNetwork(ev);
-        else if (ev.type === "ts_setup") openTs(ev);
-        else if (ev.type === "photo") openPhoto(ev);
-        else if (ev.type === "sketch") openSketch(ev);
-        else if (ev.type === "bs_check") openBsCheck(ev);
-        else if (ev.type === "field_collection") openCollection(ev);
-        else if (ev.type === "stake_point") openStake(ev);
-        else if (ev.type === "stakeout") openStakeout(ev);
-        else if (ev.type === "point_range") openPointRange(ev);
-        else openEventEditor(ev);
-      });
+      if (edit) edit.addEventListener("click", function () { if (ev) editEvent(ev); });
       if (del) del.addEventListener("click", function () {
         if (!ev) return;
         if (!confirm("Delete this entry?")) return;
@@ -2887,6 +2973,29 @@
     });
     updatePointRangeDisplay();
     updateImportSummary();
+  }
+  /* v55: one way to open any saved entry for editing (the Edit button on the log, the Today's setups list, a tap in the book) */
+  function editEvent(ev) {
+    if (!ev) return;
+    if (ev.type === "gnss_base") openGnss(ev);
+    else if (ev.type === "network_rtk") openNetwork(ev);
+    else if (ev.type === "ts_setup") openTs(ev);
+    else if (ev.type === "calibration") openCalibration(ev);
+    else if (ev.type === "photo") openPhoto(ev);
+    else if (ev.type === "sketch") openSketch(ev);
+    else if (ev.type === "bs_check" || ev.type === "rover_check") openBsCheck(ev);
+    else if (ev.type === "field_collection") openCollection(ev);
+    else if (ev.type === "stake_point") openStake(ev);
+    else if (ev.type === "stakeout") openStakeout(ev);
+    else if (ev.type === "point_range") openPointRange(ev);
+    else if (ev.type === "point_log" && !ev.importedFrom && !(ev.fields && ev.fields.sessionId)) openMeasurePoint(ev);
+    else openEventEditor(ev);
+  }
+  function editFromBook(id) {
+    var ev = (state && state.events || []).filter(function (e) { return e.id === id; })[0];
+    if (!ev) return;
+    onBackButton();
+    setTimeout(function () { editEvent(ev); }, 180);
   }
   function openEventEditor(ev) {
     ev = ev || {};
@@ -2937,7 +3046,6 @@
     saveNow();
     renderTimeline();
     renderCollectionBar();
-    updateQuickBar();
   }
   function updateImportSummary() {
     var el = $("importSummary");
@@ -9872,7 +9980,6 @@
         var z = state.header && state.header.crsZone && FNCrs.spcZone && FNCrs.spcZone(state.header.crsZone);
         return z && z.states && z.states[0];
       },
-      openNavigate: openNavigate,
       setJobZone: function (zoneId) {
         var z = FNCrs.spcZone && FNCrs.spcZone(zoneId);
         if (!z) { toast("That zone is not in the SPCS 83 list"); return; }
@@ -9945,7 +10052,7 @@
   }
   function loadPointsForDay(jobId, dayId) {
     if (jobId === activeJobId && dayId === activeDayId && state) return Promise.resolve(pointsFromDayState(state));
-    return FNIdb.kvGet(jobDayRecordKey(jobId, dayId)).then(function (saved) {
+    return loadDayRecord(jobId, dayId).then(function (saved) {
       return saved ? pointsFromDayState(normalizeDay(saved)) : [];
     }).catch(function () { return []; });
   }
@@ -9993,7 +10100,6 @@
       saveOpus: saveOpusReport,
       saveBlob: function (blob, name) { return FNPlatform.saveBlob(blob, name); },
       levelCalc: function () { try { return levelCompute(); } catch (e) { return null; } },
-      openMaps: function () { showView("maps"); },
       onToolOpen: function () { pushNav(); syncBackButton(); },
       onToolBack: function () { onBackButton(); }
     });
@@ -10335,6 +10441,32 @@
     });
     return rows;
   }
+  /* v55: calibration block. Residuals print as typed (known - measured); vertical in C= / F= form like check shots. */
+  function calibrationPoints(ev) {
+    var pts = (ev && ev.fields && ev.fields.points) || [];
+    return pts.filter(function (p) { return p && (fbTxt(p.pt) || fbTxt(p.h) || fbTxt(p.v)); });
+  }
+  function calibrationBlockRows(ev) {
+    var pts = calibrationPoints(ev);
+    if (!pts.length) return [];
+    var rows = [{ left: "", right: "CALIBRATION" }];
+    rows.push({ left: "", right: "", indent: true, cols: [
+      { text: "TYPE / CODE", small: true }, { text: "\u0394H. DIST", small: true }, { text: "V. DIST", small: true }
+    ] });
+    pts.forEach(function (p) {
+      var kind = p.kind === "chk" ? "CHK" : "CAL";
+      var code = fbTxt(p.code);
+      rows.push({ left: fbTxt(p.pt), right: "", indent: true, cols: [
+        { text: kind + (code ? " " + code : "") },
+        { text: signedDeltaText(p.h, "", "", false) },
+        { text: verticalCFText(p.v, "", "", false) }
+      ] });
+    });
+    String(stripImportMarker(ev.notes) || "").split(/\r?\n/).forEach(function (ln) {
+      if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
+    });
+    return rows;
+  }
   function setupBlockRows(icon, lines) {
     /* lines: [{ text, side }] — blank lines already removed by caller */
     var rows = lines.filter(function (l) { return fbTxt(l.text) || fbTxt(l.side); }).map(function (l) {
@@ -10421,9 +10553,14 @@
       return eventSortKey(a).localeCompare(eventSortKey(b));
     });
     var items = [];
-    evs.forEach(function (ev) {
+    function addItemsFor(ev) {
       var left = fieldBookLeft(ev);
       var right = fieldBookRight(ev);
+      if (ev.type === "calibration") {
+        var calr = calibrationBlockRows(ev);
+        if (calr.length) items.push({ kind: "block", rows: calr });
+        return;
+      }
       if (ev.type === "ts_setup") {
         var tsr = tsSetupBlockRows(ev);
         if (tsr.length) items.push({ kind: "block", rows: tsr });
@@ -10503,6 +10640,12 @@
         return;
       }
       items.push({ kind: "line", left: left, right: right });
+    }
+    evs.forEach(function (ev) {
+      var n0 = items.length, k;
+      addItemsFor(ev);
+      /* v55: every Field Book line remembers its entry so a tap in the book can open it for editing */
+      for (k = n0; k < items.length; k++) items[k].evId = ev.id || "";
     });
     return items;
   }
@@ -10769,7 +10912,6 @@
     FNPhotoReport.renderSheetToStage(stage, sheet || { sheetNo: 1, sheetCount: 1, photos: [], header: photoReportHeader(), empty: true }, photoReportLoadImage, 2);
   }
   function openPhotoReport(from) {
-    closeFab();
     hideFbPops();
     photoreportFrom = from || (currentView === "collect" ? "collect" : currentView === "reports" ? "reports" : currentView === "io" ? "io" : "field");
     photoreportSheets = photoReportSheetsFor();
@@ -10805,7 +10947,6 @@
   }
 
   function openFieldBooksShelf() {
-    closeFab();
     hideFbPops();
     showView("books");
     renderBooksShelf();
@@ -10823,7 +10964,7 @@
       return jobTitle(a.job).localeCompare(jobTitle(b.job));
     });
     return Promise.all(refs.map(function (r) {
-      return FNIdb.kvGet(jobDayRecordKey(r.job.id, r.day.id)).then(function (saved) {
+      return loadDayRecord(r.job.id, r.day.id).then(function (saved) {
         var st = normalizeDay(saved);
         return {
           header: fieldBookHeader(st),
@@ -10838,7 +10979,6 @@
     }));
   }
   function openMonthBook(ym, start) {
-    closeFab();
     hideFbPops();
     var prev = (activeJobId && activeDayId) ? saveNow() : Promise.resolve();
     fieldbookFrom = "books";
@@ -10915,7 +11055,6 @@
   }
 
   function openFieldBook(from, start) {
-    closeFab();
     hideFbPops();
     fieldbookMode = "day";
     fieldbookMonth = "";
@@ -10941,7 +11080,7 @@
       previewReturn = null;
       fieldbookMode = "day";
       showView(pr.view || "menu", Object.assign({}, opts || {}, { restore: true }));
-      if (pr.parked) { $("overlay").classList.remove("parked"); syncBackButton(); updateFab(); }
+      if (pr.parked) { $("overlay").classList.remove("parked"); syncBackButton(); }
       requestAnimationFrame(function () { window.scrollTo(0, fieldbookScrollY || 0); });
       return;
     }
@@ -10991,10 +11130,7 @@
     return FNFieldBook.exportPdf(fieldbookPages, fieldbookSettings, fieldBookLoadImage);
   }
   function bindFieldBook() {
-    if ($("btnFieldBook")) $("btnFieldBook").addEventListener("click", function () { openFieldBook("field"); });
-    if ($("btnFieldBookView")) $("btnFieldBookView").addEventListener("click", function () { openFieldBook("reports"); });
     if ($("btnFieldBookTyped")) $("btnFieldBookTyped").addEventListener("click", saveTypedFieldBookPdf);
-    if ($("btnFieldBookHand")) $("btnFieldBookHand").addEventListener("click", saveTypedFieldBookPdf);
     if ($("fbSettings")) $("fbSettings").addEventListener("click", toggleFbSettings);
     if ($("fbPrev")) $("fbPrev").addEventListener("click", function () { fieldBookGo(-1); });
     if ($("fbNext")) $("fbNext").addEventListener("click", function () { fieldBookGo(1); });
@@ -11392,37 +11528,30 @@
     if ($("ioPoints")) $("ioPoints").addEventListener("click", function () { ioEnsureThen(function () { $("pointsInput").click(); }); });
     if ($("ioJxl")) $("ioJxl").addEventListener("click", function () { ioEnsureThen(function () { $("jxlInput").click(); }); });
     if ($("ioRef")) $("ioRef").addEventListener("click", function () { ioEnsureThen(function () { $("refInput").click(); }); });
-    if ($("ioMaps")) $("ioMaps").addEventListener("click", function () { ioEnsureThen(function () { toolsFrom = "io"; showView("maps"); }); });
-    if ($("ioFieldBook")) $("ioFieldBook").addEventListener("click", function () { ioEnsureThen(function () { openFieldBook("io"); }); });
-    if ($("ioExportZip")) $("ioExportZip").addEventListener("click", function () { ioEnsureThen(function () { openFinishDay(); }); });
-    if ($("ioReports")) $("ioReports").addEventListener("click", function () { ioEnsureThen(function () { toolsFrom = "io"; showView("reports"); }); });
     if ($("btnPreview")) $("btnPreview").addEventListener("click", openPreview);
-    if ($("btnDaySetup")) $("btnDaySetup").addEventListener("click", openSetupPicker);
-    if ($("btnDayNote")) $("btnDayNote").addEventListener("click", openNoteSketch);
+    /* v55: the one collection menu */
+    if ($("cmBase")) $("cmBase").addEventListener("click", function () { openGnss(); });
+    if ($("cmTs")) $("cmTs").addEventListener("click", function () { openTs(); });
+    if ($("cmNet")) $("cmNet").addEventListener("click", function () { openNetwork(); });
+    if ($("cmCal")) $("cmCal").addEventListener("click", function () { openCalibration(); });
+    if ($("cmLog")) $("cmLog").addEventListener("click", function () { openMeasurePoint(); });
+    if ($("cmStake")) $("cmStake").addEventListener("click", function () { openStakeout(); });
+    if ($("cmPhoto")) $("cmPhoto").addEventListener("click", openPhotoChoices);
+    if ($("daySetupLine")) $("daySetupLine").addEventListener("click", openSetupPicker);
+    if ($("btnCollectEditJob")) $("btnCollectEditJob").addEventListener("click", openEditJobForm);
     if ($("btnDayMenu")) $("btnDayMenu").addEventListener("click", openDayMenu);
-    if ($("btnMeasurePoint")) $("btnMeasurePoint").addEventListener("click", function () { openMeasurePoint(); });
-    if ($("btnPointRange")) $("btnPointRange").addEventListener("click", function () { openPointRange(); });
-    if ($("btnStakeout")) $("btnStakeout").addEventListener("click", function () { openStakeout(); });
-    if ($("btnCollectFieldBook")) $("btnCollectFieldBook").addEventListener("click", function () { openFieldBook("collect"); });
-    if ($("btnCollectPhotoReport")) $("btnCollectPhotoReport").addEventListener("click", function () { openPhotoReport("collect"); });
-    if ($("btnCollectDayInfo")) $("btnCollectDayInfo").addEventListener("click", function () { fieldFrom = "collect"; showView("field"); });
+    if ($("fbStage")) $("fbStage").addEventListener("click", function (e) {
+      var hit = e.target && e.target.closest && e.target.closest("[data-ev]");
+      if (hit && fieldbookMode === "day") editFromBook(hit.getAttribute("data-ev"));
+    });
     if ($("btnPhotoReport")) $("btnPhotoReport").addEventListener("click", function () { openPhotoReport("field"); });
-    if ($("btnPhotoReportView")) $("btnPhotoReportView").addEventListener("click", function () { openPhotoReport("reports"); });
-    if ($("ioPhotoReport")) $("ioPhotoReport").addEventListener("click", function () { ioEnsureThen(function () { openPhotoReport("io"); }); });
     if ($("prPrev")) $("prPrev").addEventListener("click", function () { photoReportGo(-1); });
     if ($("prNext")) $("prNext").addEventListener("click", function () { photoReportGo(1); });
     if ($("prPdf")) $("prPdf").addEventListener("click", savePhotoReportPdf);
-    if ($("btnCollectPhoto")) $("btnCollectPhoto").addEventListener("click", function () { openPhoto(); });
     if ($("surveyType")) $("surveyType").addEventListener("change", function () { syncSurveyTypeOtherUi("surveyType", "surveyTypeOtherWrap"); });
-    if ($("btnPhoto")) $("btnPhoto").addEventListener("click", function () { openPhoto(); });
-    if ($("btnPolePhoto")) $("btnPolePhoto").addEventListener("click", function () { openGuidedPhoto("pole"); });
-    if ($("btnMonumentPhoto")) $("btnMonumentPhoto").addEventListener("click", function () { openGuidedPhoto("monument"); });
-    if ($("btnSketch")) $("btnSketch").addEventListener("click", function () { openSketch(); });
     if ($("ovClose")) $("ovClose").addEventListener("click", onBackButton);
     if ($("btnEod")) $("btnEod").addEventListener("click", saveFieldBookHandPdf);
     if ($("btnControlReport")) $("btnControlReport").addEventListener("click", printControl);
-    if ($("btnDailyReport")) $("btnDailyReport").addEventListener("click", printDaily);
-    if ($("btnMhReport")) $("btnMhReport").addEventListener("click", printManholes);
     if ($("btnDailyPrint")) $("btnDailyPrint").addEventListener("click", printDaily);
     if ($("btnDailyFromLog")) $("btnDailyFromLog").addEventListener("click", fillDailyFromLog);
     if ($("btnMhPrint")) $("btnMhPrint").addEventListener("click", printManholes);
@@ -11431,14 +11560,8 @@
       scheduleSave(); renderManholes();
     });
     if ($("btnEarth")) $("btnEarth").addEventListener("click", exportEarth);
-    if ($("btnPackage")) $("btnPackage").addEventListener("click", openFinishDay);
-    if ($("btnFinishDay")) $("btnFinishDay").addEventListener("click", openFinishDay);
     if ($("btnCsv")) $("btnCsv").addEventListener("click", downloadCsv);
     if ($("btnImportControl")) $("btnImportControl").addEventListener("click", function () { $("controlInput").click(); });
-    if ($("btnImportPoints")) $("btnImportPoints").addEventListener("click", function () { $("pointsInput").click(); });
-    if ($("btnNavigate")) $("btnNavigate").addEventListener("click", openNavigate);
-    if ($("btnImportRef")) $("btnImportRef").addEventListener("click", function () { $("refInput").click(); });
-    if ($("btnImportJxl")) $("btnImportJxl").addEventListener("click", function () { $("jxlInput").click(); });
   }
   function installHint() {
     var el = $("installHint");
@@ -11464,8 +11587,6 @@
     bindHeader();
     bindUi();
     bindFiles();
-    bindFab();
-    bindQuickBar();
     bindFieldBook();
     bindLengthFields();
     renderMoreLog();
@@ -11482,6 +11603,8 @@
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
         openDay: openDay,
+        backupNow: function () { forceBackupNext = true; return saveNow(); },
+        eventCount: function () { return state && state.events ? state.events.length : -1; },
         openFieldBook: openFieldBook,
         closeFieldBook: closeFieldBook,
         openFieldBooksShelf: openFieldBooksShelf,
@@ -11505,11 +11628,15 @@
             }
             var day = dayByDate(job.id, opts.date);
             if (!day) day = createDayFor(job, opts.date).meta;
-            return FNIdb.kvGet(jobDayRecordKey(job.id, day.id)).then(function (saved) {
+            return loadDayRecord(job.id, day.id).then(function (saved) {
               var st = normalizeDay(saved);
               if (opts.header) Object.keys(opts.header).forEach(function (k) { st.header[k] = opts.header[k]; });
               if (opts.date) st.header.date = opts.date;
-              if (opts.replaceEvents) st.events = [];
+              if (opts.replaceEvents) {
+                st.events = [];
+                FNIdb.kvDeleteByPrefix(evPrefix(job.id, day.id));
+                Object.keys(journalSig).forEach(function (k) { if (k.indexOf(evPrefix(job.id, day.id)) === 0) delete journalSig[k]; });
+              }
               if (Array.isArray(opts.importedPoints)) st.importedPoints = opts.importedPoints.slice();
               (opts.events || []).forEach(function (ev) {
                 ev = ev || {};
@@ -11520,7 +11647,8 @@
               });
               day.eventCount = (st.events || []).length;
               if (opts.packaged) day.packagedAt = day.packagedAt || isoNow();
-              return FNIdb.kvSet(jobDayRecordKey(job.id, day.id), st).then(function () {
+              st.savedSeq = nextSeq();
+              return FNIdb.kvSet(jobDayRecordKey(job.id, day.id), storableState(st)).then(function () {
                 return persistDays(job.id);
               }).then(function () {
                 if (activeJobId === job.id && activeDayId === day.id) {

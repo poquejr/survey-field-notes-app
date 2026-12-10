@@ -46,6 +46,12 @@
   function kvSet(key, value) {
     return tx("kv", "readwrite", function (s) { return s.put(value, key); });
   }
+  /* v55: many records in one transaction (used to migrate a big day to per-entry records) */
+  function kvSetMany(pairs) {
+    return tx("kv", "readwrite", function (s) {
+      pairs.forEach(function (pr) { s.put(pr[1], pr[0]); });
+    });
+  }
   function filePut(record) {
     return tx("files", "readwrite", function (s) { return s.put(record); });
   }
@@ -60,6 +66,16 @@
       return s.getAll(IDBKeyRange.bound(prefix, prefix + "\uffff"));
     });
   }
+  function kvDeleteByPrefix(prefix) {
+    return tx("kv", "readwrite", function (s) {
+      return s.delete(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+    });
+  }
+  function kvKeysByPrefix(prefix) {
+    return tx("kv", "readonly", function (s) {
+      return s.getAllKeys(IDBKeyRange.bound(prefix, prefix + "\uffff"));
+    });
+  }
   function fileKeys() {
     return tx("files", "readonly", function (s) { return s.getAllKeys(); });
   }
@@ -71,10 +87,13 @@
     open: open,
     kvGet: kvGet,
     kvSet: kvSet,
+    kvSetMany: kvSetMany,
     filePut: filePut,
     fileGet: fileGet,
     fileDelete: fileDelete,
     kvByPrefix: kvByPrefix,
+    kvKeysByPrefix: kvKeysByPrefix,
+    kvDeleteByPrefix: kvDeleteByPrefix,
     fileKeys: fileKeys,
     fileGetAll: fileGetAll
   };

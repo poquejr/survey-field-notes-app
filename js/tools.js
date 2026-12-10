@@ -216,14 +216,9 @@
       '<div class="menu-grid menu-grid-3" id="toolsGrid">' + TOOLS.map(function (t) {
         return '<button type="button" class="circle-btn sm" data-tool="' + t.id + '" title="' + esc(t.sub) + '">' + esc(t.label) + "</button>";
       }).join("") +
-      '<button type="button" class="circle-btn sm" id="toolsMapLibrary" title="State KMZ files for Google Earth">Map Library</button>' +
       "</div>";
     homeEl.querySelectorAll("[data-tool]").forEach(function (btn) {
       btn.addEventListener("click", function () { openTool(btn.getAttribute("data-tool")); });
-    });
-    var mapBtn = homeEl.querySelector("#toolsMapLibrary");
-    if (mapBtn) mapBtn.addEventListener("click", function () {
-      if (api && api.openMaps) api.openMaps();
     });
   }
 

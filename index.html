@@ -69,7 +69,7 @@
       <button type="button" class="circle-btn" id="btnStartToday" title="Start today’s field book">Start today</button>
       <button type="button" class="circle-btn" id="btnJobDays" title="Past days and this job’s Field Books">Past days</button>
     </div>
-    <p class="hint" id="jobHubHint">Imports, exports, and tools are on the day’s menu once a day is open. Tools also work from the Main Sheet.</p>
+    <p class="hint" id="jobHubHint">Imports, reports, and tools are on the day’s menu once a day is open. Tools also work from the Main Sheet.</p>
   </section>
 
   <section id="view-days" class="view hidden">
@@ -82,26 +82,17 @@
 
   <section id="view-io" class="view hidden">
     <div class="card">
-      <h2>Imports &amp; Exports</h2>
-      <p class="hint">Imports and exports belong to a day inside this job. They are not mixed with other jobs. Choose a day, then import or export.</p>
+      <h2>Imports</h2>
+      <p class="hint">Imports belong to a day inside this job. They are not mixed with other jobs. Choose a day, then import.</p>
       <label class="fld"><span>Day</span><select id="ioDay"></select></label>
       <p class="hint" id="ioDayHint"></p>
-      <h3>Import</h3>
       <div class="menu-grid menu-grid-3" style="margin-top:0">
         <button type="button" class="circle-btn sm" id="ioControl">Control list</button>
         <button type="button" class="circle-btn sm" id="ioPoints">Import points</button>
         <button type="button" class="circle-btn sm" id="ioJxl">Import JobXML</button>
         <button type="button" class="circle-btn sm" id="ioRef">Reference file</button>
-        <button type="button" class="circle-btn sm" id="ioMaps">Map Library</button>
       </div>
       <div id="ioImportSummary" class="hint" style="margin-top:8px"></div>
-      <h3 style="margin-top:16px">Export</h3>
-      <div class="menu-grid menu-grid-3" style="margin-top:0">
-        <button type="button" class="circle-btn sm" id="ioFieldBook">Field Book</button>
-        <button type="button" class="circle-btn sm" id="ioPhotoReport">Photo Report</button>
-        <button type="button" class="circle-btn sm" id="ioExportZip">Day’s zip</button>
-        <button type="button" class="circle-btn sm" id="ioReports">Reports</button>
-      </div>
     </div>
   </section>
 
@@ -110,20 +101,22 @@
       <div class="project-head collect-head">
         <h2 id="collectTitle">Today</h2>
         <p class="hint" id="collectHint"></p>
+        <button type="button" class="btn btn-sm" id="btnCollectEditJob">Edit job</button>
       </div>
-      <div class="menu-grid day-grid" id="collectActions">
-        <button type="button" class="circle-btn" id="btnDaySetup" title="GNSS base, total station, network RTK, checks">Setup</button>
-        <button type="button" class="circle-btn" id="btnMeasurePoint" title="One point, its info, and an optional photo">Measure</button>
-        <button type="button" class="circle-btn" id="btnDayNote" title="Note or sketch">Note / Sketch</button>
-        <button type="button" class="circle-btn" id="btnDayMenu" title="Day info, reports, imports, tools, Finish Day">Day menu</button>
-      </div>
-      <p class="hint day-setup-line" id="daySetupLine"></p>
-      <div class="menu-grid menu-grid-3 collect-photo-row" id="collectPhotoRow">
-        <button type="button" class="circle-btn sm" id="btnCollectPhoto">Photo</button>
-        <button type="button" class="circle-btn sm" id="btnPolePhoto">Pole Photo</button>
-        <button type="button" class="circle-btn sm" id="btnMonumentPhoto">Monument Photo</button>
-      </div>
-      <button type="button" class="hero collect-stake" id="btnStakeout">Stake<span class="sub">Code and values as entered</span></button>
+      <nav class="collect-menu" id="collectMenu" aria-label="Collection menu">
+        <p class="cm-group">Setups</p>
+        <div class="cm-row3">
+          <button type="button" class="cm-btn" id="cmBase">Base<span class="sub">GNSS base</span></button>
+          <button type="button" class="cm-btn" id="cmTs">Total Station</button>
+          <button type="button" class="cm-btn" id="cmNet">Network<span class="sub">Network RTK</span></button>
+        </div>
+        <button type="button" class="cm-btn cm-wide" id="cmCal">Calibration<span class="sub">Calibration and check points, residuals</span></button>
+        <button type="button" class="cm-btn cm-wide" id="cmLog">Log Point</button>
+        <button type="button" class="cm-btn cm-wide cm-stake" id="cmStake">Stake Point</button>
+        <button type="button" class="cm-btn cm-wide" id="cmPhoto">Photo<span class="sub">Photo, Monument, or Pole</span></button>
+      </nav>
+      <button type="button" class="day-setup-line" id="daySetupLine"></button>
+      <button type="button" class="btn btn-block" id="btnDayMenu" title="Notes and sketches, day info, reports, imports, tools, Finish Day">Day menu<span class="sub">Note / Sketch, reports, imports, tools, Finish Day</span></button>
     </div>
   </section>
 
@@ -250,26 +243,12 @@
     <div class="day-tpl-row"><button type="button" class="btn btn-sm" id="btnSaveDayTemplate">Save today as template</button></div>
 
     <div id="collectionBar" class="collection-bar hidden"></div>
-    <p class="hint" id="fieldActionHint">Quick bar for everyday logs. Field Action for setups, collection, stakeout, level notes, and the rest. Length fields take 2m, 15cm, 6in — converted to US survey feet.</p>
 
     <div class="card flat" id="logCard">
       <h2>Today’s log</h2>
       <div class="timeline" id="timeline"></div>
     </div>
 
-    <div class="card" id="importCard">
-      <h2>More imports</h2>
-      <p class="hint">JobXML and extra point files stay on this device. Native .job files are not opened — export .jxl from Trimble Access or TBC first. Control CSV is on the Control screen.</p>
-      <div class="actions" style="margin-top:0">
-        <button type="button" class="btn" id="btnOpenControl" data-view="control">Control list</button>
-        <button type="button" class="btn" id="btnNavigate">Navigate</button>
-        <button type="button" class="btn" id="btnImportPoints">Import points CSV/TXT</button>
-        <button type="button" class="btn" id="btnImportJxl">Import Trimble JobXML (.jxl)</button>
-        <button type="button" class="btn" id="btnImportRef">Attach reference PDF/image</button>
-      </div>
-      <div id="importSummary" class="hint" style="margin-top:8px"></div>
-    </div>
-    <button type="button" class="hero eod" id="btnFinishDay">Finish Day<span class="sub">Build today’s package — field book, report, photos, KMZ</span></button>
     <datalist id="ctrlList"></datalist>
 
   </section>
@@ -373,60 +352,17 @@
   <section id="view-reports" class="view hidden">
     <div class="card" id="reportsCard">
       <h2>Reports</h2>
-      <p class="hint">Field notes saves the Field Book sheets as a PDF (blue and orange paper, handwriting, and the page header). Photos are in a separate Photo Report (8.5 × 11, four photos per sheet). Typed version is the plain typed pages.</p>
+      <p class="hint">Field notes saves the Field Book sheets as a PDF (paper, handwriting, and page header as set under Look in the preview). Typed version is the plain typed pages. Photo Report, Daily Report, Manhole Dips, and Finish Day are on the Day menu.</p>
       <div class="actions" style="margin-top:0">
         <button type="button" class="btn btn-primary" id="btnEod">Field notes</button>
-        <button type="button" class="btn" id="btnFieldBookView">Field Book preview</button>
-        <button type="button" class="btn" id="btnPhotoReportView">Photo Report</button>
         <button type="button" class="btn" id="btnFieldBookTyped">Typed version</button>
-        <button type="button" class="btn" id="btnDailyReport">Daily field report</button>
-        <button type="button" class="btn" id="btnMhReport">Manhole dips</button>
       </div>
-      <button type="button" class="hero eod" id="btnPackage" style="margin-top:12px">Finish Day — build package<span class="sub">One folder with PDFs, photos, KMZ, and CSVs</span></button>
       <button type="button" class="btn btn-block" id="btnCsv" style="margin-top:10px">Download entries CSV</button>
     </div>
   </section>
   </main>
 
 
-  <nav class="quick-bar hidden" id="quickBar" aria-label="Quick log" hidden>
-    <button type="button" id="qbPhoto"><span class="qi" aria-hidden="true">📷</span>Photo</button>
-    <button type="button" id="qbShot"><span class="qi" aria-hidden="true">＋</span>Shot</button>
-    <button type="button" id="qbCheck"><span class="qi" aria-hidden="true">✓</span>Check</button>
-    <button type="button" id="qbNote"><span class="qi" aria-hidden="true">✎</span>Note</button>
-    <button type="button" id="qbRepeat"><span class="qi" aria-hidden="true">↻</span>Repeat<small id="qbRepeatSub">last</small></button>
-    <button type="button" id="qbTools"><span class="qi" aria-hidden="true">⚙</span>Tools</button>
-  </nav>
-  <button type="button" class="fab hidden" id="btnFab" aria-haspopup="dialog" aria-expanded="false">
-    <span class="fab-mark" aria-hidden="true">+</span>
-    Field Action
-  </button>
-  <div id="fabSheet" class="fab-sheet hidden" hidden>
-    <button type="button" class="fab-backdrop" id="fabBackdrop" tabindex="-1" aria-label="Close"></button>
-    <div class="fab-menu" role="dialog" aria-label="Field actions">
-      <p class="fab-group">Setups and collection</p>
-      <button type="button" data-fab="base">Set Base<span class="sub">GNSS base setup</span></button>
-      <button type="button" data-fab="ts">Set Total Station<span class="sub">HI, HR, residuals</span></button>
-      <button type="button" data-fab="collect">Field Collection<span class="sub">GNSS or TS session, then log points</span></button>
-      <button type="button" data-fab="stake">Stake Points<span class="sub">Cut/fill and offsets as you enter them</span></button>
-      <p class="fab-group">Capture</p>
-      <button type="button" data-fab="photo">Photo</button>
-      <button type="button" data-fab="pole">Pole photo</button>
-      <button type="button" data-fab="monument">Monument photo</button>
-      <button type="button" data-fab="sketch">Sketch</button>
-      <button type="button" data-fab="note">Note</button>
-      <p class="fab-group">Also this day</p>
-      <button type="button" data-fab="fieldbook">Field Book preview<span class="sub">Today's sheets</span></button>
-      <button type="button" data-fab="navigate">Navigate<span class="sub">Google Maps to an imported or control point</span></button>
-      <button type="button" data-fab="level">Level Notes</button>
-      <button type="button" data-fab="daily">Daily Report</button>
-      <button type="button" data-fab="control">Control</button>
-      <button type="button" data-fab="manhole">Manhole Dips</button>
-      <button type="button" data-fab="bs">Backsight / check</button>
-      <button type="button" data-fab="tools">Tools</button>
-      <button type="button" class="btn hidden" id="fabClose">Close</button>
-    </div>
-  </div>
   <div class="overlay hidden" id="overlay" role="dialog" aria-modal="true">
     <div class="ov-bar">
       <button type="button" class="btn btn-sm hidden" id="ovClose">Close</button>
@@ -450,6 +386,8 @@
     <button type="button" class="btn btn-sm btn-primary" id="fbOpenDayGo">Open this day</button>
     <button type="button" class="btn btn-sm" id="fbOpenDayDismiss">Cancel</button>
   </div>
+  <div class="save-banner hidden" id="saveBanner" role="alert"></div>
+  <div class="save-mark" id="saveMark" aria-live="polite" aria-label="Saved">✓ Saved</div>
   <div class="toast" id="toast" role="status"></div>
 
   <script src="./js/vendor/jszip.min.js"></script>

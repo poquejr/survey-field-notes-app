@@ -214,14 +214,14 @@
         pages.push(tag({ kind: "notes", pageNo: pageNo++, header: header, rows: notes, footer: moreAfter ? "CONTINUE NEXT PAGE" : "" }));
         notes = [];
       }
-      function pushNote(left, right) {
+      function pushNote(left, right, evId) {
         var lines = wrapText(caps(right), font.family, 17, rightW);
         var i, leftText, cap;
         for (i = 0; i < lines.length; i++) {
           cap = pageRows(pageNo);
           if (notes.length >= cap) flushNotes(true, false);
           leftText = i === 0 ? caps(left) : "";
-          notes.push({ left: leftText, right: lines[i] });
+          notes.push({ left: leftText, right: lines[i], evId: evId || "" });
         }
       }
       function pushGrid(kind, recs) {
@@ -229,7 +229,7 @@
         flushNotes(true, false);
         pages.push(tag({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: kind, items: recs.slice() }));
       }
-      function pushBlock(rows) {
+      function pushBlock(rows, evId) {
         rows = rows || [];
         if (!rows.length) return;
         var cap = pageRows(pageNo);
@@ -238,6 +238,7 @@
           if (notes.length >= pageRows(pageNo)) flushNotes(true, false);
           var row = {};
           Object.keys(r || {}).forEach(function (k) { row[k] = r[k]; });
+          row.evId = evId || "";
           row.left = caps(row.left || "");
           row.right = caps(row.right || "");
           if (row.side) row.side = caps(row.side);
@@ -259,11 +260,11 @@
       for (i = 0; i < items.length; i++) {
         it = items[i];
         if (it.kind === "line") {
-          pushNote(it.left || "", it.right || "");
+          pushNote(it.left || "", it.right || "", it.evId);
         } else if (it.kind === "block") {
-          pushBlock(it.rows);
+          pushBlock(it.rows, it.evId);
         } else if (it.kind === "sketch") {
-          if (String(it.right || "").trim()) pushNote(it.left || "", it.right);
+          if (String(it.right || "").trim()) pushNote(it.left || "", it.right, it.evId);
           pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape", rotation: it.rotation || 0, eventId: it.eventId || "" }]);
         } else if (it.kind === "photo") {
           /* v43/v45: never place photo images on Field Book pages. Legacy kind:"photo" items become a notes line only when the crew typed notes. */
@@ -555,14 +556,14 @@
           if (rowHasRich(r)) {
             html += richRowHtml(r);
           } else {
-            html += '<div class="fb-row"><span class="fb-left">' + escapeHtml(r.left || "") + '</span><span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
+            html += '<div class="fb-row"' + evAttr(r.evId) + '><span class="fb-left">' + escapeHtml(r.left || "") + '</span><span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
           }
         });
         html += "</div>";
       } else {
         html += '<div class="fb-grid-body fb-grid-count-' + Math.min(2, (page.items || []).length || 1) + '">';
         (page.items || []).forEach(function (it, i) {
-          html += '<figure class="fb-media"><div class="fb-media-frame"><img data-fbimg="' + i + '" alt=""></div>';
+          html += '<figure class="fb-media"' + evAttr(it.eventId) + '><div class="fb-media-frame"><img data-fbimg="' + i + '" alt=""></div>';
           var cap = [it.caption].filter(Boolean).join(" ");
           if (cap) html += '<figcaption>' + escapeHtml(caps(cap)) + "</figcaption>";
           html += "</figure>";
@@ -575,9 +576,13 @@
     return el;
   }
 
+  /* v55: a line that came from an entry carries its id so a tap in the book can open that entry for editing */
+  function evAttr(id) {
+    return id ? ' data-ev="' + escapeHtml(id) + '"' : "";
+  }
   function richRowHtml(r) {
     var cls = "fb-row fb-rich" + (r.indent ? " fb-indent" : "") + (r.small ? " fb-small" : "");
-    var html = '<div class="' + cls + '">';
+    var html = '<div class="' + cls + '"' + evAttr(r.evId) + '>';
     html += '<span class="fb-left">' + escapeHtml(r.left || "") + "</span>";
     var right = '<span class="fb-right">';
     if (r.icon && FB_ICON_KINDS[r.icon]) {
