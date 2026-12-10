@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 58;
+  var APP_VERSION = 59;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -11089,6 +11089,16 @@
       else lab.textContent = "Page " + (fieldbookIndex + 1) + " of " + n;
     }
     syncFieldBookRotate();
+    syncFieldBookNav();
+  }
+  /* v59: Prev is disabled only on the first page (or first spread), Next only on the last page (or last spread) */
+  function syncFieldBookNav() {
+    var n = fieldbookPages.length;
+    var spread = !!(window.FNFieldBook && FNFieldBook.isSpread());
+    var atFirst = fieldbookIndex <= 0;
+    var atLast = spread ? (fieldbookIndex + 2 >= n) : (fieldbookIndex >= n - 1);
+    if ($("fbPrev")) { $("fbPrev").disabled = !n || atFirst; $("fbPrev").setAttribute("aria-disabled", (!n || atFirst) ? "true" : "false"); }
+    if ($("fbNext")) { $("fbNext").disabled = !n || atLast; $("fbNext").setAttribute("aria-disabled", (!n || atLast) ? "true" : "false"); }
   }
   function currentSketchPage() {
     var page = fieldbookPages[fieldbookIndex];

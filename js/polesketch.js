@@ -22,11 +22,11 @@
   var MARGIN = { l: 90, r: 90, t: 96, b: 70 };
   var MAX_PX_PER_M = 14;
   var POLE_SIZE_BASE = 18;
-  var POLE_SCALE = 0.75;        /* v57: pole symbols are drawn at 3/4 of the old size (labels keep their old size) */
+  var POLE_SCALE = 0.75 * 0.75; /* v57: 3/4 of the old size; v59: another 3/4 (about 10.1 px; labels keep their old size) */
   var POLE_SIZE = Math.round(POLE_SIZE_BASE * POLE_SCALE * 10) / 10;
   var POLE_RADIUS = POLE_SIZE * 0.85;          /* drawn radius of a pole circle */
   var CROWD_PX = 3 * POLE_RADIUS;              /* v57: poles whose drawn spots are closer than about 1.5 symbol widths are pulled apart */
-  var POLE_INSET = 12;            /* v57: was 16, scaled with the pole symbols */
+  var POLE_INSET = Math.round(16 * POLE_SCALE);   /* span ends stop at the pole circle: 16 at the old size, 12 in v57, 9 in v59 */
   var MIN_GUY_PX = 48;          /* a guy shorter than this on the page would hide behind its pole, so it is drawn this long, in the true direction */
 
   function anyMatch(list, s) { for (var i = 0; i < list.length; i++) if (list[i].test(s)) return true; return false; }

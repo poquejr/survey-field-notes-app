@@ -306,16 +306,8 @@
         } else if (it.kind === "block") {
           pushBlock(it.rows, it.evId);
         } else if (it.kind === "sketch") {
-          /* v57: sketches go to the final pages of the book; the timeline keeps a one-line reference with the page they are on */
+          /* v57: sketches go to the final pages of the book. v59: no reference line on the notes pages. */
           deferredSketches.push(it);
-          /* the reference text is sized with a two-digit page placeholder so its wrapped lines are already counted in the page fit */
-          var refName = sketchRefName(it.right || it.caption || "");
-          var refLines = wrapText(caps(sketchRefText(refName, "88")), font.family, 17, rightW);
-          if (refLines.length > 1 && notes.length && notes.length + refLines.length > pageRows(pageNo) && refLines.length <= pageRows(pageNo)) flushNotes(true, false);
-          refLines.forEach(function (ln, li) {
-            if (notes.length >= pageRows(pageNo)) flushNotes(true, false);
-            notes.push({ left: li === 0 ? caps(it.left || "") : "", right: ln, evId: it.evId || "", sketchRef: true, sketchPart: li, sketchName: refName, sketchKey: it.eventId || it.evId || "" });
-          });
         } else if (it.kind === "photo") {
           /* v43/v45: never place photo images on Field Book pages. Legacy kind:"photo" items become a notes line only when the crew typed notes. */
           photoNotes = String(it.caption || it.right || "").trim();
@@ -333,29 +325,12 @@
       if (sec.finished && pages.length > startLen) pages[pages.length - 1].footer = "END SURVEY";
     });
     pages = pages.filter(function (p) { return p && p.kind !== "cover"; });
-    /* v57: a notes page that holds nothing but sketch reference lines (the notes before it filled their page exactly) is dropped;
-       its reference lines move into the footer of the notes page before it, so no nearly blank ruled page is left. */
-    for (var pi = pages.length - 1; pi > 0; pi--) {
-      var pgx = pages[pi], prev = pages[pi - 1];
-      if (pgx.kind !== "notes" || !(pgx.rows || []).length || !pgx.rows.every(function (r) { return r.sketchRef; })) continue;
-      if (!prev || prev.kind !== "notes" || prev.dayId !== pgx.dayId) continue;
-      prev.footerRefs = (prev.footerRefs || []).concat(pgx.rows);
-      pages.splice(pi, 1);
+    /* v59: a notes page left with no rows is dropped, so no blank ruled page is left. */
+    for (var pi = pages.length - 1; pi >= 0; pi--) {
+      var pgx = pages[pi];
+      if (pgx.kind === "notes" && !(pgx.rows || []).length && pages.length > 1) pages.splice(pi, 1);
     }
     pages.forEach(function (p, i) { p.pageNo = i + 1; });
-    /* v57: fill in "see page N" on the timeline reference lines */
-    var sketchPage = {};
-    pages.forEach(function (p) { if (p.sketchSection && p.sketchKey) sketchPage[p.sketchKey] = p.pageNo; });
-    pages.forEach(function (p) {
-      (p.rows || []).concat(p.footerRefs || []).forEach(function (r) {
-        if (!r.sketchRef) return;
-        var pg = sketchPage[r.sketchKey];
-        if (!pg) return;
-        var full = caps(sketchRefText(r.sketchName || "", String(pg)));
-        var lines = wrapText(full, font.family, 17, rightW);
-        if (lines.length > r.sketchPart) r.right = lines[r.sketchPart];
-      });
-    });
     return pages;
   }
 
@@ -701,14 +676,10 @@
     if (!stage) return;
     var spread = isSpread();
     var i = Math.max(0, Math.min(index, Math.max(0, pages.length - 1)));
-    if (spread && i > 0 && i % 2 === 0) i = i - 1; /* keep pairs: cover+1, 2+3... when cover is 0 */
-    /* cover is page index 0; after that pair (1,2), (3,4)... For simplicity: show i and i+1 in landscape, align left as even index. */
-    if (spread) {
-      if (pages[0] && pages[0].kind === "cover") {
-        if (i === 0) { /* cover + first */ }
-        else if (i % 2 === 0) i = i - 1;
-      } else if (i % 2 === 1) i = i - 1;
-    }
+    /* v59: side-by-side (landscape) pairs are (1,2), (3,4), (5,6)...: the left page is an odd page number, so the left index is even.
+       The old code also moved an even index back by one first (a leftover from the removed cover page), so Next (+2) landed on an
+       even index, which was pulled back to the spread just left behind and Next appeared dead after Prev. */
+    if (spread && i % 2 === 1) i = i - 1;
     stage.innerHTML = "";
     applyPageVars(stage, geoFor(settings));
     stage.__fbSettings = settings;
