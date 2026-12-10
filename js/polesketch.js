@@ -1,0 +1,408 @@
+/* Pole Sketch (v56): builds sketch sheets for a pole line from imported JobXML points.
+   Pure logic, no DOM. Every number comes from the file; nothing is invented. */
+(function (global) {
+  "use strict";
+
+  /* ---- the one small table that decides what a point is. Add codes here (for example from a codebook preset). ---- */
+  var RULES = {
+    /* (the pole / anchor / new code lists are DEFAULT_CODES below, editable in the dialog) */
+    /* a NEW / PROPOSED point with no ECPP / ECGY is still a new pole when it carries a pole number (P838253) or a pole-setting word.
+       "NEW PROPOSED INTERSET" (an intermediate pole to be set) is read as an unnumbered new pole; any other NEW PROPOSED text is not drawn. */
+    newPoleHint: [/(^|[^A-Z0-9])P\s?\d{4,}/i, /INTER-?\s?SET/i],
+    /* pole number as written in the file: P838253, P2390668627, "P 237230" (never made up) */
+    poleNoToken: /(?:^|[^A-Z0-9])(P)\s?(\d{4,})/i,
+    /* "ECGY CPN70010": the anchor's connected pole is point 70010 */
+    connectedPole: /(?:^|[^A-Z0-9])CPN\s*[-:#]?\s*([A-Z0-9][A-Z0-9-]*)/i
+  };
+  /* sheets */
+  var POLES_PER_SHEET = 4;      /* poles drawn on one sheet; the last pole repeats as the first on the next sheet */
+  var MAX_ANCHOR_REACH_M = 100; /* an anchor farther than this from every pole is not attached (and not drawn) */
+  var STREETS_PER_SHEET = 3;
+  var PAGES = { portrait: { w: 560, h: 800 }, landscape: { w: 800, h: 560 } };
+  var MARGIN = { l: 90, r: 90, t: 96, b: 70 };
+  var MAX_PX_PER_M = 14;
+  var POLE_SIZE = 18;
+  var POLE_INSET = 16;
+  var MIN_GUY_PX = 48;          /* a guy shorter than this on the page would hide behind its pole, so it is drawn this long, in the true direction */
+
+  function anyMatch(list, s) { for (var i = 0; i < list.length; i++) if (list[i].test(s)) return true; return false; }
+
+  /* ---- the four code lists (editable in the Create Pole Sketch dialog, "Codes"). Each is one or more codes / words, comma-separated, matched as whole words
+     (PROP does not match PROPERTY), case-insensitive. The defaults are the built-in behaviour:
+       existing pole = ECPP or POLE, existing anchor = ECGY, and NEW / PROPOSED / PROP are "new" markers.
+     A word in New pole / New anchor that is NEW, PROPOSED or PROP is a marker (it makes a pole or anchor new). Any other word there is a full code
+     that is itself a new pole / new anchor (for example NPP, NGUY). ---- */
+  var DEFAULT_CODES = { exPole: "ECPP, POLE", newPole: "NEW, PROPOSED, PROP", exAnchor: "ECGY", newAnchor: "NEW, PROPOSED, PROP" };
+  var MARKER_WORDS = { NEW: 1, PROPOSED: 1, PROP: 1 };
+  var CODES = null, COMPILED = null;
+  function splitCodes(str) {
+    var seen = {}, out = [];
+    String(str == null ? "" : str).split(/[,;\n]/).forEach(function (w) {
+      w = w.replace(/\s+/g, " ").trim();
+      if (!w || seen[w.toUpperCase()]) return;
+      seen[w.toUpperCase()] = 1; out.push(w);
+    });
+    return out;
+  }
+  function wordRx(w) {
+    var esc = w.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/ /g, "\\s+");
+    return new RegExp("(^|[^A-Z])" + esc + "(?![A-Z])", "i");
+  }
+  function normCodes(c) {
+    var out = {};
+    ["exPole", "newPole", "exAnchor", "newAnchor"].forEach(function (k) {
+      out[k] = (c && typeof c[k] === "string") ? splitCodes(c[k]).join(", ") : DEFAULT_CODES[k];
+    });
+    return out;
+  }
+  function setCodes(c) {
+    CODES = normCodes(c);
+    var exP = splitCodes(CODES.exPole), exA = splitCodes(CODES.exAnchor);
+    var nP = splitCodes(CODES.newPole), nA = splitCodes(CODES.newAnchor);
+    var markers = [], newP = [], newA = [];
+    nP.concat(nA).forEach(function (w) { if (MARKER_WORDS[w.toUpperCase()] && markers.indexOf(w.toUpperCase()) < 0) markers.push(w.toUpperCase()); });
+    nP.forEach(function (w) { if (!MARKER_WORDS[w.toUpperCase()]) newP.push(w); });
+    nA.forEach(function (w) { if (!MARKER_WORDS[w.toUpperCase()]) newA.push(w); });
+    COMPILED = {
+      exPole: exP.map(wordRx), newPole: newP.map(wordRx), exAnchor: exA.map(wordRx), newAnchor: newA.map(wordRx),
+      markers: markers.map(wordRx),
+      poleWords: exP.concat(newP), markerWords: markers
+    };
+    return CODES;
+  }
+  function getCodes() { return Object.assign({}, CODES); }
+  function codesAreDefault(c) {
+    var n = normCodes(c || CODES);
+    return Object.keys(DEFAULT_CODES).every(function (k) { return n[k].toUpperCase() === DEFAULT_CODES[k].toUpperCase(); });
+  }
+  setCodes(DEFAULT_CODES);
+
+  /* which of the four lists a text matches: returns { kind, isNew } or null (isNew only from a full new code; markers are checked separately) */
+  function kindIn(text) {
+    var C = COMPILED;
+    if (anyMatch(C.newAnchor, text)) return { kind: "anchor", isNew: true };
+    if (anyMatch(C.exAnchor, text)) return { kind: "anchor", isNew: false };
+    if (anyMatch(C.newPole, text)) return { kind: "pole", isNew: true };
+    if (anyMatch(C.exPole, text)) return { kind: "pole", isNew: false };
+    return null;
+  }
+
+  /* -> { kind: "pole"|"anchor"|null, isNew, poleNo, cpn, newOther } */
+  function classify(pt) {
+    var C = COMPILED;
+    var code = String((pt && pt.code) || "");
+    var desc = String((pt && pt.desc) || "");
+    var both = code + " " + desc;
+    var hit = kindIn(code) || kindIn(desc);
+    var kind = hit ? hit.kind : null;
+    var isNew = (hit && hit.isNew) || anyMatch(C.markers, both);
+    if (!kind && isNew) {
+      if (anyMatch(RULES.newPoleHint, both)) kind = "pole";
+      else return { kind: null, isNew: true, poleNo: "", cpn: "", newOther: true };
+    }
+    if (!kind) return { kind: null, isNew: false, poleNo: "", cpn: "", newOther: false };
+    var poleNo = "", cpn = "";
+    if (kind === "pole") {
+      /* a pole number only when the file says one: P838253 / P2390668627, "POLE 12345", "POLE NO. 12345", "POLE #12345",
+         or digits right after a pole code in the code ("ECPP 12345"). Never made up. */
+      var t = both.match(RULES.poleNoToken);
+      if (t) poleNo = t[1].toUpperCase() + t[2];
+      else {
+        var m = desc.match(/(?:^|[^A-Z])POLE\s*(?:NO\.?|NUMBER|#)?\s*[:#-]?\s*([A-Z]?\d[A-Z0-9-]*)/i);
+        if (!m) {
+          var stripped = code;
+          C.markerWords.forEach(function (w) { stripped = stripped.replace(new RegExp("(^|[^A-Z])" + w + "(?![A-Z])", "ig"), "$1 "); });
+          for (var wi = 0; wi < C.poleWords.length && !m; wi++) {
+            var w = C.poleWords[wi].replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/ /g, "\\s+");
+            m = stripped.match(new RegExp("(?:^|[^A-Z])" + w + "[\\s:#-]*([A-Z]?\\d[A-Z0-9-]*)", "i"));
+          }
+        }
+        if (m) poleNo = m[1];
+      }
+    } else {
+      var c = both.match(RULES.connectedPole);
+      if (c) cpn = c[1];
+    }
+    return { kind: kind, isNew: isNew, poleNo: poleNo, cpn: cpn, newOther: false };
+  }
+
+  function dist(a, b) { return Math.hypot(a.e - b.e, a.n - b.n); }
+
+  function pathLength(list) { var s = 0; for (var i = 1; i < list.length; i++) s += dist(list[i - 1], list[i]); return s; }
+
+  /* Nearest-neighbour chain from one end of the line. Point numbers are not used: new and existing poles are numbered
+     from different ranges, so number order is not line order. The end is the pole farthest from the centroid
+     (and the pole farthest from that one); both ends are tried and the shorter path wins. Result runs west to east. */
+  function chain(poles) {
+    var n = poles.length;
+    if (n < 2) return poles.slice();
+    var cx = 0, cy = 0;
+    poles.forEach(function (p) { cx += p.e; cy += p.n; });
+    cx /= n; cy /= n;
+    function far(from, skip) {
+      var best = null, bd = -1;
+      poles.forEach(function (p) { var d = Math.hypot(p.e - from.e, p.n - from.n); if (d > bd) { bd = d; best = p; } });
+      return best;
+    }
+    var endA = far({ e: cx, n: cy });
+    var endB = far(endA);
+    function walk(start) {
+      var left = poles.slice(), out = [];
+      var cur = start;
+      left.splice(left.indexOf(cur), 1); out.push(cur);
+      while (left.length) {
+        var bi = 0, bd = Infinity;
+        for (var i = 0; i < left.length; i++) { var d = dist(cur, left[i]); if (d < bd) { bd = d; bi = i; } }
+        cur = left.splice(bi, 1)[0]; out.push(cur);
+      }
+      return out;
+    }
+    var a = walk(endA), b = walk(endB);
+    var best = pathLength(b) < pathLength(a) ? b : a;
+    if (best[best.length - 1].e < best[0].e) best = best.slice().reverse();
+    return best;
+  }
+
+  /* consecutive groups of `per` poles; the last pole of a group starts the next one */
+  function splitSheets(list, per) {
+    per = Math.max(2, per || POLES_PER_SHEET);
+    var out = [];
+    if (list.length <= per) return [list.slice()];
+    for (var s = 0; s < list.length - 1; s += per - 1) out.push(list.slice(s, s + per));
+    return out;
+  }
+
+  /* split the file's points into poles / anchors / others */
+  function sort(points) {
+    var seen = {}, poles = [], anchors = [], other = 0, noCoord = 0, newOther = 0;
+    /* a name can appear several times in a job file; the last record that has coordinates wins */
+    var byName = {}, order = [];
+    (points || []).forEach(function (p) {
+      var name = String(p.pt || p.name || "").trim();
+      if (!name) return;
+      var e = parseFloat(p.e), n = parseFloat(p.n);
+      var has = isFinite(e) && isFinite(n) && String(p.e) !== "" && String(p.n) !== "";
+      if (!has) { if (!byName[name]) { byName[name] = { rec: p, has: false }; order.push(name); } return; }
+      if (!byName[name]) order.push(name);
+      byName[name] = { rec: p, has: true, e: e, n: n };
+    });
+    order.forEach(function (name) {
+      var r = byName[name];
+      var c = classify(r.rec);
+      if (!c.kind) { other++; if (c.newOther) newOther++; return; }
+      if (!r.has) { noCoord++; return; }
+      var item = { name: name, e: r.e, n: r.n, code: String(r.rec.code || ""), desc: String(r.rec.desc || ""), isNew: c.isNew, poleNo: c.poleNo, cpn: c.cpn };
+      (c.kind === "pole" ? poles : anchors).push(item);
+    });
+    return { poles: poles, anchors: anchors, other: other, noCoord: noCoord, newOther: newOther };
+  }
+
+  /* ---- geometry helpers (sheet pixels) ---- */
+  function segInter(a, b, c, d) {
+    var r = { x: b.x - a.x, y: b.y - a.y }, s = { x: d.x - c.x, y: d.y - c.y };
+    var den = r.x * s.y - r.y * s.x;
+    if (Math.abs(den) < 1e-9) return null;
+    var t = ((c.x - a.x) * s.y - (c.y - a.y) * s.x) / den;
+    var u = ((c.x - a.x) * r.y - (c.y - a.y) * r.x) / den;
+    if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+    return { x: a.x + t * r.x, y: a.y + t * r.y };
+  }
+  function nearOnSeg(p, a, b) {
+    var dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+    var t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+    var q = { x: a.x + t * dx, y: a.y + t * dy };
+    return { x: q.x, y: q.y, d: Math.hypot(p.x - q.x, p.y - q.y) };
+  }
+  function clipSeg(a, b, r) {
+    var t0 = 0, t1 = 1, dx = b.x - a.x, dy = b.y - a.y;
+    function edge(p, q) {
+      if (p === 0) return q >= 0;
+      var t = q / p;
+      if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+      else { if (t < t0) return false; if (t < t1) t1 = t; }
+      return true;
+    }
+    if (edge(-dx, a.x - r.x0) && edge(dx, r.x1 - a.x) && edge(-dy, a.y - r.y0) && edge(dy, r.y1 - a.y)) {
+      return [{ x: a.x + t0 * dx, y: a.y + t0 * dy }, { x: a.x + t1 * dx, y: a.y + t1 * dy }];
+    }
+    return null;
+  }
+  function r1(v) { return Math.round(v * 10) / 10; }
+
+  /* ---- plan the sheets: which poles, which anchors, scale, page ---- */
+  function plan(points, opts) {
+    opts = opts || {};
+    var per = opts.polesPerSheet || POLES_PER_SHEET;
+    var sorted = sort(points);
+    var res = { counts: { poles: sorted.poles.length, newPoles: 0, anchors: sorted.anchors.length, newAnchors: 0, other: sorted.other, newOther: sorted.newOther, noCoord: sorted.noCoord, anchorsUnattached: 0, anchorsByCpn: 0 }, sheets: [], chain: [] };
+    sorted.poles.forEach(function (p) { if (p.isNew) res.counts.newPoles++; });
+    sorted.anchors.forEach(function (a) { if (a.isNew) res.counts.newAnchors++; });
+    if (!sorted.poles.length) return res;
+    var line = chain(sorted.poles);
+    res.chain = line;
+    var groups = splitSheets(line, per);
+    /* each anchor goes with its nearest pole, drawn on the first sheet that pole appears on */
+    var firstSheet = {};
+    groups.forEach(function (g, gi) { g.forEach(function (p) { if (firstSheet[p.name] == null) firstSheet[p.name] = gi; }); });
+    var anchorsBySheet = groups.map(function () { return []; });
+    var poleByName = {};
+    line.forEach(function (p) { poleByName[String(p.name).toLowerCase()] = p; });
+    sorted.anchors.forEach(function (a) {
+      var best = null, bd = Infinity, byCpn = false;
+      /* "CPN<pt>" in the code names the connected pole; use it when that pole is in the line, otherwise the nearest pole */
+      if (a.cpn && poleByName[String(a.cpn).toLowerCase()]) { best = poleByName[String(a.cpn).toLowerCase()]; bd = dist(a, best); byCpn = true; }
+      else line.forEach(function (p) { var d = dist(a, p); if (d < bd) { bd = d; best = p; } });
+      if (!best || bd > MAX_ANCHOR_REACH_M) { res.counts.anchorsUnattached++; return; }
+      if (byCpn) res.counts.anchorsByCpn++;
+      anchorsBySheet[firstSheet[best.name]].push({ a: a, pole: best });
+    });
+    groups.forEach(function (g, gi) {
+      var feats = g.map(function (p) { return { e: p.e, n: p.n }; });
+      anchorsBySheet[gi].forEach(function (x) { feats.push({ e: x.a.e, n: x.a.n }); });
+      var e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+      feats.forEach(function (f) { e0 = Math.min(e0, f.e); e1 = Math.max(e1, f.e); n0 = Math.min(n0, f.n); n1 = Math.max(n1, f.n); });
+      var dE = Math.max(e1 - e0, 1), dN = Math.max(n1 - n0, 1);
+      var best = null;
+      ["portrait", "landscape"].forEach(function (o) {
+        var pg = PAGES[o];
+        var s = Math.min((pg.w - MARGIN.l - MARGIN.r) / dE, (pg.h - MARGIN.t - MARGIN.b) / dN, MAX_PX_PER_M);
+        if (!best || s > best.s * 1.05) best = { o: o, s: s };
+      });
+      var pg = PAGES[best.o];
+      var cxE = (e0 + e1) / 2, cxN = (n0 + n1) / 2;
+      var ox = MARGIN.l + (pg.w - MARGIN.l - MARGIN.r) / 2, oy = MARGIN.t + (pg.h - MARGIN.t - MARGIN.b) / 2;
+      res.sheets.push({
+        index: gi, total: groups.length, poles: g, anchors: anchorsBySheet[gi],
+        orientation: best.o, page: pg, scale: best.s,
+        grid: { e0: e0, e1: e1, n0: n0, n1: n1 },
+        toPx: function (e, n) { return { x: r1(ox + (e - cxE) * best.s), y: r1(oy - (n - cxN) * best.s) }; },
+        toGrid: function (x, y) { return { e: cxE + (x - ox) / best.s, n: cxN - (y - oy) / best.s }; },
+        objects: []
+      });
+    });
+    res.sheets.forEach(function (sh) { build(sh, res.sheets); });
+    return res;
+  }
+
+  /* ---- turn one planned sheet into ordinary sketch objects ---- */
+  function build(sh, all) {
+    var obj = [];
+    var pts = sh.poles.map(function (p) { return { p: p, xy: sh.toPx(p.e, p.n) }; });
+    /* spans between consecutive poles: solid when either end is new, dashed when both are existing */
+    for (var i = 1; i < pts.length; i++) {
+      var a = pts[i - 1].xy, b = pts[i].xy, L = Math.hypot(b.x - a.x, b.y - a.y);
+      if (L < POLE_INSET * 2 + 4) continue;
+      var ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
+      obj.push({ type: "line", x1: r1(a.x + ux * POLE_INSET), y1: r1(a.y + uy * POLE_INSET), x2: r1(b.x - ux * POLE_INSET), y2: r1(b.y - uy * POLE_INSET), dashed: !(pts[i - 1].p.isNew || pts[i].p.isNew), width: 1.3 });
+    }
+    pts.forEach(function (q) {
+      obj.push({ type: "symbol", kind: q.p.isNew ? "poleNew" : "poleExist", x: q.xy.x, y: q.xy.y, size: POLE_SIZE, label: q.p.name, pointNo: q.p.name, poleNo: q.p.poleNo || "", angle: 0 });
+    });
+    /* anchors: guy line from the pole to the anchor, open U at the anchor; solid = new, dashed = existing */
+    sh.anchors.forEach(function (x) {
+      var pxy = sh.toPx(x.pole.e, x.pole.n), axy = sh.toPx(x.a.e, x.a.n);
+      var gl = Math.hypot(axy.x - pxy.x, axy.y - pxy.y);
+      if (gl < 0.5) return;
+      if (gl < MIN_GUY_PX) axy = { x: r1(pxy.x + (axy.x - pxy.x) / gl * MIN_GUY_PX), y: r1(pxy.y + (axy.y - pxy.y) / gl * MIN_GUY_PX) };
+      var g = { type: "guy", x1: pxy.x, y1: pxy.y, x2: axy.x, y2: axy.y, size: POLE_SIZE, guyStyle: "anchor", dashed: !x.a.isNew, width: 1.8 };
+      if (x.pole.isNew) g.startInset = r1(POLE_SIZE * 0.85);
+      obj.push(g);
+    });
+    /* north arrow (plain editable lines and a letter) */
+    var nx = sh.page.w - 48, ny = 76;
+    obj.push({ type: "line", x1: nx, y1: ny, x2: nx, y2: ny - 34, dashed: false, width: 1.3 });
+    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx - 6, y2: ny - 24, dashed: false, width: 1.3 });
+    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx + 6, y2: ny - 24, dashed: false, width: 1.3 });
+    obj.push({ type: "text", x: nx - 4, y: ny - 40, text: "N", fontSize: 22 });
+    /* title and the break notes */
+    obj.push({ type: "text", x: 24, y: 40, text: "Pole Sketch " + (sh.index + 1) + " of " + sh.total, fontSize: 26 });
+    function beyond(from, prev) {
+      /* a spot just past the end of the line, in the direction the line was heading */
+      var dx = from.x - prev.x, dy = from.y - prev.y, L = Math.hypot(dx, dy) || 1;
+      return { x: Math.max(40, Math.min(sh.page.w - 150, r1(from.x + dx / L * 46 - 40))), y: Math.max(110, Math.min(sh.page.h - 30, r1(from.y + dy / L * 46))) };
+    }
+    if (sh.index + 1 < sh.total && pts.length > 1) {
+      var q1 = beyond(pts[pts.length - 1].xy, pts[pts.length - 2].xy);
+      obj.push({ type: "text", x: q1.x, y: q1.y, text: "Continued on sheet " + (sh.index + 2), fontSize: 20 });
+    }
+    if (sh.index > 0 && pts.length > 1) {
+      var q0 = beyond(pts[0].xy, pts[1].xy);
+      obj.push({ type: "text", x: q0.x, y: q0.y, text: "From sheet " + sh.index, fontSize: 20 });
+    }
+    sh.objects = obj;
+  }
+
+  /* ---- street names. `ways` = [{ name, pts: [{e, n}] }] in the same grid as the poles. Adds at most STREETS_PER_SHEET labels. ---- */
+  function addStreets(sh, ways) {
+    sh.streets = [];
+    if (!ways || !ways.length) return 0;
+    var poleXY = sh.poles.map(function (p) { return sh.toPx(p.e, p.n); });
+    var rect = { x0: 24, y0: 100, x1: sh.page.w - 24, y1: sh.page.h - 30 };
+    var byName = {};
+    ways.forEach(function (w) {
+      if (!w || !w.name || !w.pts || w.pts.length < 2) return;
+      var px = w.pts.map(function (q) { return sh.toPx(q.e, q.n); });
+      (byName[w.name] = byName[w.name] || []).push(px);
+    });
+    var found = [];
+    Object.keys(byName).forEach(function (name) {
+      var cross = null, along = null;
+      byName[name].forEach(function (px) {
+        for (var i = 1; i < px.length; i++) {
+          for (var j = 1; j < poleXY.length; j++) {
+            var c = segInter(px[i - 1], px[i], poleXY[j - 1], poleXY[j]);
+            if (c) { var pos = j + Math.hypot(c.x - poleXY[j - 1].x, c.y - poleXY[j - 1].y) / (Math.hypot(poleXY[j].x - poleXY[j - 1].x, poleXY[j].y - poleXY[j - 1].y) || 1); if (!cross || pos < cross.pos) cross = { x: c.x, y: c.y, pos: pos, a: px[i - 1], b: px[i], ang: Math.abs(Math.sin(Math.atan2(px[i].y - px[i - 1].y, px[i].x - px[i - 1].x) - Math.atan2(poleXY[j].y - poleXY[j - 1].y, poleXY[j].x - poleXY[j - 1].x))) }; }
+          }
+          poleXY.forEach(function (pp) {
+            var q = nearOnSeg(pp, px[i - 1], px[i]);
+            if (q.d < 70 && (!along || q.d < along.d)) along = { x: q.x, y: q.y, d: q.d, a: px[i - 1], b: px[i] };
+          });
+        }
+      });
+      if (cross) found.push({ name: name, kind: "cross", pos: cross.pos, at: cross, d: 0 });
+      else if (along) found.push({ name: name, kind: "along", pos: 99, at: along, d: along.d });
+    });
+    found.sort(function (a, b) { return a.kind === b.kind ? (a.kind === "cross" ? a.pos - b.pos : a.d - b.d) : (a.kind === "cross" ? -1 : 1); });
+    found = found.slice(0, STREETS_PER_SHEET);
+    found.forEach(function (f) {
+      /* thin dashed centreline, clipped to the page; not drawn for a street that runs along the pole line (it would double the line) */
+      if (f.kind === "cross" && f.at.ang < 0.4) { /* label only */ } else byName[f.name].forEach(function (px) {
+        for (var i = 1; i < px.length; i++) {
+          var c = clipSeg(px[i - 1], px[i], rect);
+          if (c && Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y) > 3) sh.objects.push({ type: "line", x1: r1(c[0].x), y1: r1(c[0].y), x2: r1(c[1].x), y2: r1(c[1].y), dashed: true, width: 0.7, street: f.name });
+        }
+      });
+      var dx = f.at.b.x - f.at.a.x, dy = f.at.b.y - f.at.a.y, L = Math.hypot(dx, dy) || 1;
+      /* label sits beside the street, a little way along it from the crossing, so it does not sit on the pole line */
+      var lx = f.at.x + dx / L * 40 + (-dy / L) * 10, ly = f.at.y + dy / L * 40 + (dx / L) * 10;
+      lx = Math.max(rect.x0, Math.min(rect.x1 - 40, lx)); ly = Math.max(rect.y0, Math.min(rect.y1, ly));
+      sh.objects.push({ type: "text", x: r1(lx), y: r1(ly), text: f.name, fontSize: 18, street: f.name });
+      sh.streets.push(f.name);
+    });
+    return found.length;
+  }
+
+  /* Overpass: named roads inside a lat/lon box. Resolves to [{ name, highway, pts:[{lat,lon}] }]; rejects on any failure. */
+  var ROAD_TYPES = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)(_link)?$/;
+  function fetchRoads(box, timeoutMs, fetchFn) {
+    fetchFn = fetchFn || global.fetch;
+    var q = "[out:json][timeout:8];way[\"highway\"][\"name\"](" + [box.s, box.w, box.n, box.e].map(function (v) { return v.toFixed(6); }).join(",") + ");out geom;";
+    var url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
+    var ctl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 8000);
+    var race = new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, (timeoutMs || 8000) + 500); });
+    var req = fetchFn(url, ctl ? { signal: ctl.signal } : {}).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    }).then(function (j) {
+      return (j.elements || []).filter(function (w) { return w.type === "way" && w.tags && w.tags.name && ROAD_TYPES.test(w.tags.highway || "") && w.geometry && w.geometry.length > 1; })
+        .map(function (w) { return { name: w.tags.name, highway: w.tags.highway, pts: w.geometry.map(function (g) { return { lat: g.lat, lon: g.lon }; }) }; });
+    });
+    return Promise.race([req, race]).then(function (v) { clearTimeout(timer); return v; }, function (e) { clearTimeout(timer); throw e; });
+  }
+
+  global.FNPoleSketch = {
+    RULES: RULES, POLES_PER_SHEET: POLES_PER_SHEET, STREETS_PER_SHEET: STREETS_PER_SHEET, PAGES: PAGES,
+    classify: classify, setCodes: setCodes, getCodes: getCodes, codesAreDefault: codesAreDefault, DEFAULT_CODES: DEFAULT_CODES, sort: sort, chain: chain, splitSheets: splitSheets, plan: plan, addStreets: addStreets, fetchRoads: fetchRoads
+  };
+})(typeof window !== "undefined" ? window : globalThis);

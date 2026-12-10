@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 55;
+  var APP_VERSION = 56;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -455,6 +455,7 @@
     return (daysByJob[jobId] || []).filter(function (d) { return d.id === dayId; })[0];
   }
   var SURVEY_TYPES = [
+    { id: "job-walk", label: "Job Walk" },
     { id: "boundary", label: "Boundary Survey" },
     { id: "control", label: "Control" },
     { id: "construction-staking", label: "Construction Staking" },
@@ -892,10 +893,8 @@
       ["equipNotes", "Equipment notes (rods, receivers, anything else)"]
     ] },
     { id: "network", label: "Network RTK setup", defaultSave: true, fields: [
-      ["netProvider", "Network / provider"], ["netMount", "Mountpoint"],
-      ["netDatum", "Datum / realization"], ["netEpoch", "Epoch"],
-      ["netGeoid", "Geoid model"], ["netCoordSys", "Coordinate system / zone"],
-      ["netAntHt", "Antenna height"], ["netAntType", "Antenna type"], ["netReceiver", "Receiver"]
+      ["netProvider", "Network / provider"], ["netEpoch", "Epoch"],
+      ["netCoordSys", "Coordinate system"]
     ] },
     { id: "weather", label: "Weather and conditions", defaultSave: false, fields: [
       ["weather", "Weather"], ["weatherSky", "Sky / extra condition notes"],
@@ -1017,6 +1016,12 @@
     var id = "tpl_" + key;
     if (key === "remarks") return '<label class="fld span-row"><span>' + esc(label) + '</span><textarea id="' + id + '" placeholder="Leave blank">' + esc(val || "") + "</textarea></label>";
     if (key === "crsZone") return '<label class="fld span-row"><span>' + esc(label) + '</span><select id="' + id + '">' + tplZoneOptionsHtml(val || "") + "</select></label>";
+    if (key === "netCoordSys") {
+      var nm = netCrsMatch(val || "");
+      return '<label class="fld span-row"><span>' + esc(label) + '</span><select id="' + id + '"><option value=""' + (nm.sel ? "" : " selected") + '>Leave blank</option>' +
+        NET_CRS_OPTIONS.map(function (o) { return '<option value="' + esc(o) + '"' + (o === nm.sel ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + '</select></label>' +
+        '<label class="fld span-row" id="tplNetOtherWrap"' + (nm.sel === "Other" ? "" : ' style="display:none"') + '><span>Other coordinate system</span><input id="tpl_netCoordSysOther" type="text" autocomplete="off" placeholder="Type the coordinate system" value="' + esc(nm.other === "Other" ? "" : nm.other) + '"></label>';
+    }
     if (key === "crsUnits") {
       return '<label class="fld"><span>' + esc(label) + '</span><select id="' + id + '">' +
         [["", "Leave blank"], ["us-ft", "US survey feet"], ["intl-ft", "International feet"], ["m", "Metres"]].map(function (o) {
@@ -1042,6 +1047,7 @@
         if (!el) return;
         if (el.type === "checkbox") { if (el.checked) out[fd[0]] = true; return; }
         var v = String(el.value || "").trim();
+        if (fd[0] === "netCoordSys" && v === "Other") v = String(($("tpl_netCoordSysOther") && $("tpl_netCoordSysOther").value) || "").trim() || "Other";
         if (v) out[fd[0]] = v;
       });
     });
@@ -1059,6 +1065,7 @@
         g.fields.map(function (fd) { return tplFieldHtml(fd[0], fd[1], f[fd[0]]); }).join("") + "</div></details>";
     });
     $("ovBody").innerHTML = html;
+    if ($("tpl_netCoordSys")) $("tpl_netCoordSys").onchange = function () { $("tplNetOtherWrap").style.display = this.value === "Other" ? "" : "none"; };
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="tplSave">' + (isNew ? "Save template" : "Save changes") + "</button>";
     $("tplSave").onclick = function () {
       var name = String(($("tplName") && $("tplName").value) || "").trim();
@@ -1273,15 +1280,31 @@
   /* ---------- v50: Network RTK setup, Setup picker, Note/Sketch, Day menu ---------- */
   var NET_FIELDS = [
     ["provider", "netProvider", "Network / provider", "e.g. the network you log in to"],
-    ["mount", "netMount", "Mountpoint", ""],
-    ["datum", "netDatum", "Datum / realization", ""],
     ["epoch", "netEpoch", "Epoch", ""],
-    ["geoid", "netGeoid", "Geoid model", ""],
-    ["coordSys", "netCoordSys", "Coordinate system / zone", ""],
-    ["antHt", "netAntHt", "Antenna height", ""],
-    ["antType", "netAntType", "Antenna type", ""],
-    ["receiver", "netReceiver", "Receiver", ""]
+    ["coordSys", "netCoordSys", "Coordinate system", ""]
   ];
+  /* v56: Network RTK "Coordinate system" dropdown (short list). Stored as the label text in fields.coordSys. */
+  var NET_CRS_DEFAULT = "CCS83 Zone 6";
+  var NET_CRS_OPTIONS = ["CCS83 Zone 6", "CCS83 Zone 1", "CCS83 Zone 2", "CCS83 Zone 3", "CCS83 Zone 4", "CCS83 Zone 5", "UTM Zone 11N", "Local/Site calibration", "Other"];
+  function netCrsMatch(v) {
+    v = nv(v);
+    if (!v) return { sel: "", other: "" };
+    var hit = NET_CRS_OPTIONS.filter(function (o) { return o !== "Other" && o.toLowerCase() === v.toLowerCase(); })[0];
+    if (hit) return { sel: hit, other: "" };
+    // Only plain zone labels map to a list choice (e.g. "CCS83 Zone 5", "CA Zone 5", "SPC_0405"); anything with extra words stays as "Other" text.
+    var m = v.match(/^(?:CCS83|CCS|NAD\s?83|SPCS|CA|CALIFORNIA|SPC_040|CA_ZONE_)[\s_]*(?:ZONE[\s_]*)?0?([1-6])$/i) ||
+      v.match(/^ZONE\s*([1-6])$/i);
+    if (m) return { sel: "CCS83 Zone " + m[1], other: "" };
+    if (/^(?:UTM[_ ]?)?(?:ZONE[_ ]?)?11[_ ]?N(?:\s*\(NAD83\/WGS84 ellipsoid\))?$/i.test(v) && /utm/i.test(v)) return { sel: "UTM Zone 11N", other: "" };
+    if (/^(local|site)\b/i.test(v) && /calibrat/i.test(v)) return { sel: "Local/Site calibration", other: "" };
+    return { sel: "Other", other: v };
+  }
+  function netCrsSelectHtml(id, sel, allowBlank) {
+    var html = '<label class="fld span-row"><span>Coordinate system</span><select id="' + id + '">';
+    if (allowBlank) html += '<option value=""' + (sel ? "" : " selected") + ">Leave blank</option>";
+    NET_CRS_OPTIONS.forEach(function (o) { html += '<option value="' + esc(o) + '"' + (o === sel ? " selected" : "") + ">" + esc(o) + "</option>"; });
+    return html + "</select></label>";
+  }
   var NET_BOOK = { provider: "Network", mount: "Mountpoint", datum: "Datum", epoch: "Epoch", geoid: "Geoid", coordSys: "Coord sys", antHt: "Ant ht", antType: "Antenna", receiver: "Receiver" };
   function nv(v) { return String(v == null ? "" : v).trim(); }
   function networkSummary(ev) {
@@ -1316,7 +1339,17 @@
       fieldHtml("nTime", "Time", ev.time, { type: "time" });
     NET_FIELDS.forEach(function (d) {
       var val = isNew && !existing ? (f[d[0]] || h[d[1]] || "") : (f[d[0]] || "");
-      html += fieldHtml("n_" + d[0], d[2], val, { ph: d[3] || "Optional", span: d[0] === "provider" || d[0] === "coordSys" });
+      if (d[0] === "coordSys") {
+        var cm = netCrsMatch(val);
+        // New setup: CCS83 Zone 6 is the default unless this day or its template already has a choice.
+        if (isNew && !cm.sel) cm = { sel: NET_CRS_DEFAULT, other: "" };
+        // Editing an older setup that never had a coordinate system: leave it blank rather than add one.
+        var editBlank = !isNew && !nv(val);
+        html += netCrsSelectHtml("n_coordSys", editBlank ? "" : cm.sel, editBlank);
+        html += '<label class="fld span-row" id="nCrsOtherWrap"' + (cm.sel === "Other" ? "" : ' style="display:none"') + '><span>Other coordinate system</span><input id="n_coordSysOther" type="text" autocomplete="off" placeholder="Type the coordinate system" value="' + esc(cm.other) + '"></label>';
+        return;
+      }
+      html += fieldHtml("n_" + d[0], d[2], val, { ph: d[3] || "Optional", span: d[0] === "provider" });
     });
     html += '</div><h3 style="margin-top:12px">Check shot on a known point</h3><div class="grid g2">' +
       fieldHtml("nChkPt", "Known point", c.pt, { list: "ctrlList", ph: "Point number" }) +
@@ -1329,6 +1362,7 @@
       fieldHtml("nNotes", "Notes (printed)", ev.notes, { span: true, type: "textarea" }) +
       "</div>";
     $("ovBody").innerHTML = html;
+    $("n_coordSys").onchange = function () { $("nCrsOtherWrap").style.display = this.value === "Other" ? "" : "none"; };
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="nSave">Save setup</button>';
     $("nSave").onclick = function () {
       ev.type = "network_rtk";
@@ -1336,6 +1370,7 @@
       ev.fields = ev.fields || {};
       NET_FIELDS.forEach(function (d) {
         var v = nv($("n_" + d[0]).value);
+        if (d[0] === "coordSys" && v === "Other") v = nv($("n_coordSysOther").value) || "Other";
         ev.fields[d[0]] = v;
         if (v) state.header[d[1]] = v;
       });
@@ -1471,6 +1506,7 @@
   }
   var DAY_MENU = [
     ["dmNoteSketch", "Note / Sketch", function () { openNoteSketch(); }],
+    ["dmPoleSketch", "Create Pole Sketch", function () { openPoleSketch(); }],
     ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
     ["dmBsCheck", "Backsight / check", function () { openBsCheck(); }],
     ["dmRover", "Rover session", function () { openCollection(); }],
@@ -1495,7 +1531,7 @@
     $("ovFoot").innerHTML = "";
     DAY_MENU.forEach(function (d) {
       $(d[0]).onclick = function () {
-        var overlayTarget = d[0] === "dmStakePts" || d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNoteSketch" || d[0] === "dmBsCheck" || d[0] === "dmRover";
+        var overlayTarget = d[0] === "dmStakePts" || d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNoteSketch" || d[0] === "dmPoleSketch" || d[0] === "dmBsCheck" || d[0] === "dmRover";
         if (overlayTarget) { fromPicker(openDayMenu, d[2]); return; }
         closeOverlay({ noReturn: true });
         d[2]();
@@ -2942,6 +2978,7 @@
       updateImportSummary();
       return;
     }
+    var netIds = networkPointIds(evs);
     root.innerHTML = evs.map(function (ev) {
       var pt = eventPoint(ev);
       var chk = pt ? checkPointNumber(pt, ev.id) : { outside: ev.warnOutside, duplicate: ev.warnDuplicate, messages: [] };
@@ -2950,7 +2987,7 @@
         : "";
       var st = ev.status ? '<span class="badge ' + esc(ev.status) + '">' + esc(ev.status) + "</span>" : "";
       var detail = eventDetails(ev);
-      return '<article class="event" data-eid="' + esc(ev.id) + '"><header><strong>' + esc(eventLabel(ev)) + "</strong>" +
+      return '<article class="event" data-eid="' + esc(ev.id) + '"><header>' + (netIds[ev.id] ? '<span class="net-tag">network</span>' : "") + '<strong>' + esc(eventLabel(ev)) + "</strong>" +
         (pt ? " · pt " + esc(pt) : "") + " " + st +
         '<span class="when">' + esc(ev.time || "") + '</span></header>' +
         (detail ? "<p>" + esc(detail) + "</p>" : "") +
@@ -4697,7 +4734,7 @@
     });
     var fieldOpts = [["", "(skip)"], ["p", "Point"], ["n", "North"], ["e", "East"], ["z", "Elev"], ["d", "Desc / code"], ["lat", "Latitude"], ["lon", "Longitude"]];
     var preview = rows.slice(startRow, startRow + 4);
-    var html = '<p class="hint">Match each column once. This mapping is remembered for files with the same headers.</p><div class="col-map">';
+    var html = '<p class="hint">Match each column. This mapping is remembered for files with the same headers. If a file has a Code column and a Description column, set both to Desc / code; they are kept together (code first).</p><div class="col-map">';
     headers.forEach(function (h, i) {
       var opts = fieldOpts.map(function (o) {
         return '<option value="' + o[0] + '"' + (map[i] === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
@@ -4730,7 +4767,7 @@
           else if (f === "n") rec.n = v;
           else if (f === "e") rec.e = v;
           else if (f === "z") rec.z = v;
-          else if (f === "d") rec.desc = v;
+          else if (f === "d") rec.desc = (rec.desc ? rec.desc + " " : "") + v;
           else if (f === "lat") rec.lat = v;
           else if (f === "lon") rec.lon = v;
         });
@@ -4762,8 +4799,10 @@
       toast("Attached " + file.name);
     }).catch(function () { toast("Could not store that file"); });
   }
-  function mapJxlCrs(cs) {
-    if (!cs) return;
+  /* zone id and units a JobXML coordinate-system block names; empty strings when it does not say */
+  function jxlZoneUnits(cs) {
+    var out = { zone: "", units: "" };
+    if (!cs) return out;
     var bits = ((cs.systemName || "") + " " + (cs.zoneName || "") + " " + (cs.datumName || "")).toLowerCase();
     var zone = "";
     var units = "";
@@ -4781,6 +4820,12 @@
     if (/us\s*survey|us-ft|usft/.test(bits) || /survey\s*foot/.test(bits)) units = "us-ft";
     else if (/international\s*foot|intl-ft/.test(bits)) units = "intl-ft";
     else if (/meter|metre/.test(bits)) units = "m";
+    out.zone = zone; out.units = units;
+    return out;
+  }
+  function mapJxlCrs(cs) {
+    if (!cs) return;
+    var zu = jxlZoneUnits(cs), zone = zu.zone, units = zu.units;
     var h = state.header;
     if (zone && !h.crsZone) h.crsZone = zone;
     if (units && !h.crsUnits) h.crsUnits = units;
@@ -4896,7 +4941,42 @@
   function jxlIsSystemNote(t) {
     t = String(t || "").trim();
     if (!t) return true;
-    return /^(exported|imported)\s+file\s*:/i.test(t) || /^used last station setup\.?$/i.test(t);
+    return /^(exported|imported)\s+file\s*:/i.test(t) || /^used last station setup\.?$/i.test(t) ||
+      /* v56: controller housekeeping notes */
+      /^converted\s+from\s+v?\d/i.test(t) ||
+      /^(modified|deleted)\s+\d{1,2}:\d{2}(:\d{2})?\s*(am|pm)?\b/i.test(t) ||
+      /^old values\b/i.test(t);
+  }
+  /* v56: label for the coordinate system a JXL records (e.g. "California Zone 6 0406" -> "CCS83 Zone 6"). */
+  function jxlCrsLabel(cs) {
+    if (!cs) return "";
+    var zone = nv(cs.zoneName).replace(/\s+\d{4}$/, "");
+    var sys = nv(cs.systemName);
+    var raw = zone || sys;
+    if (!raw) return "";
+    var m = netCrsMatch(zone);
+    if (m.sel && m.sel !== "Other") return m.sel;
+    m = netCrsMatch(sys + " " + zone);
+    if (m.sel && m.sel !== "Other") return m.sel;
+    return raw;
+  }
+  /* coordinate system in effect at time ts: last non-empty CoordinateSystemRecord at or before ts, else the Environment one */
+  function jxlCrsAt(records, envCs, ts) {
+    var best = null;
+    (records || []).forEach(function (r) {
+      if (!ts || !r.ts || String(r.ts) <= String(ts)) best = r;
+    });
+    return jxlCrsLabel(best) || jxlCrsLabel(envCs);
+  }
+  /* v56: a ReferenceRecord that is only the network's virtual base (RTCM#### point, null antenna, 0 height) */
+  function jxlIsVirtualBase(ev) {
+    if (!ev || ev.type !== "gnss_base" || ev.importedFrom !== "JXL") return false;
+    var f = ev.fields || {};
+    var pt = nv(ev.pointNo || f.occupied || f.station);
+    var ant = nv(f.antenna || f.antennaReceiver);
+    var h = parseFloat(nv(f.height));
+    var zeroH = !nv(f.height) || (!isNaN(h) && Math.abs(h) < 0.0005);
+    return /^RTCM\s*\d*/i.test(pt) || (/null\s*ant/i.test(ant) && zeroH);
   }
   function filterJxlFieldActions(raws) {
     var out = [];
@@ -4965,6 +5045,53 @@
     });
     return out;
   }
+  /* v56: after the field-action filter, tidy imported setups.
+     - the network's virtual base (ReferenceRecord RTCM####, null antenna, 0 height) is folded into the Network RTK block
+       before it (or becomes a Network RTK block if there is none)
+     - an imported Network RTK / GNSS base block identical to the previous imported setup block is dropped */
+  function jxlRawIsVirtualBase(raw) {
+    if (!raw || raw.type !== "gnss_base") return false;
+    var f = raw.fields || {};
+    var h = parseFloat(f.measuredHeight);
+    var zeroH = !nv(f.measuredHeight) || (!isNaN(h) && Math.abs(h) < 0.0005);
+    return /^RTCM\s*\d*/i.test(nv(f.basePt)) || (/null\s*ant/i.test(nv(f.antennaType)) && zeroH);
+  }
+  function jxlTidyImportedSetups(raws, crsRecords, envCs) {
+    var out = [];
+    (raws || []).forEach(function (raw) {
+      if (raw.type === "network_rtk") {
+        raw.fields = raw.fields || {};
+        var cs = jxlCrsAt(crsRecords, envCs, raw.ts);
+        if (cs && !raw.fields.coordSys) raw.fields.coordSys = cs;
+      }
+      if (jxlRawIsVirtualBase(raw)) {
+        var prev = out[out.length - 1];
+        if (prev && prev.type === "network_rtk") return;          // fold into the Network RTK block just before
+        var cs2 = jxlCrsAt(crsRecords, envCs, raw.ts);
+        out.push({ type: "network_rtk", ts: raw.ts, fields: cs2 ? { coordSys: cs2 } : {}, importedFrom: raw.importedFrom });
+        return;
+      }
+      out.push(raw);
+    });
+    // collapse imported setup blocks identical to the previous imported setup block
+    var res = [], lastSetupSig = null;
+    out.forEach(function (raw) {
+      if (raw.type === "network_rtk" || raw.type === "gnss_base") {
+        var sig = jxlSetupSig(raw);
+        if (sig === lastSetupSig) return;
+        lastSetupSig = sig;
+      } else if (raw.type === "ts_setup") {
+        lastSetupSig = null;
+      }
+      res.push(raw);
+    });
+    return res;
+  }
+  function jxlSetupSig(raw) {
+    var f = raw.fields || {};
+    if (raw.type === "network_rtk") return "net|" + nv(f.coordSys).toLowerCase();
+    return ["gnss", nv(f.basePt), nv(f.measuredHeight), nv(f.antennaType), nv(f.receiver)].join("|").toLowerCase();
+  }
   function importJxlFile(file) {
     if (FNJxl.isBinaryJobName(file.name)) { toast(FNJxl.JOB_MESSAGE); return; }
     var reader = new FileReader();
@@ -4976,7 +5103,7 @@
           state.header.jobName = parsed.header.jobName;
         }
         var nSetup = 0, nBs = 0, nPts = 0, nOther = 0;
-        filterJxlFieldActions(parsed.events || []).forEach(function (raw) {
+        jxlTidyImportedSetups(filterJxlFieldActions(parsed.events || []), parsed.crsRecords, parsed.coordinateSystem).forEach(function (raw) {
           var ev = mapJxlEvent(raw, file.name, parsed.header && parsed.header.timeStamp);
           if (ev.type === "gnss_base" || ev.type === "ts_setup") nSetup++;
           else if (ev.type === "bs_check") nBs++;
@@ -7855,7 +7982,8 @@
     }
     return c;
   }
-  function openSketch(existing) {
+  function openSketch(existing, opts) {
+    opts = opts || {};
     var ev = existing || { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     ev.fields = ev.fields || {};
     openOverlay("Sketch", existing && !existing.__quick ? "Edit" : "New");
@@ -9515,6 +9643,7 @@
     setTool("select");
     setDashed(false, true);
     updateSizeButtons();
+    if (opts.autoSave) setTimeout(function () { if ($("skSave")) $("skSave").click(); }, 80);
     if (window.__fnTest) {
       window.__fnTest.setSketchLayout = function (mode) { layoutMode = mode || "auto"; redraw(); };
       window.__fnTest.sketchObjects = function () { return objects; };
@@ -9660,10 +9789,194 @@
           var warn = warnIfPointIssue(ev.pointNo, ev.id);
           ev.warnOutside = warn.outside; ev.warnDuplicate = warn.duplicate;
           upsertEvent(ev); closeOverlay();
+          if (opts.onSaved) { opts.onSaved(ev); return; }
           toast("Sketch saved as " + ev.filename);
         });
-      }).catch(function () { toast("Could not store the sketch"); });
+      }).catch(function () { toast("Could not store the sketch"); if (opts.onFailed) opts.onFailed(); });
     };
+  }
+
+  /* ---------- Pole Sketch (v56): pole line sketch sheets built from the points already in the day ---------- */
+  var poleSketchState = null;
+  function unitFactorToMetres(u) { return u === "us-ft" ? 1200 / 3937 : (u === "intl-ft" ? 0.3048 : (u === "m" ? 1 : 0)); }
+  /* Every point the day knows, by name: logged / imported point entries (code, description, N/E from a JXL import) and
+     imported point rows (a CSV, or a JXL's point list). Coordinates are brought to metres: JXL values are metres already;
+     CSV values are in the job's grid units. A logged point with no coordinates of its own takes them from an imported
+     or control row with the same point number. */
+  function poleSketchDayPoints() {
+    var hdrUnits = (state.header && state.header.crsUnits) || "";
+    var f2m = unitFactorToMetres(hdrUnits);
+    var byName = {}, order = [], unitsUnknown = false;
+    function key(n) { return String(n == null ? "" : n).trim().toLowerCase(); }
+    function slot(name) {
+      var k = key(name);
+      if (!k) return null;
+      if (!byName[k]) { byName[k] = { pt: String(name).trim(), code: "", desc: "", n: "", e: "" }; order.push(k); }
+      return byName[k];
+    }
+    function setCoords(r, n, e, fromJxl) {
+      if (r.n !== "" && r.e !== "") return;
+      var nn = parseFloat(n), ee = parseFloat(e);
+      if (!isFinite(nn) || !isFinite(ee) || String(n) === "" || String(e) === "") return;
+      var f = fromJxl ? 1 : f2m;
+      if (!fromJxl && !f) { f = 1; unitsUnknown = true; }
+      r.n = nn * f; r.e = ee * f;
+    }
+    (state.events || []).forEach(function (ev) {
+      if (ev.type !== "point_log" && ev.type !== "bs_check" && ev.type !== "topo") return;
+      var f = ev.fields || {};
+      var r = slot(ev.pointNo || f.pt || f.name);
+      if (!r) return;
+      var code = String(f.code || ev.code || "").trim(), desc = String(f.desc || f.description || "").trim();
+      if (code && !r.code) r.code = code;
+      if (desc && !r.desc) r.desc = desc;
+      setCoords(r, f.n != null ? f.n : ev.n, f.e != null ? f.e : ev.e, ev.importedFrom === "JXL");
+    });
+    (state.importedPoints || []).concat(state.controlList || []).forEach(function (ip) {
+      var r = slot(ip.name || ip.pt);
+      if (!r) return;
+      if (ip.desc && !r.code && !r.desc) r.desc = String(ip.desc).trim();
+      setCoords(r, ip.n, ip.e, ip.importedFrom === "JXL");
+    });
+    return { points: order.map(function (k) { return byName[k]; }), unitsUnknown: unitsUnknown, unitsKnown: !!f2m };
+  }
+  /* v56: the four Pole Sketch code lists (existing / new pole, existing / new anchor). Saved on this device, reset to the built-in defaults on request. */
+  var POLE_CODES_KEY = "fn.poleSketchCodes";
+  var POLE_CODE_FIELDS = [["exPole", "Existing pole"], ["newPole", "New pole"], ["exAnchor", "Existing anchor"], ["newAnchor", "New anchor"]];
+  function loadPoleCodes() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(POLE_CODES_KEY) || "null"); } catch (e) { saved = null; }
+    FNPoleSketch.setCodes(saved && typeof saved === "object" ? saved : FNPoleSketch.DEFAULT_CODES);
+  }
+  function savePoleCodes(codes) {
+    try {
+      if (!codes || FNPoleSketch.codesAreDefault(codes)) localStorage.removeItem(POLE_CODES_KEY);
+      else localStorage.setItem(POLE_CODES_KEY, JSON.stringify(codes));
+    } catch (e) { /* storage unavailable: the codes still apply to this dialog */ }
+  }
+  function openPoleSketch() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    if (!window.FNPoleSketch) { toast("Pole Sketch is not available"); return; }
+    loadPoleCodes();
+    var day = poleSketchDayPoints();
+    var zoneRaw = (state.header && state.header.crsZone) || "";
+    var zone = zoneRaw && zoneRaw !== "GEOGRAPHIC" ? ((FNCrs.resolveZoneId && FNCrs.resolveZoneId(zoneRaw)) || zoneRaw) : "";
+    openOverlay("Create Pole Sketch", "From today\u2019s points");
+    var codesOpen = false;
+    function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+    function codesHtml() {
+      var cd = FNPoleSketch.getCodes();
+      var summary = FNPoleSketch.codesAreDefault()
+        ? "Codes: defaults (ECPP / POLE, ECGY, NEW / PROPOSED)"
+        : "Codes: pole " + (cd.exPole || "\u2014") + " / " + (cd.newPole || "\u2014") + " \u00b7 anchor " + (cd.exAnchor || "\u2014") + " / " + (cd.newAnchor || "\u2014");
+      var h = '<details id="psCodes" class="ps-codes"' + (codesOpen ? " open" : "") + '><summary>' + esc(summary) + '</summary>' +
+        '<p class="hint" style="margin:6px 0">One or more codes or words per box, separated by commas. Whole words only. In the New boxes, NEW / PROPOSED / PROP mark a pole or anchor as new; any other word there is a code that is itself new.</p>';
+      POLE_CODE_FIELDS.forEach(function (f) {
+        h += '<label class="fld span-row"><span>' + f[1] + '</span><input type="text" data-pscode="' + f[0] + '" value="' + esc(cd[f[0]]) + '" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>';
+      });
+      h += '<button type="button" class="link-btn" id="psCodesReset"' + (FNPoleSketch.codesAreDefault() ? " disabled" : "") + '>Reset to defaults</button></details>';
+      return h;
+    }
+    function render() {
+      var plan = FNPoleSketch.plan(day.points);
+      poleSketchState = { plan: plan, zone: zone, unitsUnknown: day.unitsUnknown };
+      var c = plan.counts, per = FNPoleSketch.POLES_PER_SHEET, cd = FNPoleSketch.getCodes();
+      var n = plan.sheets.length;
+      var html;
+      if (!c.poles) {
+        html = '<p class="hint" id="psStatus">No poles found in today\u2019s points (' + day.points.length + ' checked). Poles are points coded ' + esc(cd.exPole || "\u2014") + ', or NEW / PROPOSED with a pole number. Nothing was drawn. Import or log the pole points first, or change the codes below.</p>' + codesHtml();
+        $("ovFoot").innerHTML = "";
+      } else {
+        var bits = [plural(c.poles, "pole") + " (" + c.newPoles + " new, " + (c.poles - c.newPoles) + " existing)",
+          plural(c.anchors, "anchor") + " (" + c.newAnchors + " new, " + (c.anchors - c.newAnchors) + " existing)",
+          plural(c.other, "other point") + " not drawn"];
+        if (c.newOther) bits.push(plural(c.newOther, "NEW / PROPOSED point") + " without a pole number not drawn");
+        if (c.noCoord) bits.push(plural(c.noCoord, "pole/anchor point") + " without coordinates skipped");
+        if (c.anchorsUnattached) bits.push(plural(c.anchorsUnattached, "anchor") + " too far from its pole, not drawn");
+        html = '<p class="hint">Built from the points already in this day, about ' + per + ' poles per sheet. Anchors attach to the pole named by CPN<i>point</i> when the code has one, otherwise to the nearest pole. A new code draws it as new; everything else is existing.</p>' +
+          '<label class="fld span-row" style="flex-direction:row;align-items:center;gap:8px"><input id="psStreets" type="checkbox" checked><span style="text-transform:none;letter-spacing:0;font-size:15px">Add street names (needs internet)</span></label>' +
+          codesHtml() +
+          '<div id="psStatus" class="hint" style="margin-top:12px">' + esc(bits.join(" \u00b7 ")) + '<br>' + plural(n, "sketch sheet") + '.</div>';
+        $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="psCreate">Create ' + plural(n, "sketch sheet") + '</button>';
+        $("psCreate").onclick = function () { createPoleSketches(!!($("psStreets") && $("psStreets").checked)); };
+      }
+      $("ovBody").innerHTML = html;
+      if ($("psCreate")) $("psCreate").onclick = function () { createPoleSketches(!!($("psStreets") && $("psStreets").checked)); };
+      var det = $("psCodes");
+      if (det) det.addEventListener("toggle", function () { codesOpen = det.open; });
+      $("ovBody").querySelectorAll("[data-pscode]").forEach(function (inp) {
+        inp.addEventListener("change", function () {
+          var next = {};
+          $("ovBody").querySelectorAll("[data-pscode]").forEach(function (i2) { next[i2.getAttribute("data-pscode")] = i2.value; });
+          FNPoleSketch.setCodes(next);
+          savePoleCodes(FNPoleSketch.getCodes());
+          codesOpen = true;
+          render();
+        });
+      });
+      var rs = $("psCodesReset");
+      if (rs) rs.addEventListener("click", function () {
+        FNPoleSketch.setCodes(FNPoleSketch.DEFAULT_CODES);
+        savePoleCodes(null);
+        codesOpen = true;
+        render();
+      });
+    }
+    render();
+  }
+  /* street names: one small Overpass query per sheet; any problem just means no names */
+  function loadPoleStreets(plan, zone) {
+    if (!zone) return Promise.resolve({ note: "Street names skipped: set the job coordinate zone first" });
+    if (poleSketchState && poleSketchState.unitsUnknown) return Promise.resolve({ note: "Street names skipped: set the job grid units first" });
+    if (navigator.onLine === false) return Promise.resolve({ note: "Street names unavailable offline" });
+    var ok = 0, tried = 0;
+    return Promise.all(plan.sheets.map(function (sh) {
+      var g = sh.grid, pad = Math.max(25, 0.2 * Math.max(g.e1 - g.e0, g.n1 - g.n0));
+      var box;
+      try {
+        var cs = [[g.e0 - pad, g.n0 - pad], [g.e1 + pad, g.n0 - pad], [g.e0 - pad, g.n1 + pad], [g.e1 + pad, g.n1 + pad]].map(function (q) { return FNCrs.gridToLonLat(q[0], q[1], zone, "m"); });
+        box = { s: Math.min.apply(null, cs.map(function (q) { return q.lat; })), n: Math.max.apply(null, cs.map(function (q) { return q.lat; })), w: Math.min.apply(null, cs.map(function (q) { return q.lon; })), e: Math.max.apply(null, cs.map(function (q) { return q.lon; })) };
+        /* the converted spot must be a believable place in the US, otherwise the zone or units are wrong: skip */
+        if (!(isFinite(box.s) && box.s > 17 && box.n < 72 && box.w > -170 && box.e < -60) || (box.n - box.s) > 0.05 || (box.e - box.w) > 0.05) return null;
+      } catch (e) { return null; }
+      tried++;
+      return FNPoleSketch.fetchRoads(box, 8000).then(function (roads) {
+        ok++;
+        var ways = roads.map(function (w) {
+          return { name: w.name, pts: w.pts.map(function (q) { var r = FNCrs.lonLatToGrid(q.lon, q.lat, zone, "m"); return { e: r.e, n: r.n }; }) };
+        });
+        return FNPoleSketch.addStreets(sh, ways);
+      }).catch(function () { return null; });
+    })).then(function (counts) {
+      var named = counts.reduce(function (a, c) { return a + (c || 0); }, 0);
+      if (!tried) return { note: "Street names skipped: the coordinates do not convert to a place in the US" };
+      if (!ok) return { note: "Street names unavailable offline" };
+      return { note: named ? "" : "No named streets found near the line", named: named };
+    });
+  }
+  function createPoleSketches(wantStreets) {
+    var ps = poleSketchState;
+    if (!ps || !ps.plan || !ps.plan.sheets.length) return;
+    var plan = ps.plan;
+    if ($("psStatus")) $("psStatus").textContent = wantStreets ? "Looking up street names\u2026" : "Building the sketches\u2026";
+    (wantStreets ? loadPoleStreets(plan, ps.zone) : Promise.resolve({ note: "" })).then(function (res) {
+      closeOverlay();
+      var total = plan.sheets.length, made = 0;
+      function next(i) {
+        if (i >= total) {
+          toast("Added " + made + " Pole Sketch sheet" + (made === 1 ? "" : "s") + (res.note ? ". " + res.note : ""));
+          return;
+        }
+        var sh = plan.sheets[i];
+        var ev = { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), pointNo: "", notes: "Pole Sketch " + (i + 1) + " of " + total,
+          filename: "pole-sketch-" + (i + 1) + "-of-" + total + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + "_" + String(uid()).slice(-4) + ".png",
+          fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h } };
+        setTimeout(function () {
+          openSketch(ev, { autoSave: true, onSaved: function () { made++; next(i + 1); }, onFailed: function () { toast("Pole Sketch stopped at sheet " + (i + 1) + " of " + total); } });
+        }, 120);
+      }
+      next(0);
+    });
   }
 
 
@@ -10519,6 +10832,19 @@
     });
     return rows;
   }
+  /* v56: points logged or imported while a Network RTK setup is the active setup get a small "network" tag (Total Station and GNSS base points do not) */
+  function networkPointIds(evs) {
+    var ids = {}, cur = "";
+    (evs || []).slice().sort(function (a, b) {
+      return eventSortKey(a).localeCompare(eventSortKey(b));
+    }).forEach(function (ev) {
+      if (ev.type === "network_rtk") cur = "network";
+      else if (ev.type === "gnss_base") cur = (jxlIsVirtualBase(ev) && cur === "network") ? "network" : "gnss";
+      else if (ev.type === "ts_setup") cur = "ts";
+      else if (cur === "network" && (ev.type === "point_log" || ev.type === "topo")) ids[ev.id] = true;
+    });
+    return ids;
+  }
   function networkSetupBlockRows(ev) {
     var f = (ev && ev.fields) || {};
     var lines = [{ text: "NETWORK RTK" + (fbTxt(f.provider) ? " \u2014 " + fbTxt(f.provider) : "") }];
@@ -10527,6 +10853,7 @@
       if (nv(f[d[0]])) lines.push({ text: NET_BOOK[d[0]] + " = " + nv(f[d[0]]) });
     });
     var rows = setupBlockRows("gnss", lines);
+    if (rows.length) rows[0].net = true;
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
       rows = rows.concat(checkShotRows("", c.pt, checkShotDeltas({ dN: c.dN, dE: c.dE, dV: c.dZ }), ""));
@@ -10548,10 +10875,41 @@
     var f = (ev && ev.fields) || {};
     return fbTxt(f.label || stripImportMarker(ev.notes) || "TOPO POINTS") || "TOPO POINTS";
   }
+  /* v56: Field Book view of imported controller records (stored events are not changed):
+     - imported housekeeping notes (converted-from version records, Modified/Deleted stamps, Old values) are not shown
+     - an imported GNSS base that is only the network's virtual base (RTCM####, null antenna, 0 height) is folded into the Network RTK block
+     - an imported setup block identical to the previous imported setup block is not repeated */
+  function tidyImportedBookEvents(evs) {
+    var out = [], lastSetupSig = null;
+    (evs || []).forEach(function (ev) {
+      var imported = ev.importedFrom === "JXL";
+      if (imported && ev.type === "note" && jxlIsSystemNote(stripImportMarker(ev.notes || (ev.fields && ev.fields.text) || ""))) return;
+      if (imported && (ev.type === "network_rtk" || ev.type === "gnss_base")) {
+        var isNet = ev.type === "network_rtk";
+        if (!isNet && jxlIsVirtualBase(ev)) {
+          var prev = out[out.length - 1];
+          if (prev && prev.type === "network_rtk" && prev.importedFrom === "JXL") return;
+          ev = Object.assign({}, ev, { type: "network_rtk", pointNo: "", fields: Object.assign({}, ev.fields, { occupied: "", station: "" }) });
+          isNet = true;
+        }
+        var f = ev.fields || {};
+        var sig = isNet ? "net|" + nv(f.provider).toLowerCase() + "|" + nv(f.epoch).toLowerCase() + "|" + nv(f.coordSys).toLowerCase()
+          : ["gnss", nv(ev.pointNo || f.occupied), nv(f.height), nv(f.antennaReceiver || f.antenna), nv(f.receiver)].join("|").toLowerCase();
+        if (sig === lastSetupSig) return;
+        lastSetupSig = sig;
+      } else if (ev.type === "ts_setup" || ev.type === "gnss_base" || ev.type === "network_rtk") {
+        lastSetupSig = null;   // a hand-entered setup, or a TS setup, starts a new run
+      }
+      out.push(ev);
+    });
+    return out;
+  }
   function fieldBookItems(st) {
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
       return eventSortKey(a).localeCompare(eventSortKey(b));
     });
+    evs = tidyImportedBookEvents(evs);
+    var netIds = networkPointIds(evs);
     var items = [];
     function addItemsFor(ev) {
       var left = fieldBookLeft(ev);
@@ -10639,7 +10997,7 @@
         if (photoNotes) items.push({ kind: "line", left: left, right: photoNotes });
         return;
       }
-      items.push({ kind: "line", left: left, right: right });
+      items.push({ kind: "line", left: left, right: right, net: !!netIds[ev.id] });
     }
     evs.forEach(function (ev) {
       var n0 = items.length, k;
@@ -11603,6 +11961,7 @@
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
         openDay: openDay,
+        editEventById: function (id) { var ev = (state.events || []).filter(function (e) { return e.id === id; })[0]; if (ev) editEvent(ev); return !!ev; },
         backupNow: function () { forceBackupNext = true; return saveNow(); },
         eventCount: function () { return state && state.events ? state.events.length : -1; },
         openFieldBook: openFieldBook,

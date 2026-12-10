@@ -62,6 +62,7 @@
     var env = first(job, "Environment");
     var cs = env ? first(env, "CoordinateSystem") : null;
     var coordinateSystem = null;
+    var crsRecords = [];
     if (cs) {
       coordinateSystem = {
         systemName: text(cs, "SystemName"),
@@ -241,6 +242,10 @@
           pushEvent(type, ts, pt);
         } else if (tag === "NoteRecord") {
           pushEvent("note", ts, { text: text(node, "Note") || text(node) || "", importedFrom: "JXL" });
+        } else if (tag === "CoordinateSystemRecord") {
+          /* v56: coordinate system as the controller recorded it, kept in time order (not a field entry) */
+          var csName = { systemName: text(node, "SystemName"), zoneName: text(node, "ZoneName"), datumName: text(node, "DatumName") };
+          if (csName.systemName || csName.zoneName || csName.datumName) crsRecords.push(Object.assign({ ts: ts }, csName));
         } else if (tag === "JobPropertiesRecord") {
           header.operator = header.operator || text(node, "Operator");
           header.description = header.description || text(node, "Description");
@@ -271,6 +276,7 @@
     return {
       header: header,
       coordinateSystem: coordinateSystem,
+      crsRecords: crsRecords,
       events: events,
       points: points,
       reductions: reductions,

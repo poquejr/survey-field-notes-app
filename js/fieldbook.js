@@ -214,14 +214,16 @@
         pages.push(tag({ kind: "notes", pageNo: pageNo++, header: header, rows: notes, footer: moreAfter ? "CONTINUE NEXT PAGE" : "" }));
         notes = [];
       }
-      function pushNote(left, right, evId) {
+      function pushNote(left, right, evId, net) {
         var lines = wrapText(caps(right), font.family, 17, rightW);
         var i, leftText, cap;
+        /* a wrapped entry stays together: if its lines do not all fit on this page, the whole entry moves to the next page */
+        if (lines.length > 1 && notes.length && notes.length + lines.length > pageRows(pageNo) && lines.length <= pageRows(pageNo)) flushNotes(true, false);
         for (i = 0; i < lines.length; i++) {
           cap = pageRows(pageNo);
           if (notes.length >= cap) flushNotes(true, false);
           leftText = i === 0 ? caps(left) : "";
-          notes.push({ left: leftText, right: lines[i], evId: evId || "" });
+          notes.push({ left: leftText, right: lines[i], evId: evId || "", net: i === 0 && !!net });
         }
       }
       function pushGrid(kind, recs) {
@@ -229,8 +231,31 @@
         flushNotes(true, false);
         pages.push(tag({ kind: "grid", pageNo: pageNo++, header: header, mediaKind: kind, items: recs.slice() }));
       }
+      /* v56: a long line in a block (for example "ANTENNA / RECEIVER = ...") wraps onto extra rows in the same column
+         instead of being clipped; the extra rows count toward the page fit and stay with the block. */
+      function wrapBlockRows(rows) {
+        var out = [];
+        rows.forEach(function (r) {
+          r = r || {};
+          var text = caps(r.right || "");
+          if (!text || Array.isArray(r.cols)) { out.push(r); return; }
+          var maxW = rightW;
+          if (r.side) maxW -= measureTextWidth(caps(r.side), font.family, 17) + 14;
+          maxW = Math.max(60, maxW);
+          var lines = wrapLines(text, font.family, 17, maxW);
+          if (lines.length <= 1) { out.push(r); return; }
+          lines.forEach(function (ln, li) {
+            var row = {};
+            Object.keys(r).forEach(function (k) { row[k] = r[k]; });
+            row.right = ln;
+            if (li > 0) { row.left = ""; row.icon = null; row.side = ""; row.wrapped = true; row.net = false; }
+            out.push(row);
+          });
+        });
+        return out;
+      }
       function pushBlock(rows, evId) {
-        rows = rows || [];
+        rows = wrapBlockRows(rows || []);
         if (!rows.length) return;
         var cap = pageRows(pageNo);
         if (notes.length && notes.length + rows.length > cap && rows.length <= cap) flushNotes(true, false);
@@ -260,11 +285,11 @@
       for (i = 0; i < items.length; i++) {
         it = items[i];
         if (it.kind === "line") {
-          pushNote(it.left || "", it.right || "", it.evId);
+          pushNote(it.left || "", it.right || "", it.evId, it.net);
         } else if (it.kind === "block") {
           pushBlock(it.rows, it.evId);
         } else if (it.kind === "sketch") {
-          if (String(it.right || "").trim()) pushNote(it.left || "", it.right, it.evId);
+          if (String(it.right || "").trim()) pushNote(it.left || "", it.right, it.evId, it.net);
           pushGrid("sketch", [{ title: it.title || "", caption: it.caption || "", fileId: it.fileId || "", sketchObjects: it.sketchObjects || null, media: "sketch", orientation: it.orientation || "landscape", rotation: it.rotation || 0, eventId: it.eventId || "" }]);
         } else if (it.kind === "photo") {
           /* v43/v45: never place photo images on Field Book pages. Legacy kind:"photo" items become a notes line only when the crew typed notes. */
@@ -507,6 +532,15 @@
     });
     ctx.restore();
   }
+  /* v56: a small muted lowercase "network" tag marks Network RTK work, set just left of the setup icon or in the left gutter of a point row */
+  function drawNetLabel(ctx, text, rightX, y, s, inkFont, baseFont) {
+    ctx.save();
+    inkFont(Math.max(8, baseFont * 0.5));
+    ctx.globalAlpha = 0.55;
+    ctx.textAlign = "right";
+    ctx.fillText(text, rightX, y);
+    ctx.restore();
+  }
   function setupIconSvg(kind) {
     if (!FB_ICON_KINDS[kind]) return "";
     var body;
@@ -556,7 +590,7 @@
           if (rowHasRich(r)) {
             html += richRowHtml(r);
           } else {
-            html += '<div class="fb-row"' + evAttr(r.evId) + '><span class="fb-left">' + escapeHtml(r.left || "") + '</span><span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
+            html += '<div class="fb-row"' + evAttr(r.evId) + '><span class="fb-left">' + escapeHtml(r.left || "") + '</span>' + (r.net ? '<span class="fb-net">network</span>' : "") + '<span class="fb-right">' + escapeHtml(r.right || "") + "</span></div>";
           }
         });
         html += "</div>";
@@ -586,6 +620,7 @@
     html += '<span class="fb-left">' + escapeHtml(r.left || "") + "</span>";
     var right = '<span class="fb-right">';
     if (r.icon && FB_ICON_KINDS[r.icon]) {
+      if (r.net) right += '<span class="fb-net fb-net-setup">network</span>';
       right += '<span class="fb-setup-ico">' + setupIconSvg(r.icon) + "</span>";
     }
     if (Array.isArray(r.cols)) {
@@ -621,6 +656,7 @@
     }
     stage.innerHTML = "";
     applyPageVars(stage, geoFor(settings));
+    stage.__fbSettings = settings;
     stage.classList.toggle("fb-spread-on", spread);
     var show = spread ? [i, i + 1] : [index];
     var urls = [];
@@ -649,7 +685,39 @@
         });
       }
     });
+    fitPages(stage, settings);
     return { index: spread ? i : index, shown: show, revoke: urls };
+  }
+  /* v56: the preview page is drawn at its design size (every row exactly rowH tall, as paginated) and scaled as a whole to
+     the space available, so a row is never cut at the bottom and the text never moves relative to the ruled lines. */
+  function fitPages(stage, settings) {
+    if (!stage || !settings) return;
+    var geo = geoFor(settings);
+    var spread = stage.classList.contains("fb-spread-on");
+    var pages = stage.querySelectorAll(".fb-page");
+    if (!pages.length) return;
+    var vw = Math.max(200, stage.clientWidth || window.innerWidth || 360);
+    var hdr = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-h")) || 64;
+    var maxH = Math.max(240, (window.innerHeight || 800) - hdr - 120);
+    var wAvail = spread ? Math.min(vw * 0.46, geo.previewMax || 360) : Math.min(vw, geo.previewMax || 360);
+    var k = Math.min(wAvail / geo.w, maxH / geo.h, 1.6);
+    Array.prototype.forEach.call(pages, function (el) {
+      el.style.width = geo.w + "px";
+      el.style.height = geo.h + "px";
+      el.style.maxWidth = "none";
+      el.style.maxHeight = "none";
+      el.style.aspectRatio = "auto";
+      el.style.transformOrigin = "top left";
+      el.style.transform = "scale(" + k.toFixed(4) + ")";
+      el.style.marginRight = (-(geo.w * (1 - k))).toFixed(2) + "px";
+      el.style.marginBottom = (-(geo.h * (1 - k))).toFixed(2) + "px";
+    });
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("resize", function () {
+      var st = document.getElementById("fbStage");
+      if (st && st.__fbSettings) fitPages(st, st.__fbSettings);
+    });
   }
 
   function waitFonts(family) {
@@ -761,6 +829,7 @@
         inkFont(row.small ? baseFont * 0.78 : baseFont);
         var leftX = geo.pad * s + 2 * s;
         if (row.left) ctx.fillText(row.left, leftX, y);
+        if (row.net && !(row.icon && FB_ICON_KINDS[row.icon])) drawNetLabel(ctx, "network", gutterX - 8 * s, y, s, inkFont, baseFont);
         var descX = gutterX + 8 * s;
         var descRight = W - geo.pad * s - 6 * s;
         var descW = descRight - descX;
@@ -768,6 +837,7 @@
           var icoSz = fbIconSize(geo.rowH) * s;
           var rowTop = headBottom + ri * geo.rowH * s;
           drawSetupIcon(ctx, row.icon, descX - icoSz - 12 * s, rowTop + 1 * s, icoSz, icoSz, ctx.fillStyle);
+          if (row.net) drawNetLabel(ctx, "network", descX - icoSz - 16 * s, y, s, inkFont, baseFont);
         }
         if (Array.isArray(row.cols)) {
           row.cols.forEach(function (c, i) {
@@ -890,6 +960,7 @@
     caps: caps,
     isSpread: isSpread,
     paginate: paginate,
+    fitPages: fitPages,
     pageEl: pageEl,
     renderVisible: renderVisible,
     waitFonts: waitFonts,
