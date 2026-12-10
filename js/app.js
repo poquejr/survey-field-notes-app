@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 57;
+  var APP_VERSION = 58;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -6880,9 +6880,10 @@
     var f = src && src.fields ? src.fields : src;
     var raw = f && f.sketchRotation;
     var n = raw === "" || raw == null ? NaN : Number(raw);
-    if (n === 0 || n === 90 || n === 180 || n === 270) return n;
-    /* A landscape drawing fills the portrait Field Book sheet better at 90°. */
-    return sketchOrientationOf(src) === "landscape" ? 90 : 0;
+    if ((n === 0 || n === 90 || n === 180 || n === 270) && f && f.sketchRotationSet) return n;
+    /* v58: sketches print upright as drawn (the old default turned every landscape sketch 90° in the Field Book).
+       A rotation is used only when it was chosen with the Rotate button. */
+    return 0;
   }
   function nextSketchRotation(deg) {
     return (Number(deg) + 90) % 360;
@@ -8171,7 +8172,7 @@
       orientation = next;
       ev.fields.sketchOrientation = orientation;
       if (!rotateTouched) {
-        pageRotation = orientation === "landscape" ? 90 : 0;
+        pageRotation = 0;   /* v58: upright by default */
         if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
       }
       ev.fields.sketchPageW = sz.w;
@@ -9490,6 +9491,7 @@
     if ($("skRotatePage")) $("skRotatePage").addEventListener("click", function () {
       pageRotation = nextSketchRotation(pageRotation);
       rotateTouched = true;
+      ev.fields.sketchRotationSet = true;
       ev.fields.sketchRotation = pageRotation;
       if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
     });
@@ -9654,6 +9656,7 @@
         pageRotation = (deg === 0 || deg === 90 || deg === 180 || deg === 270) ? deg : nextSketchRotation(pageRotation);
         rotateTouched = true;
         ev.fields.sketchRotation = pageRotation;
+        ev.fields.sketchRotationSet = true;   /* v58 */
         if ($("skRotatePage")) $("skRotatePage").textContent = "Rotate " + pageRotation + "°";
       };
       window.__fnTest.redrawSketch = redraw;
@@ -11121,6 +11124,7 @@
     if (!ev) { toast("Could not update that sketch"); return; }
     ev.fields = ev.fields || {};
     ev.fields.sketchRotation = nextSketchRotation(sketchRotationOf(ev));
+    ev.fields.sketchRotationSet = true;
     upsertEvent(ev);
     var stay = fieldbookIndex;
     rebuildFieldBookPages();

@@ -292,7 +292,36 @@
      along the perpendicular of the pole line, existing poles to the left of the direction of travel and new poles to the right;
      poles of the same kind that are still crowded are spread along the line. Stored point coordinates are never changed.
      -> [{ t: true px, d: drawn px }] parallel to pts */
-  function spreadPoles(pts) {
+  /* distance from point c to segment ab */
+  function segDist(c, a, b) {
+    var dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+    var t = L2 ? ((c.x - a.x) * dx + (c.y - a.y) * dy) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(c.x - (a.x + t * dx), c.y - (a.y + t * dy));
+  }
+  function segHitsSeg(a, b, c, d) {
+    function cr(o, p, q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); }
+    var d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d);
+    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+  }
+  function segHitsBox(a, b, box, pad) {
+    var x0 = box.x - pad, y0 = box.y - pad, x1 = box.x + box.w + pad, y1 = box.y + box.h + pad;
+    function inside(p) { return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1; }
+    if (inside(a) || inside(b)) return true;
+    var c = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+    for (var i = 0; i < 4; i++) if (segHitsSeg(a, b, c[i], c[(i + 1) % 4])) return true;
+    return false;
+  }
+  /* rough label size for the stacked "Pt …" / "Pole …" annotation (pole label font is the old 18 px symbol's) */
+  function labelBoxFor(p, at) {
+    var lines = 1 + (p.poleNo ? 1 : 0);
+    var chars = Math.max(("Pt " + p.name).length, p.poleNo ? ("Pole " + p.poleNo).length : 0);
+    var w = chars * 7.6 + 4, h = lines * 16;
+    var r = POLE_RADIUS + 2;
+    return { x: at.x + r + 8, y: at.y - h / 2, w: w, h: h };
+  }
+
+  function spreadPoles(pts, sh) {
     var n = pts.length, i, j;
     var res = pts.map(function (q) { return { t: { x: q.xy.x, y: q.xy.y }, d: { x: q.xy.x, y: q.xy.y } }; });
     if (n < 2) return res;
@@ -308,6 +337,7 @@
     }
     var groups = {};
     for (i = 0; i < n; i++) { var r = find(i); (groups[r] = groups[r] || []).push(i); }
+    var clusters = [];
     Object.keys(groups).forEach(function (k) {
       var idx = groups[k].sort(function (a, b) { return a - b; });
       if (idx.length < 2) return;
@@ -324,9 +354,45 @@
       function alongOf(m) { return (pts[m].xy.x - cx) * u.x + (pts[m].xy.y - cy) * u.y; }
       ex.sort(function (p1, p2) { return alongOf(p1) - alongOf(p2); });
       nw.sort(function (p1, p2) { return alongOf(p1) - alongOf(p2); });
-      var apart = ex.length && nw.length;
-      function place(list, side) {
-        var alongs = list.map(function (m) { return (pts[m].xy.x - cx) * u.x + (pts[m].xy.y - cy) * u.y; });
+      clusters.push({ idx: idx, u: u, v: v, cx: cx, cy: cy, ex: ex, nw: nw, apart: !!(ex.length && nw.length) });
+    });
+
+    /* anchor guy geometry (same rule as build): from the pole as drawn to the anchor, at least MIN_GUY_PX long */
+    function guySeg(x, poleAt) {
+      var axy = sh.toPx(x.a.e, x.a.n);
+      var gl = Math.hypot(axy.x - poleAt.x, axy.y - poleAt.y);
+      if (gl < 0.5) return null;
+      if (gl < MIN_GUY_PX) axy = { x: poleAt.x + (axy.x - poleAt.x) / gl * MIN_GUY_PX, y: poleAt.y + (axy.y - poleAt.y) / gl * MIN_GUY_PX };
+      return { a: poleAt, b: axy, pole: String(x.pole.name) };
+    }
+    function obstacles(excludePoleName) {
+      var segs = [], k;
+      for (k = 1; k < n; k++) segs.push({ a: res[k - 1].d, b: res[k].d, span: [k - 1, k] });
+      if (sh && sh.anchors) sh.anchors.forEach(function (x) {
+        var pd = null;
+        for (var q = 0; q < n; q++) if (String(pts[q].p.name) === String(x.pole.name)) pd = res[q].d;
+        if (!pd) pd = sh.toPx(x.pole.e, x.pole.n);
+        var g = guySeg(x, pd);
+        if (g) segs.push(g);
+      });
+      return segs;
+    }
+    /* how badly a drawn pole (symbol + its label) sits on lines that are not its own */
+    function penalty(m) {
+      var p = pts[m].p, at = res[m].d, pen = 0;
+      var lb = labelBoxFor(p, at);
+      obstacles().forEach(function (sg) {
+        if (sg.span && (sg.span[0] === m || sg.span[1] === m)) return;
+        if (sg.pole && sg.pole === String(p.name)) return;
+        var d = segDist(at, sg.a, sg.b);
+        if (d < POLE_RADIUS + 4) pen += 10 + (POLE_RADIUS + 4 - d);
+        if (segHitsBox(sg.a, sg.b, lb, 3)) pen += 6;
+      });
+      return pen;
+    }
+    function apply(c, flip, fEx, fNw, aEx, aNw) {
+      function place(list, side, dist, alongShift) {
+        var alongs = list.map(function (m) { return (pts[m].xy.x - c.cx) * c.u.x + (pts[m].xy.y - c.cy) * c.u.y; });
         for (var q = 1; q < alongs.length; q++) if (alongs[q] - alongs[q - 1] < CROWD_PX) alongs[q] = alongs[q - 1] + CROWD_PX;
         if (alongs.length > 1) {
           var shift = 0;
@@ -335,13 +401,77 @@
           alongs = alongs.map(function (x) { return x - shift; });
         }
         list.forEach(function (m, q) {
-          var off = apart ? side * CROWD_PX / 2 : 0;
-          res[m].d = { x: r1(cx + alongs[q] * u.x + off * v.x), y: r1(cy + alongs[q] * u.y + off * v.y) };
+          var off = c.apart ? side * dist : 0;
+          var al = alongs[q] + (alongShift || 0);
+          res[m].d = { x: r1(c.cx + al * c.u.x + off * c.v.x), y: r1(c.cy + al * c.u.y + off * c.v.y) };
         });
       }
-      place(ex, 1);    /* existing: left of travel */
-      place(nw, -1);   /* new: right of travel */
+      var sEx = flip ? -1 : 1, sNw = flip ? 1 : -1;
+      place(c.ex, sEx, fEx, aEx);
+      place(c.nw, sNw, fNw, aNw);
+    }
+    var half = CROWD_PX / 2;
+    clusters.forEach(function (c) {
+      /* candidates: normal sides (existing left, new right), swapped sides, then further out, then shifted along the line */
+      var cands = [];
+      [false, true].forEach(function (flip) {
+        [1, 1.5, 2].forEach(function (k) {
+          [0, CROWD_PX * 0.6, -CROWD_PX * 0.6].forEach(function (al) {
+            cands.push({ flip: flip, k: k, al: al });
+          });
+        });
+      });
+      var best = null;
+      cands.forEach(function (cd, ci) {
+        apply(c, cd.flip, half * cd.k, half * cd.k, cd.al, cd.al);
+        var pen = 0;
+        c.idx.forEach(function (m) { pen += penalty(m); });
+        /* poles in the cluster must stay apart from each other */
+        for (var x = 0; x < c.idx.length; x++) for (var y = x + 1; y < c.idx.length; y++) {
+          var dd = Math.hypot(res[c.idx[x]].d.x - res[c.idx[y]].d.x, res[c.idx[x]].d.y - res[c.idx[y]].d.y);
+          if (dd < CROWD_PX - 1) pen += 8 + (CROWD_PX - dd);
+        }
+        var cost = pen * 100 + (cd.flip ? 3 : 0) + (cd.k - 1) * 2 + Math.abs(cd.al) / CROWD_PX + ci * 0.001;
+        if (!best || cost < best.cost) best = { cost: cost, cd: cd };
+      });
+      apply(c, best.cd.flip, half * best.cd.k, half * best.cd.k, best.cd.al, best.cd.al);
     });
+    /* v58: a pole that was not moved by the crowd logic can still sit on another pole's guy (or a span). Nudge it
+       perpendicular to that line, to whichever side is clear, keeping it apart from the other poles. */
+    for (var pass = 0; pass < 3; pass++) {
+      var movedAny = false;
+      for (var m = 0; m < n; m++) {
+        if (penalty(m) <= 0) continue;
+        var segs = obstacles().filter(function (sg) {
+          if (sg.span && (sg.span[0] === m || sg.span[1] === m)) return false;
+          if (sg.pole && sg.pole === String(pts[m].p.name)) return false;
+          return segDist(res[m].d, sg.a, sg.b) < POLE_RADIUS + 4 || segHitsBox(sg.a, sg.b, labelBoxFor(pts[m].p, res[m].d), 3);
+        });
+        if (!segs.length) continue;
+        var sg = segs[0];
+        var ldx = sg.b.x - sg.a.x, ldy = sg.b.y - sg.a.y, ll = Math.hypot(ldx, ldy) || 1;
+        var nrm = { x: -ldy / ll, y: ldx / ll };
+        var orig = { x: res[m].d.x, y: res[m].d.y };
+        var bestC = null;
+        [1, -1].forEach(function (side) {
+          [1, 1.5, 2, 2.5].forEach(function (k) {
+            var d = (POLE_RADIUS + 8) * k;
+            res[m].d = { x: r1(orig.x + side * d * nrm.x), y: r1(orig.y + side * d * nrm.y) };
+            var pen = penalty(m);
+            for (var q = 0; q < n; q++) {
+              if (q === m) continue;
+              var dd = Math.hypot(res[q].d.x - res[m].d.x, res[q].d.y - res[m].d.y);
+              if (dd < CROWD_PX - 1) pen += 8 + (CROWD_PX - dd);
+            }
+            var cost = pen * 100 + k;
+            if (!bestC || cost < bestC.cost) bestC = { cost: cost, d: { x: res[m].d.x, y: res[m].d.y } };
+          });
+        });
+        res[m].d = bestC ? bestC.d : orig;
+        movedAny = true;
+      }
+      if (!movedAny) break;
+    }
     return res;
   }
 
@@ -350,7 +480,7 @@
     var obj = [];
     var pts = sh.poles.map(function (p) { return { p: p, xy: sh.toPx(p.e, p.n) }; });
     /* v57: drawn positions (schematic de-overlap). Spans, poles and guy starts use the drawn spot; the true spot gets a thin leader. */
-    var drawn = spreadPoles(pts);
+    var drawn = spreadPoles(pts, sh);
     var drawnByName = {};
     pts.forEach(function (q, k) { q.drawn = drawn[k].d; drawnByName[String(q.p.name)] = drawn[k].d; });
     /* spans between consecutive poles: solid when either end is new, dashed when both are existing */
