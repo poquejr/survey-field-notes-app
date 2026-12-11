@@ -982,3 +982,33 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 .ps-codes .fld { margin-top: 8px; }
 .ps-codes .link-btn[disabled] { opacity: .45; text-decoration: none; }
 .fb-toolbar .btn:disabled { opacity: .4; cursor: default; }
+
+/* v60: Level Notes, enter as you go */
+.lv-prompt { background: #faf8f2; border: 1px solid var(--rule); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+.lv-title { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+.lv-sub { font-size: 13px; opacity: .75; margin: -4px 0 10px; }
+.lv-hi { font-family: var(--mono); font-size: 26px; font-weight: 800; margin-bottom: 10px; }
+.lv-hi small { font-size: 12px; font-weight: 500; opacity: .7; margin-left: 10px; font-family: inherit; }
+.lv-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lv-prompt .fld input { min-height: 52px; font-size: 20px; }
+.lv-big input { font-size: 24px; }
+.lv-live { font-family: var(--mono); font-size: 14px; min-height: 22px; margin: 10px 0; opacity: .85; }
+.lv-go { width: 100%; min-height: 54px; font-size: 18px; font-weight: 700; }
+.lv-btns { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.lv-btns .btn { min-height: 54px; }
+.lv-btns .btn:only-child { grid-column: 1 / -1; }
+.lv-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.lv-seg .btn { min-height: 46px; font-weight: 600; }
+.lv-seg .btn.on { background: var(--accent-2); color: #fff; border-color: var(--accent-2); }
+.lv-logbar { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
+.lv-logbar span { flex: 1; opacity: .65; }
+.lv-log { min-width: 0; }
+.lv-log td, .lv-log th { padding: 8px 4px; font-family: var(--mono); font-size: 13px; }
+.lv-log th { font-family: inherit; }
+.lv-log tbody tr { cursor: pointer; border-top: 1px solid var(--rule); }
+.lv-log tr.lv-BM td, .lv-log tr.lv-FS td { font-weight: 700; }
+.lv-log tr.lv-IS td { opacity: .85; font-style: italic; }
+.lv-log em { font-size: 10px; font-style: normal; background: #e5e1d6; padding: 1px 4px; border-radius: 4px; }
+.lv-log tr.lv-note td { font-family: inherit; font-size: 12px; opacity: .75; border-top: 0; }
+.lv-details { margin-top: 14px; }
+.lv-details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
