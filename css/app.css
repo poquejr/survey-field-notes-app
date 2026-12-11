@@ -1012,3 +1012,15 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 .lv-log tr.lv-note td { font-family: inherit; font-size: 12px; opacity: .75; border-top: 0; }
 .lv-details { margin-top: 14px; }
 .lv-details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+
+/* v61: Level Notes page in the crew's layout */
+.lv-page { background: #fffdf6; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 8px; }
+.lv-bm { font-family: var(--mono); font-weight: 800; font-size: 15px; text-align: center; padding: 2px 0 8px; cursor: pointer; }
+.lv-log { table-layout: fixed; width: 100%; }
+.lv-log th { text-align: left; border-bottom: 2px solid var(--ink); font-size: 12px; letter-spacing: .02em; }
+.lv-log td { padding: 7px 4px; overflow-wrap: anywhere; }
+.lv-log tr.lv-bs td { border-top: 1px solid var(--rule); font-weight: 700; }
+.lv-log tr.lv-tp td, .lv-log tr.lv-close td { font-weight: 700; }
+.lv-log tr.lv-is td { font-weight: 400; }
+.lv-log tr.lv-note td { padding-top: 0; font-size: 11px; opacity: .75; }
+.lv-closure { font-family: var(--mono); font-weight: 800; font-size: 13px; padding: 8px 4px 2px; border-top: 2px solid var(--ink); margin-top: 4px; }

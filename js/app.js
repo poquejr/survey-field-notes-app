@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 60;
+  var APP_VERSION = 61;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -5211,19 +5211,40 @@
       misclosure: mis, allowable: null, status: mis === null ? "incomplete" : "recorded", formula: formula, k: k
     };
   }
-  /* v60: Level Notes as table rows for print, CSV, PDF and the zip package */
-  function levelTableRows(calc) {
-    return calc.lines.map(function (c) {
-      return [c.k === "BS" ? "BS" : c.k === "FS" ? (c.closed ? "FS (closing BM)" : "FS") : c.k,
-        c.sta || (c.k === "BS" ? calc.curName : ""),
-        c.k === "BS" ? c.rod : "", c.k === "BS" ? fmt3(c.hi) : "", c.k === "IS" ? c.rod : "", c.k === "FS" ? c.rod : "",
-        (c.k === "BM" || c.k === "IS" || c.k === "FS") ? fmt3(c.elev) : "", c.notes];
+  /* v61: the Level Notes page as the crew writes it: BENCHMARK name, EL= elevation, then BS | H.I. | FS | EL= | DESC.
+     Each setup is one BS + H.I. row, then every intermediate shot and the foresight under it (FS, EL=, DESC). Used by the screen log,
+     the Field Book, and the CSV / HTML / PDF exports so they all match. */
+  var LEVEL_COLS = ["BS", "H.I.", "FS", "EL=", "DESC"];
+  function levelSigned(v) { return v === null || v === undefined ? "" : (v >= 0 ? "+" : "\u2212") + fmt3(Math.abs(v)); }
+  function levelSheet(L) {
+    var calc = levelCompute(L), rows = [], bm = null, closure = null;
+    calc.lines.forEach(function (c) {
+      if (c.k === "BM") {
+        if (!bm) bm = { name: c.sta, elev: fmt3(c.elev), i: c.i, notes: c.notes };
+      } else if (c.k === "BS") {
+        rows.push({ t: "bs", i: c.i, bs: c.rod, hi: fmt3(c.hi), fs: "", el: "", desc: "", note: c.notes });
+      } else {
+        rows.push({ t: c.k === "IS" ? "is" : (c.closed ? "close" : "tp"), i: c.i, bs: "", hi: "", fs: c.rod, el: fmt3(c.elev), desc: c.sta, note: c.notes });
+        if (c.closed) closure = { name: c.sta, known: fmt3(num(c.known)), misc: levelSigned(calc.misclosure) };
+      }
     });
+    return { calc: calc, bm: bm, rows: rows, closure: closure };
   }
-  function levelSummaryText(calc) {
-    var t = "Setups " + calc.setups;
-    if (calc.misclosure !== null) t += " \u00b7 Misclosure " + fmt3(calc.misclosure) + " (computed \u2212 known)";
-    return t;
+  function levelClosureText(cl) {
+    return "CLOSED ON " + (cl.name || "BM") + "   KNOWN " + cl.known + (cl.misc ? "   MISC " + cl.misc : "");
+  }
+  function levelTableRows(calc, L) {
+    var sh = levelSheet(L || state.level), out = [];
+    sh.rows.forEach(function (r) { out.push([r.bs, r.hi, r.fs, r.el, r.desc + (r.note ? (r.desc ? " \u2014 " : "") + r.note : "")]); });
+    return out;
+  }
+  function levelSummaryText(calc, L) {
+    var sh = levelSheet(L || state.level);
+    return sh.closure ? levelClosureText(sh.closure) : "";
+  }
+  function levelHeadLines(L) {
+    var sh = levelSheet(L || state.level);
+    return sh.bm ? ["BENCHMARK " + (sh.bm.name || ""), "EL= " + sh.bm.elev] : [];
   }
   var lvMode = "FS", lvClosing = false;
   function renderLevel() {
@@ -5251,7 +5272,7 @@
         '<button type="button" class="btn btn-primary lv-go" id="lvAdd">Add backsight</button></div>';
     } else if (ph === "sight") {
       var isIS = lvMode === "IS";
-      var defName = isIS ? "IS" + (calc.isCount + 1) : (lvClosing ? "" : "TP" + (calc.tpCount + 1));
+      var defName = isIS ? "MP " + (calc.isCount + 1) : (lvClosing ? "" : "TP " + (calc.tpCount + 1));
       h += '<div class="lv-prompt"><div class="lv-hi">HI ' + esc(fmt3(calc.hi)) + '<small>setup ' + calc.setups + "</small></div>" +
         '<div class="lv-seg"><button type="button" class="btn' + (isIS ? "" : " on") + '" id="lvModeFS">Foresight (&minus;FS)</button><button type="button" class="btn' + (isIS ? " on" : "") + '" id="lvModeIS">Intermediate (IS)</button></div>' +
         '<div class="lv-row"><label class="fld"><span>' + (isIS ? "Point" : (lvClosing ? "Closing benchmark" : "Turning point")) + '</span><input id="lvSta" type="text" list="lvCtrl" value="' + esc(defName) + '" autocomplete="off" enterkeyhint="next"></label>' +
@@ -5267,21 +5288,22 @@
     }
     if (ctrlOpts) h += '<datalist id="lvCtrl">' + ctrlOpts + "</datalist>";
     if (log.length) {
-      h += '<div class="lv-logbar"><b>Running log</b><span>tap a line to fix it</span><button type="button" class="btn btn-sm" id="lvUndo">Undo last</button></div>';
-      h += '<div class="level-wrap"><table class="level-table lv-log"><thead><tr><th>Point</th><th>+BS</th><th>HI</th><th>IS</th><th>&minus;FS</th><th>Elev</th></tr></thead><tbody>';
-      calc.lines.forEach(function (c) {
-        h += '<tr class="lv-' + c.k + '" data-li="' + c.i + '"><td>' + esc(c.sta || (c.k === "BS" ? calc.curName : "")) + (c.k === "BM" ? ' <em>BM</em>' : "") + (c.closed ? " <em>BM</em>" : "") + "</td>" +
-          "<td>" + (c.k === "BS" ? esc(c.rod) : "") + "</td><td>" + (c.k === "BS" ? esc(fmt3(c.hi)) : "") + "</td>" +
-          "<td>" + (c.k === "IS" ? esc(c.rod) : "") + "</td><td>" + (c.k === "FS" ? esc(c.rod) : "") + "</td>" +
-          "<td>" + ((c.k === "BM" || c.k === "IS" || c.k === "FS") ? esc(fmt3(c.elev)) : "") + "</td></tr>";
-        if (c.notes) h += '<tr class="lv-note" data-li="' + c.i + '"><td colspan="6">' + esc(c.notes) + "</td></tr>";
+      var sh = levelSheet(L);
+      h += '<div class="lv-logbar"><b>Level notes</b><span>tap a line to fix it</span><button type="button" class="btn btn-sm" id="lvUndo">Undo last</button></div>';
+      h += '<div class="lv-page">';
+      if (sh.bm) h += '<div class="lv-bm" data-li="' + sh.bm.i + '"><div>BENCHMARK ' + esc(sh.bm.name) + "</div><div>EL= " + esc(sh.bm.elev) + "</div></div>";
+      h += '<table class="level-table lv-log"><colgroup><col style="width:17%"><col style="width:20%"><col style="width:15%"><col style="width:20%"><col style="width:28%"></colgroup><thead><tr><th>BS</th><th>H.I.</th><th>FS</th><th>EL=</th><th>DESC</th></tr></thead><tbody>';
+      sh.rows.forEach(function (r) {
+        h += '<tr class="lv-' + r.t + '" data-li="' + r.i + '"><td>' + esc(r.bs) + "</td><td>" + esc(r.hi) + "</td><td>" + esc(r.fs) + "</td><td>" + esc(r.el) + "</td><td>" + esc(r.desc) + "</td></tr>";
+        if (r.note) h += '<tr class="lv-note" data-li="' + r.i + '"><td colspan="4"></td><td>' + esc(r.note) + "</td></tr>";
       });
-      h += "</tbody></table></div>";
+      h += "</tbody></table>";
+      if (sh.closure) h += '<div class="lv-closure">' + esc(levelClosureText(sh.closure)) + "</div>";
+      h += "</div>";
       if (calc.setups && calc.endComp !== null) {
         h += '<div class="level-summary"><div class="row"><span>Setups</span><span>' + calc.setups + "</span></div>" +
           '<div class="row"><span>&Sigma; BS &minus; &Sigma; FS</span><span>' + esc(fmt3(calc.arith)) + "</span></div>" +
-          '<div class="row"><span>Arithmetic check (end &minus; start elev; should be 0.000)</span><span>' + esc(fmt3(calc.arithCheck)) + "</span></div>" +
-          (calc.misclosure !== null ? '<div class="row"><span>Misclosure (computed &minus; known)</span><span>' + esc(fmt3(calc.misclosure)) + "</span></div>" : "") + "</div>";
+          '<div class="row"><span>Arithmetic check (end &minus; start elev; should be 0.000)</span><span>' + esc(fmt3(calc.arithCheck)) + "</span></div></div>";
       }
     }
     h += '<details class="lv-details"><summary>Loop details (optional)</summary><div class="level-meta">' +
@@ -5370,7 +5392,7 @@
       };
     }
     if ($("lvUndo")) $("lvUndo").onclick = function () { log.pop(); lvClosing = false; scheduleSave(); renderLevel(); };
-    root.querySelectorAll("tr[data-li]").forEach(function (tr) {
+    root.querySelectorAll("[data-li]").forEach(function (tr) {
       tr.addEventListener("click", function () { openLevelEdit(Number(tr.getAttribute("data-li"))); });
     });
     updatePointRangeDisplay();
@@ -6204,7 +6226,7 @@
     });
     if (state.level && levelHasData(state.level)) {
       var calc = levelCompute();
-      body += "<h2>Level notes</h2><table><thead><tr><th>Kind</th><th>Point</th><th>BS</th><th>HI</th><th>IS</th><th>FS</th><th>Elev</th><th>Notes</th></tr></thead><tbody>";
+      body += "<h2>Level notes</h2>" + levelHeadLines().map(function (t) { return "<p><b>" + esc(t) + "</b></p>"; }).join("") + "<table><thead><tr>" + LEVEL_COLS.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
       levelTableRows(calc).forEach(function (r) {
         body += "<tr>" + r.map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "</tr>";
       });
@@ -6358,8 +6380,12 @@
   }
   function levelCsv() {
     var calc = levelCompute();
-    var rows = [["kind","point","bs","hi","is","fs","elev","notes"]];
+    var rows = [];
+    var hl = levelHeadLines();
+    if (hl.length) { rows.push([hl[0]]); rows.push([hl[1]]); }
+    rows.push(LEVEL_COLS.slice());
     levelTableRows(calc).forEach(function (r) { rows.push(r); });
+    if (levelSummaryText(calc)) rows.push([levelSummaryText(calc)]);
     return toCsv(rows);
   }
   function downloadCsv() {
@@ -10181,7 +10207,7 @@
     }
     if (selected.level) {
       var calc = levelCompute();
-      var lbody = "<h1>Level Notes</h1>" + headerMetaHtml() + "<table><thead><tr><th>Kind</th><th>Point</th><th>BS</th><th>HI</th><th>IS</th><th>FS</th><th>Elev</th><th>Notes</th></tr></thead><tbody>";
+      var lbody = "<h1>Level Notes</h1>" + headerMetaHtml() + levelHeadLines().map(function (t) { return "<p><b>" + esc(t) + "</b></p>"; }).join("") + "<table><thead><tr>" + LEVEL_COLS.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>";
       levelTableRows(calc).forEach(function (r) {
         lbody += "<tr>" + r.map(function (v) { return "<td>" + esc(v) + "</td>"; }).join("") + "</tr>";
       });
@@ -11043,34 +11069,38 @@
     });
     return head.concat((evs || []).filter(function (e) { return !(e && used[e.id]); }));
   }
-  /* v60: the Level Notes loop as Field Book blocks (one block per setup), printed after the day's other entries */
+  /* v61: the Level Notes loop in the crew's own layout: BENCHMARK name / EL= elevation, then BS | H.I. | FS | EL= | DESC.
+     Each setup is a BS + H.I. row with its intermediate shots and foresight under it (FS, EL=, DESC); no +BS / -FS / IS / TP prefixes.
+     One block per setup; the column header row repeats at the top of a continuation page. */
+  var LEVEL_COLX = [0.02, 0.25, 0.47, 0.68];
   function levelBookBlocks(L) {
     if (!L || !levelHasData(L)) return [];
-    var calc = levelCompute(L), blocks = [], cur = null, hasBS = false;
-    function signed(v) { return (v >= 0 ? "+" : "\u2212") + fmt3(Math.abs(v)); }
-    function open() { cur = []; blocks.push(cur); hasBS = false; }
-    open();
-    cur.push({ left: "", right: "LEVEL LOOP" + (fbTxt(L.loopName) ? " \u2014 " + fbTxt(L.loopName) : "") });
+    var sh = levelSheet(L);
+    if (!sh.bm && !sh.rows.length) return [];
+    var blocks = [], cur = [];
+    function cells(a) { return a.map(function (t) { return { text: t || "" }; }); }
+    var head = { left: "BS", right: "", isColHead: true, colX: LEVEL_COLX, cols: cells(["H.I.", "FS", "EL=", "DESC"]) };
+    if (sh.bm) {
+      cur.push({ left: "", right: "BENCHMARK " + (sh.bm.name || "") });
+      cur.push({ left: "", right: "EL= " + sh.bm.elev });
+    }
     var tools = [fbTxt(L.instrument) ? "LEVEL " + fbTxt(L.instrument) : "", fbTxt(L.rod) ? "ROD " + fbTxt(L.rod) : ""].filter(Boolean).join("   ");
     if (tools) cur.push({ left: "", right: tools });
-    calc.lines.forEach(function (c) {
-      if (c.k === "BM") {
-        cur.push({ left: c.sta, right: "", cols: [{ text: "BM" }, { text: "" }, { text: c.elev !== null ? "ELEV " + fmt3(c.elev) : "" }] });
-      } else if (c.k === "BS") {
-        if (hasBS) open();
+    cur.push(head);
+    var hasBS = false;
+    sh.rows.forEach(function (r) {
+      if (r.t === "bs") {
+        if (hasBS) { blocks.push(cur); cur = []; }
         hasBS = true;
-        cur.push({ left: c.sta, right: "", cols: [{ text: "+BS " + c.rod }, { text: c.hi !== null ? "HI " + fmt3(c.hi) : "" }, { text: "" }] });
-      } else if (c.k === "IS") {
-        cur.push({ left: c.sta, right: "", cols: [{ text: "IS " + c.rod }, { text: "" }, { text: c.elev !== null ? "ELEV " + fmt3(c.elev) : "" }] });
-      } else if (c.k === "FS") {
-        cur.push({ left: c.sta, right: "", cols: [{ text: "-FS " + c.rod }, { text: c.closed ? "BM" : "TP" }, { text: c.elev !== null ? "ELEV " + fmt3(c.elev) : "" }] });
-        if (c.closed) {
-          cur.push({ left: "", right: "", cols: [{ text: "CLOSED" }, { text: "KNOWN " + fmt3(num(c.known)) }, { text: calc.misclosure !== null ? "MISC " + signed(calc.misclosure) : "" }] });
-        }
+        cur.push({ left: r.bs, right: "", colX: LEVEL_COLX, cols: cells([r.hi, "", "", ""]) });
+      } else {
+        cur.push({ left: "", right: "", colX: LEVEL_COLX, cols: cells(["", r.fs, r.el, r.desc]) });
       }
-      if (c.notes) cur.push({ left: "", right: c.notes });
+      if (r.note) cur.push({ left: "", right: "", colX: LEVEL_COLX, cols: [{ text: "" }, { text: "" }, { text: "" }, { text: r.note, small: true }] });
+      if (r.t === "close" && sh.closure) cur.push({ left: "CLOSED ON", right: "", colX: [0.02, 0.38, 0.68], cols: cells([sh.closure.name || "BM", "KNOWN " + sh.closure.known, sh.closure.misc ? "MISC " + sh.closure.misc : ""]) });
     });
-    return blocks.filter(function (b) { return b.length; }).map(function (b) { return { kind: "block", rows: b }; });
+    if (cur.length) blocks.push(cur);
+    return blocks.map(function (rows) { return { kind: "block", rows: rows, loopHead: head }; });
   }
   function fieldBookItems(st) {
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
@@ -11891,7 +11921,8 @@
     var calc = levelCompute();
     doc.heading("Level Notes");
     doc.para([state.header.jobNo, state.header.date, state.level && state.level.loopName].filter(Boolean).join("  |  "));
-    var rows = [["Kind", "Point", "BS", "HI", "IS", "FS", "Elev", "Notes"]];
+    levelHeadLines().forEach(function (t) { doc.para(t, true); });
+    var rows = [LEVEL_COLS.slice()];
     levelTableRows(calc).forEach(function (r) { rows.push(r); });
     doc.table(rows);
     doc.para(levelSummaryText(calc));

@@ -270,6 +270,7 @@
         });
         return out;
       }
+      var loopHead = null, loopHeadSeen = false;
       function pushBlock(rows, evId) {
         rows = wrapBlockRows(rows || []);
         if (!rows.length) return;
@@ -277,6 +278,16 @@
         if (notes.length && notes.length + rows.length > cap && rows.length <= cap) flushNotes(true, false);
         rows.forEach(function (r) {
           if (notes.length >= pageRows(pageNo)) flushNotes(true, false);
+          /* v61: a level loop that runs onto another page repeats its BS | H.I. | FS | EL= | DESC column header at the top of that page */
+          if (!notes.length && loopHead && loopHeadSeen && !(r && r.isColHead)) {
+            var hd = {};
+            Object.keys(loopHead).forEach(function (k) { hd[k] = loopHead[k]; });
+            hd.left = caps(hd.left || ""); hd.right = "";
+            hd.cols = (hd.cols || []).map(function (c) { return { text: caps(c && c.text || ""), small: !!(c && c.small) }; });
+            notes.push(hd);
+            if (notes.length >= pageRows(pageNo)) flushNotes(true, false);
+          }
+          if (r && r.isColHead) loopHeadSeen = true;
           var row = {};
           Object.keys(r || {}).forEach(function (k) { row[k] = r[k]; });
           row.evId = evId || "";
@@ -302,8 +313,10 @@
       for (i = 0; i < items.length; i++) {
         it = items[i];
         if (it.kind === "line") {
+          loopHead = null; loopHeadSeen = false;
           pushNote(it.left || "", it.right || "", it.evId, it.net);
         } else if (it.kind === "block") {
+          if (it.loopHead) { if (!loopHead) loopHeadSeen = false; loopHead = it.loopHead; } else { loopHead = null; loopHeadSeen = false; }
           pushBlock(it.rows, it.evId);
         } else if (it.kind === "sketch") {
           /* v57: sketches go to the final pages of the book. v59: no reference line on the notes pages. */
@@ -656,7 +669,8 @@
     if (Array.isArray(r.cols)) {
       r.cols.forEach(function (c, i) {
         if (!c || !String(c.text || "").trim()) return;
-        var x = FB_DELTA_COLS[i] != null ? FB_DELTA_COLS[i] : FB_DELTA_COLS[FB_DELTA_COLS.length - 1];
+        var cx = r.colX || FB_DELTA_COLS;
+        var x = cx[i] != null ? cx[i] : cx[cx.length - 1];
         right += '<span class="fb-col' + (c.small ? " fb-col-small" : "") + '" style="left:calc(' + (x * 100).toFixed(2) + '%)">' +
           (c.small ? escapeHtml(c.text) : hundredthsHtml(c.text)) + "</span>";
       });
@@ -867,7 +881,8 @@
         if (Array.isArray(row.cols)) {
           row.cols.forEach(function (c, i) {
             if (!c || !String(c.text || "").trim()) return;
-            var x = descX + (FB_DELTA_COLS[i] != null ? FB_DELTA_COLS[i] : FB_DELTA_COLS[FB_DELTA_COLS.length - 1]) * descW;
+            var cx = row.colX || FB_DELTA_COLS;
+            var x = descX + (cx[i] != null ? cx[i] : cx[cx.length - 1]) * descW;
             inkFont(c.small ? baseFont * 0.72 : baseFont);
             if (c.small) ctx.fillText(c.text, x, y);
             else drawHundredths(ctx, c.text, x, y, "left");
