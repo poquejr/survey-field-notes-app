@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 63;
+  var APP_VERSION = 64;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -48,6 +48,51 @@
   var defaultEquipment = emptyEquipment();
 
   function $(id) { return document.getElementById(id); }
+
+  /* ---- v64: Delete setup (Total station, GNSS base, Network RTK), with Undo ----
+     Removes only that setup event. Its backsight / check data live inside the same record, so they go with it.
+     Points and shots logged afterwards are separate events and stay. A deleted imported setup is remembered
+     (state.suppressedSetups, saved with the day) so importing the same JobXML again does not bring it back. */
+  function setupSig(ev) {
+    var f = ev.fields || {};
+    return [ev.type, ev.sourceFile || "", ev.ts || "", String(ev.pointNo || f.occupied || ""), String(f.bsPt || "")].join("|");
+  }
+  function addDeleteSetupButton(ev) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.id = "setupDelete"; b.textContent = "Delete setup";
+    $("ovFoot").appendChild(b);
+    b.onclick = function () { deleteSetup(ev); };
+  }
+  function deleteSetup(ev) {
+    if (!ev || !confirm("Delete this setup? Shots stay in the notes.")) return;
+    var idx = state.events.indexOf(ev);
+    if (idx < 0) idx = state.events.map(function (e) { return e.id; }).indexOf(ev.id);
+    if (idx < 0) { closeOverlay(); return; }
+    var removed = state.events[idx];
+    state.events.splice(idx, 1);
+    var sig = removed.importedFrom ? setupSig(removed) : "";
+    if (sig) { state.suppressedSetups = state.suppressedSetups || []; if (state.suppressedSetups.indexOf(sig) < 0) state.suppressedSetups.push(sig); }
+    saveNow(); renderTimeline(); closeOverlay();
+    undoToast("Setup deleted", function () {
+      if (state.events.some(function (e) { return e.id === removed.id; })) return;
+      state.events.splice(Math.min(idx, state.events.length), 0, removed);
+      if (sig && state.suppressedSetups) state.suppressedSetups = state.suppressedSetups.filter(function (s) { return s !== sig; });
+      saveNow(); renderTimeline(); toast("Setup restored");
+    });
+  }
+  /* a toast with an Undo button (the plain toast ignores taps) */
+  function undoToast(msg, undo) {
+    var el = $("undoToast");
+    if (!el) {
+      el = document.createElement("div"); el.id = "undoToast"; el.className = "toast undo-toast"; el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '<span>' + esc(msg) + '</span><button type="button" id="undoToastBtn">Undo</button>';
+    el.classList.add("show");
+    clearTimeout(undoToast._t);
+    undoToast._t = setTimeout(function () { el.classList.remove("show"); }, 8000);
+    $("undoToastBtn").onclick = function () { el.classList.remove("show"); undo(); };
+  }
   function toast(msg) {
     var el = $("toast");
     if (!el) return;
@@ -159,7 +204,7 @@
   }
   function emptyJsa() { return { task: "", location: "", comments: "", hospitalId: "", hospitalOther: "", hazards: {}, ppe: {}, ppeCustom: {}, signers: [] }; }
   function emptyState() {
-    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
+    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], suppressedSetups: [], references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
   }
   function emptyCheck() {
     return { pt: "", hdObs: "", hdRec: "", elevObs: "", elevRec: "", nObs: "", nRec: "", eObs: "", eRec: "", tol: "" };
@@ -1364,6 +1409,7 @@
     $("ovBody").innerHTML = html;
     $("n_coordSys").onchange = function () { $("nCrsOtherWrap").style.display = this.value === "Other" ? "" : "none"; };
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="nSave">Save setup</button>';
+    if (existing && !existing.__quick) addDeleteSetupButton(ev);
     $("nSave").onclick = function () {
       ev.type = "network_rtk";
       ev.time = $("nTime").value;
@@ -1519,9 +1565,9 @@
     $("spMarkout").onclick = function () { fromPicker(openSketchesPicker, function () { openTopoSketch("markout"); }); };
   }
   var DAY_MENU = [
+    ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
     ["dmNote", "Note", function () { openEventEditor({ type: "note" }); }],
     ["dmSketches", "Sketches", function () { openSketchesPicker(); }],
-    ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
     ["dmPhotoReport", "Photo Report", function () { openPhotoReport("collect"); }],
     ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
     ["dmDaily", "Daily Report", function () { fieldFrom = "collect"; showView("daily"); }],
@@ -2768,7 +2814,7 @@
     if (!appRoles) loadRoles();
     var codes = currentCodes();
     var h = '<div class="card" id="roleCard"><p style="margin:0 0 4px;font-weight:700">App roles</p>' +
-      '<p class="hint">Tell the app which of your codes mean what. One or more codes or words per box, separated by commas, matched as whole words.' +
+      '<p class="hint">Tell the app which of your codes mean what. One or more codes or words per box, separated by commas, matched as whole words. A word starting with * matches any code ending in it, with or without a number after it: *PM matches ECPM, GSPM1 and SDPM12 (paint-mark codes).' +
       (codes.length ? " Use the list under a box to add one from your codebook." : "") + '</p><div class="grid g2">';
     ROLE_DEFS.forEach(function (d) {
       h += '<label class="fld span-row"><span>' + esc(d.label) + ' <small style="text-transform:none;letter-spacing:0;color:var(--muted)">(' + esc(d.use) + (d.note ? ", " + esc(d.note) : "") + ')</small></span>' +
@@ -3104,16 +3150,19 @@
   function renderTimeline() {
     var root = $("timeline");
     if (!root) return;
-    var evs = (state.events || []).slice().sort(function (a, b) {
+    var all = (state.events || []).slice().sort(function (a, b) {
       return eventSortKey(a).localeCompare(eventSortKey(b));
     });
-    if (!evs.length) {
+    var sketches = all.filter(function (e) { return e.type === "sketch"; });
+    var evs = all.filter(function (e) { return e.type !== "sketch"; });
+    if (!evs.length && !sketches.length) {
       root.innerHTML = '<p class="hint">No entries yet. Use Field Action to log a setup, collection, stake, photo, or note.</p>';
       updatePointRangeDisplay();
       updateImportSummary();
       return;
     }
-    root.innerHTML = evs.map(function (ev) {
+    if (!evs.length) root.innerHTML = '<p class="hint">No entries yet.</p>';
+    else root.innerHTML = evs.map(function (ev) {
       var pt = eventPoint(ev);
       var chk = pt ? checkPointNumber(pt, ev.id) : { outside: ev.warnOutside, duplicate: ev.warnDuplicate, messages: [] };
       var warn = (chk.outside || chk.duplicate || ev.warnOutside || ev.warnDuplicate)
@@ -3128,18 +3177,40 @@
         '<p>' + esc(stripImportMarker(ev.notes || ev.title || "")) + "</p>" + warn +
         '<div class="actions"><button type="button" class="btn btn-sm" data-edit>Edit</button><button type="button" class="btn btn-sm" data-del>Delete</button></div></article>';
     }).join("");
+    if (sketches.length) {
+      root.innerHTML += '<p class="log-group">Sketches (' + sketches.length + ')</p>' + sketches.map(function (ev) {
+        return '<article class="event" data-eid="' + esc(ev.id) + '"><header><strong>' + esc(ev.notes || "Sketch") + '</strong><span class="when">' + esc(ev.time || "") + '</span></header>' +
+          '<p class="hint" style="margin:2px 0">Tap to open in the sketch editor. Sketches print at the end of the Field Book.</p>' +
+          '<div class="actions"><button type="button" class="btn btn-sm" data-edit>Edit</button><button type="button" class="btn btn-sm" data-del>Delete</button></div></article>';
+      }).join("");
+    }
     root.querySelectorAll("[data-eid]").forEach(function (art) {
+      /* v64: tap the entry itself to open it (Edit / Delete buttons still work) */
+      art.addEventListener("click", function (e) {
+        if (e.target.closest && e.target.closest("button")) return;
+        var ev0 = state.events.filter(function (x) { return x.id === art.getAttribute("data-eid"); })[0];
+        if (ev0) editEvent(ev0);
+      });
       var ev = state.events.filter(function (e) { return e.id === art.getAttribute("data-eid"); })[0];
       var edit = art.querySelector("[data-edit]");
       var del = art.querySelector("[data-del]");
       if (edit) edit.addEventListener("click", function () { if (ev) editEvent(ev); });
       if (del) del.addEventListener("click", function () {
         if (!ev) return;
-        if (!confirm("Delete this entry?")) return;
-        var fid = ev.fileId;
-        state.events = state.events.filter(function (e) { return e.id !== ev.id; });
-        if (fid) FNIdb.fileDelete(fid).catch(function () {});
+        var isSetup = ev.type === "ts_setup" || ev.type === "gnss_base" || ev.type === "network_rtk";
+        if (isSetup) { deleteSetup(ev); return; }
+        if (!confirm(ev.type === "sketch" ? "Delete this sketch?" : "Delete this entry?")) return;
+        var idx = state.events.indexOf(ev);
+        if (idx < 0) return;
+        var removed = state.events[idx];
+        state.events.splice(idx, 1);
+        /* the photo / sketch file is kept so Undo can restore the entry */
         saveNow(); renderTimeline();
+        undoToast(removed.type === "sketch" ? "Sketch deleted" : "Entry deleted", function () {
+          if (state.events.some(function (e) { return e.id === removed.id; })) return;
+          state.events.splice(Math.min(idx, state.events.length), 0, removed);
+          saveNow(); renderTimeline(); toast("Restored");
+        });
       });
     });
     updatePointRangeDisplay();
@@ -3301,6 +3372,7 @@
       fieldHtml("gNotes", "Notes", ev.notes, { span: true, type: "textarea" }) +
       "</div>";
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="gSave">Save setup</button>';
+    if (existing && !existing.__quick) addDeleteSetupButton(ev);
     bindAntennaReceiver();
     $("gSave").onclick = function () {
       ev.time = $("gTime").value;
@@ -3420,6 +3492,7 @@
       "</div>" + residualsHtml(res) +
       fieldHtml("tNotes", "Notes", ev.notes, { span: true, type: "textarea" });
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="tSave">Save setup</button>';
+    if (existing && !existing.__quick) addDeleteSetupButton(ev);
     $("tSave").onclick = function () {
       ev.pointNo = $("tOcc").value;
       ev.notes = $("tNotes").value;
@@ -5236,9 +5309,10 @@
         if (parsed.header && parsed.header.jobName && !state.header.jobName && !state.header.projectTitle) {
           state.header.jobName = parsed.header.jobName;
         }
-        var nSetup = 0, nBs = 0, nPts = 0, nOther = 0;
+        var nSetup = 0, nBs = 0, nPts = 0, nOther = 0, nSkippedSetup = 0;
         jxlTidyImportedSetups(filterJxlFieldActions(parsed.events || []), parsed.crsRecords, parsed.coordinateSystem).forEach(function (raw) {
           var ev = mapJxlEvent(raw, file.name, parsed.header && parsed.header.timeStamp);
+          if ((state.suppressedSetups || []).indexOf(setupSig(ev)) >= 0 && (ev.type === "gnss_base" || ev.type === "ts_setup" || ev.type === "network_rtk")) { nSkippedSetup++; return; }
           if (ev.type === "gnss_base" || ev.type === "ts_setup") nSetup++;
           else if (ev.type === "bs_check") nBs++;
           else if (ev.type === "point_log") nPts++;
@@ -5274,7 +5348,7 @@
         if (nPts || (state.importedPoints || []).length) bits.push((nPts || parsed.points.length) + " point" + ((nPts || parsed.points.length) === 1 ? "" : "s"));
         if (nOther) bits.push(nOther + " other");
         var total = nSetup + nBs + nPts + nOther;
-        toast(total ? ("Added " + total + " field " + (total === 1 ? "entry" : "entries")) : "No field entries found in that file");
+        toast((total ? ("Added " + total + " field " + (total === 1 ? "entry" : "entries")) : "No field entries found in that file") + (nSkippedSetup ? " \u00b7 " + nSkippedSetup + " deleted setup" + (nSkippedSetup === 1 ? "" : "s") + " left out" : ""));
       } catch (err) {
         toast(err && err.message ? err.message : "Could not parse that JobXML file");
       }
@@ -7281,13 +7355,13 @@
     if (style === "arm") return asize * 0.55;
     return 0;
   }
-  function drawSketchSymbol(ctx, kind, x, y, s, label, angle) {
+  function drawSketchSymbol(ctx, kind, x, y, s, label, angle, color) {
     s = s || 16;
     ctx.save();
     ctx.translate(x, y);
     if (angle) ctx.rotate(angle);
-    ctx.strokeStyle = sketchInk();
-    ctx.fillStyle = sketchInk();
+    ctx.strokeStyle = color || sketchInk();
+    ctx.fillStyle = color || sketchInk();
     ctx.lineWidth = Math.max(0.9, s * 0.08) * ((SKETCH_STYLE && SKETCH_STYLE.weight) || 1);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -7532,7 +7606,9 @@
     var loc = isPoleSymbol(obj) ? String(obj.locNo || "").trim() : "";
     if (!pt && !pole && !loc && obj.label) pt = String(obj.label).trim();
     var lines = [];
-    if (pt) lines.push("Pt " + pt + (!isPoleSymbol(obj) && obj.code ? " " + obj.code : ""));
+    /* v64: generated sketch points are labelled "number code" (first code word), no "Pt" */
+    if (pt && obj.gen) lines.push(pt + (obj.code && !obj._numOnly ? " " + obj.code : ""));
+    else if (pt) lines.push("Pt " + pt + (!isPoleSymbol(obj) && obj.code ? " " + obj.code : ""));
     if (pole) lines.push("Pole " + pole);
     if (loc) lines.push("Loc " + loc);
     return lines;
@@ -7719,6 +7795,23 @@
     });
     return out;
   }
+  /* best placement for a generated label; -> { box, clear } */
+  function placeGen(ctx, obj, obstacles, bounds, mode, scales) {
+    var anc = annotationAnchor(obj), pad = 6, best = null, bestScore = Infinity, clearBox = null;
+    scales.forEach(function (sc) {
+      if (clearBox) return;
+      var meas = measureAnnotation(ctx, obj, sc);
+      annotationCandidates(anc, meas, bounds).forEach(function (box) {
+        if (clearBox) return;
+        var s = overlapScore(box, obstacles, pad);
+        box.lines = meas.lines; box.fs = meas.fs; box.lineH = meas.lineH; box.scale = meas.scale;
+        if (s === 0) { box.leader = annotationNeedsLeader(anc, box); clearBox = box; return; }
+        s += (sc < 1 ? (1 - sc) * 8 : 0);
+        if (s < bestScore) { bestScore = s; best = box; box.leader = true; }
+      });
+    });
+    return clearBox ? { box: clearBox, clear: true } : { box: best, clear: false };
+  }
   function placeAnnotation(ctx, obj, obstacles, bounds, mode) {
     var anc = annotationAnchor(obj);
     var pad = 6;
@@ -7745,6 +7838,15 @@
     }
     var scales = [1, 0.9, 0.8, 0.7, 0.6];
     var best = null, bestScore = Infinity;
+    if (obj.gen && obj.code && !obj._numOnly) {
+      var full = placeGen(ctx, obj, obstacles, bounds, mode, scales);
+      if (full && full.clear) return full.box;
+      obj._numOnly = true;
+      var num = placeGen(ctx, obj, obstacles, bounds, mode, scales);
+      obj._numOnly = false;
+      if (num && num.clear) return num.box;
+      return (full && full.box) || (num && num.box) || null;
+    }
     var si, i, meas, cands, box, score, clear;
     for (si = 0; si < scales.length; si++) {
       meas = measureAnnotation(ctx, obj, scales[si]);
@@ -7970,6 +8072,7 @@
         }
       } else {
         sketchSetStroke(ctx, false, obj.width || 1.2);
+        if (obj.color) ctx.strokeStyle = obj.color;
       }
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
@@ -7991,6 +8094,8 @@
         ey = obj.y2 - Math.sin(ang) * rad;
       }
       sketchSetStroke(ctx, !!obj.dashed, lw);
+      /* v64: linework colour per utility code */
+      if (obj.color) ctx.strokeStyle = obj.color;
       /* v63: reference-only street centrelines are light grey */
       if (obj.ref) { ctx.save(); ctx.strokeStyle = "#9a9a9a"; ctx.setLineDash([4, 6]); }
       ctx.beginPath();
@@ -8023,7 +8128,7 @@
     }
     if (obj.type === "symbol") {
       var ang = symbolAngleRad(obj);
-      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "", ang);
+      drawSketchSymbol(ctx, obj.kind, obj.x, obj.y, obj.size || 18, "", ang, obj.color);
       if (obj.removed) {
         ctx.save();
         ctx.translate(obj.x, obj.y);
@@ -10161,7 +10266,16 @@
       setCoords(r, ip.n, ip.e, ip.importedFrom === "JXL");
       if (!r.lat && ip.lat) { r.lat = ip.lat; r.lon = ip.lon; }
     });
-    return { points: order.map(function (k) { return byName[k]; }), unitsUnknown: unitsUnknown, unitsKnown: !!f2m };
+    /* v64: points hidden from every sketch (App role "Hide from sketches", default RTCM virtual reference stations).
+       They stay in the Field Book notes and exports. */
+    if (!appRoles) loadRoles();
+    var hw = roleWords(appRoles.hide).map(function (w) { return w.toUpperCase(); });
+    var all = order.map(function (k) { return byName[k]; });
+    var kept = all.filter(function (p) {
+      var nm = String(p.pt || "").trim().toUpperCase();
+      return !hw.some(function (w) { return nm.indexOf(w) === 0 || roleMatches("hide", p.code, ""); });
+    });
+    return { points: kept, hidden: all.length - kept.length, unitsUnknown: unitsUnknown, unitsKnown: !!f2m };
   }
   /* v62: App roles. One saved set of codes / keywords that tell the app what a code means (existing pole, new pole, ...). Saved on this device (fn.appRoles).
      Pole Sketch and the Field Book read it. Add a role later by adding one row to ROLE_DEFS (for example for the Control Sketch). */
@@ -10174,7 +10288,8 @@
     { id: "newAnchor", label: "New anchor", use: "Pole Sketch" },
     { id: "chkShot", label: "Check shot", use: "Field Book", note: "the code starts with one of these", def: "CHK" },
     { id: "ctrl", label: "Control", use: "Control Sketch", def: "CP, CTRL, CONTROL, MON" },
-    { id: "markout", label: "Markout", use: "Markout Sketch", def: "ECPM" },
+    { id: "markout", label: "Markout", use: "Markout Sketch", def: "*PM" },
+    { id: "hide", label: "Hide from sketches", use: "all sketches", note: "point names starting with the entry", def: "RTCM" },
     { id: "lnBegin", label: "Line begin", use: "Topo / Markout linework", note: "word after the code", def: "B, BEG, BEGIN" },
     { id: "lnEnd", label: "Line end", use: "Topo / Markout linework", def: "E, END" },
     { id: "lnCurveBegin", label: "Curve begin", use: "Topo / Markout linework", def: "BC" },
@@ -10216,6 +10331,8 @@
       } catch (e) { /* storage unavailable: defaults apply */ }
     }
     try { localStorage.removeItem(OLD_POLE_CODES_KEY); } catch (e) {}
+    /* v64: the v63 Markout default (ECPM) becomes any paint-mark code (*PM) */
+    if (saved && typeof saved.markout === "string" && saved.markout.replace(/\s+/g, "").toUpperCase() === "ECPM") { saved.markout = "*PM"; try { localStorage.setItem(ROLES_KEY, JSON.stringify(saved)); } catch (e) {} }
     appRoles = {};
     ROLE_DEFS.forEach(function (d) {
       appRoles[d.id] = (saved && typeof saved[d.id] === "string") ? roleWords(saved[d.id]).join(", ") : roleDefault(d.id);
@@ -10243,7 +10360,11 @@
     var w = roleWords(appRoles[id]);
     if (!w.length) return false;
     var t = String(code || "") + " " + String(desc || "");
-    return w.some(function (x) { return new RegExp("(^|[^A-Za-z0-9])" + reEsc(x) + "(?![A-Za-z0-9])", "i").test(t); });
+    return w.some(function (x) {
+      /* v64: "*PM" = any word ending in PM, optionally followed by a number (ECPM, GSPM1, SDPM12) */
+      if (x.charAt(0) === "*" && x.length > 1) return new RegExp("(^|[^A-Za-z0-9])[A-Za-z0-9]*" + reEsc(x.slice(1)) + "\\d*(?![A-Za-z0-9])", "i").test(t);
+      return new RegExp("(^|[^A-Za-z0-9])" + reEsc(x) + "(?![A-Za-z0-9])", "i").test(t);
+    });
   }
   function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/ /g, "\\s+"); }
   /* a point log whose code starts with a Check shot role word (CHK by default): -> { rest } or null */
@@ -10368,6 +10489,47 @@
     var up = function (id) { return roleWords(appRoles[id]).map(function (w) { return w.toUpperCase(); }); };
     return { begin: up("lnBegin"), end: up("lnEnd"), curveBegin: up("lnCurveBegin"), curveEnd: up("lnCurveEnd"), close: up("lnClose") };
   }
+  /* ---- v64: linework colours. Grouped by the utility prefix: the code without its trailing number (SDPM1 and SDPM2 share one).
+     APWA uniform colours only when the imported codebook's description says the utility; otherwise a fixed fallback palette by prefix. */
+  var APWA_COLORS = [
+    [/\b(electric|electrical|power)\b/i, "#d32f2f"], [/\b(gas|oil|steam|petroleum)\b/i, "#c9a000"],
+    [/\b(communication|communications|telecom|telephone|phone|cable|fiber|fibre|catv)\b/i, "#ef6c00"],
+    [/\b(sewer|drain|storm)\b/i, "#2e7d32"], [/\b(reclaimed|irrigation)\b/i, "#7b1fa2"], [/\bwater\b/i, "#1565c0"],
+    [/\b(survey|proposed excavation)\b/i, "#c2185b"]
+  ];
+  var LINE_FALLBACK = ["#00838f", "#5d4037", "#3949ab", "#6d4c41", "#455a64", "#00695c", "#ad1457", "#283593"];
+  function codebookDesc(code) {
+    var c = currentCodes().filter(function (x) { return x && String(x.code || "").trim().toUpperCase() === code; })[0];
+    return c && c.description ? String(c.description).trim() : "";
+  }
+  function lineColor(base) {
+    var d = codebookDesc(base);
+    for (var i = 0; d && i < APWA_COLORS.length; i++) if (APWA_COLORS[i][0].test(d)) return APWA_COLORS[i][1];
+    var h = 0; for (var k = 0; k < base.length; k++) h = (h * 31 + base.charCodeAt(k)) >>> 0;
+    return LINE_FALLBACK[h % LINE_FALLBACK.length];
+  }
+  function markoutGroups(pts) { var s = {}; pts.forEach(function (p) { s[String(p.code || "").trim().split(/\s+/)[0].toUpperCase().replace(/\d+$/, "")] = 1; }); return Object.keys(s).length; }
+  /* colour each string and its points, and add a small legend of the codes present */
+  function colorLinework(sh, mk) {
+    var base = function (id) { return String(id || "").replace(/\d+$/, ""); };
+    var ids = [], seen = {};
+    sh.objects.forEach(function (o) { if (o.line || (mk && o.kind === "shot" && o.code)) { var b = base(String(o.line || String(o.code).trim().split(/\s+/)[0]).toUpperCase()); if (b && !seen[b]) { seen[b] = 1; ids.push(b); } } });
+    if (!ids.length) return;
+    sh.objects.forEach(function (o) {
+      if (o.line) { o.color = lineColor(base(o.line)); if (mk) o.width = 1.6; }
+      else if (o.kind === "shot" && o.code) { var b = base(String(o.code).trim().split(/\s+/)[0].toUpperCase()); if (seen[b]) o.color = lineColor(b); }
+    });
+    if (!mk) return;
+    var x = Math.round(sh.page.w * 0.6), y = sh.page.h - 62 - 20 * ids.length;
+    var pin = { labelPinned: true, labelDx: 0, labelDy: 0 };
+    sh.objects.push(Object.assign({ type: "text", x: x, y: y, text: "Legend", fontSize: 14 }, pin));
+    ids.sort().forEach(function (b) {
+      y += 20;
+      var d = codebookDesc(b);
+      sh.objects.push({ type: "line", x1: x, y1: y - 5, x2: x + 28, y2: y - 5, width: 2.6, color: lineColor(b), legend: true });
+      sh.objects.push(Object.assign({ type: "text", x: x + 34, y: y, text: b + (d ? " \u2014 " + d : ""), fontSize: 13 }, pin));
+    });
+  }
   /* Topo: all of today's shots. Markout: only points matching the Markout App role. Same linework engine for both. */
   function openTopoSketch(mode) {
     if (!activeDayId) { toast("Open a day first"); return; }
@@ -10376,7 +10538,7 @@
     var day = poleSketchDayPoints();
     var pts = day.points.filter(function (p) { return p.e !== "" && p.n !== ""; }).map(function (p) { return Object.assign({}, p, { e: Number(p.e), n: Number(p.n) }); });
     if (!appRoles) loadRoles();
-    if (mk) pts = pts.filter(function (p) { var t = String(p.code || "").trim().split(/\s+/)[0]; return roleMatches("markout", t, "") || roleMatches("markout", t.replace(/\d+$/, ""), ""); });
+    if (mk) pts = pts.filter(function (p) { return roleMatches("markout", String(p.code || "").trim().split(/\s+/)[0], ""); });
     var C = lineCtrl(), lines = lineCodeSet(), lineList = Object.keys(lines);
     var cw = function (k) { return C[k].join(" / ") || "\u2014"; };
     openOverlay(name, "From today\u2019s points");
@@ -10395,10 +10557,11 @@
     $("tsRoles").onclick = function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
     $("tsCreate").onclick = function () {
       $("tsCreate").disabled = true;
-      var sh = FNSketchGen.topo(pts, { ctrl: C, title: name, kind: mk ? "markout" : "topo",
+      var sheets = FNSketchGen.topo(pts, { ctrl: C, title: name, kind: mk ? "markout" : "topo", margin: mk ? { l: 70, r: 70, t: 110, b: 80 + 20 * markoutGroups(pts) } : null,
         isLine: function (c) { return mk || !!lines[c] || !!lines[c.replace(/\d+$/, "")]; } });
-      ($("tsStreets").checked ? streetsForSheets([sh], day, $("tsStatus")) : Promise.resolve({ note: "" })).then(function (res) {
-        saveGeneratedSketches([sh], name, mk ? "markout-sketch" : "topo-sketch", res.note);
+      ($("tsStreets").checked ? streetsForSheets(sheets, day, $("tsStatus")) : Promise.resolve({ note: "" })).then(function (res) {
+        sheets.forEach(function (sh) { colorLinework(sh, mk); });
+        saveGeneratedSketches(sheets, name, mk ? "markout-sketch" : "topo-sketch", res.note);
       });
     };
   }
@@ -12540,6 +12703,7 @@
     if ($("cmPhoto")) $("cmPhoto").addEventListener("click", openPhotoChoices);
     if ($("daySetupLine")) $("daySetupLine").addEventListener("click", openSetupPicker);
     if ($("btnCollectEditJob")) $("btnCollectEditJob").addEventListener("click", openEditJobForm);
+    if ($("btnDayLog")) $("btnDayLog").addEventListener("click", function () { if (!activeDayId) { toast("Open a day first"); return; } fieldFrom = "collect"; showView("field"); });
     if ($("btnDayMenu")) $("btnDayMenu").addEventListener("click", openDayMenu);
     if ($("fbStage")) $("fbStage").addEventListener("click", function (e) {
       var hit = e.target && e.target.closest && e.target.closest("[data-ev]");
@@ -12605,6 +12769,8 @@
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
         openSettings: openSettings,
+        suppressed: function () { return state.suppressedSetups || []; },
+        setupSigs: function () { return state.events.filter(function (e) { return e.type === "ts_setup"; }).map(function (e) { return setupSig(e) + ' imp=' + e.importedFrom; }); },
         renderSketchPng: function (ev) { var f = ev.fields || {}; return preloadSketchImages(f.sketchObjects).then(function () { var c = renderSketchForFieldBook(f.sketchObjects, { orientation: sketchOrientationOf(f), fields: f }); return c.toDataURL("image/png"); }); },
         openDay: openDay,
         editEventById: function (id) { var ev = (state.events || []).filter(function (e) { return e.id === id; })[0]; if (ev) editEvent(ev); return !!ev; },

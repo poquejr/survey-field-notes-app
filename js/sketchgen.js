@@ -75,16 +75,18 @@
   /* ---- Control overview: every chosen control point on one sheet ---- */
   function controlOverview(ctrls, o) {
     o = o || {};
-    var f = fit(ctrls, { maxPxPerM: 6, minSpanM: 30 });
+    var sp = splitOutliers(ctrls), main = sp.main.length ? sp.main : ctrls;
+    var f = fit(main, { maxPxPerM: 6, minSpanM: 30 });
     var obj = [];
-    ctrls.forEach(function (c) {
+    main.forEach(function (c) {
       var p = f.toPx(c.e, c.n);
-      obj.push({ type: "symbol", kind: monKind(c.mon), x: p.x, y: p.y, size: 14, labelSize: 16, label: c.pt + (c.mon ? " " + c.mon : ""), pointNo: c.pt, code: c.mon || "", angle: 0 });
+      obj.push({ type: "symbol", kind: monKind(c.mon), x: p.x, y: p.y, size: 14, labelSize: 16, label: c.pt + (c.mon ? " " + c.mon : ""), pointNo: c.pt, code: c.mon || "", gen: true, angle: 0 });
     });
+    outlierArrows(obj, sp.out, main, f.toPx, f.rect);
     north(obj, f.page);
     obj.push({ type: "text", x: 24, y: 40, text: "Control Sketch: overview (" + ctrls.length + " point" + (ctrls.length === 1 ? "" : "s") + ")", fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
     return { kind: "control-overview", title: "Control overview", objects: obj, orientation: f.orientation, page: f.page, toPx: f.toPx, rect: { x0: 20, y0: 92, x1: f.page.w - 20, y1: f.page.h - 40 },
-      feats: ctrls, avoid: ctrls.map(function (c) { return f.toPx(c.e, c.n); }), ring: 0 };
+      feats: main, avoid: main.map(function (c) { return f.toPx(c.e, c.n); }), ring: 0 };
   }
 
   /* ---- Control detail: one point, its ties, photo and "to find it" note ----
@@ -106,9 +108,9 @@
         var mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
         obj.push({ type: "text", x: r1(mx + (-uy) * 10 - 18), y: r1(my + ux * 10 + 4), text: fmt(dist(c, t)), fontSize: 13, tie: t.pt });
       }
-      obj.push({ type: "symbol", kind: "shot", x: p.x, y: p.y, size: 8, labelSize: 13, label: t.pt + (t.code ? " " + t.code : ""), pointNo: t.pt, code: t.code || "", angle: 0 });
+      obj.push({ type: "symbol", kind: "shot", x: p.x, y: p.y, size: 8, labelSize: 13, label: t.pt + (t.code ? " " + String(t.code).trim().split(/\s+/)[0] : ""), pointNo: t.pt, code: String(t.code || "").trim().split(/\s+/)[0], gen: true, angle: 0 });
     });
-    obj.push({ type: "symbol", kind: monKind(c.mon), x: cx, y: cy, size: 16, labelSize: 17, label: c.pt + (c.mon ? " " + c.mon : ""), pointNo: c.pt, code: c.mon || "", angle: 0 });
+    obj.push({ type: "symbol", kind: monKind(c.mon), x: cx, y: cy, size: 16, labelSize: 17, label: c.pt + (c.mon ? " " + c.mon : ""), pointNo: c.pt, code: c.mon || "", gen: true, angle: 0 });
     north(obj, pg);
     obj.push({ type: "text", x: 24, y: 40, text: "Control " + c.pt + (c.code ? " (" + c.code + ")" : ""), fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
     /* bottom block: ties list, photo, "to find it" */
@@ -202,28 +204,205 @@
     return { objects: obj, segments: segs, curves: curves };
   }
 
-  /* ---- Topo (and Markout): every point plotted with number and code, strings joined by the linework engine ---- */
-  function topo(pts, o) {
-    o = o || {};
-    var f = fit(pts, { maxPxPerM: 10, minSpanM: 20 });
-    var strings = lineStrings(pts, o);
-    var lw = linework(strings, f.toPx), obj = lw.objects;
-    var lab = pts.length <= 150;
-    pts.forEach(function (p) {
-      var q = f.toPx(p.e, p.n);
-      obj.push({ type: "symbol", kind: "shot", x: q.x, y: q.y, size: 7, labelSize: 12, label: lab ? p.pt + (p.code ? " " + p.code : "") : p.pt, pointNo: p.pt, code: lab ? (p.code || "") : "", angle: 0 });
+  /* ---- v64: extent from the main cluster ----
+     Points are grouped by single linkage: a point joins a group when it is within a gap limit of one of its points.
+     The limit is 4x the median nearest-neighbour spacing (at least 15 m). The biggest group is the cluster, plus any group
+     at least a quarter of its size; the rest are far-away points, drawn as edge arrows instead of stretching the sheet. */
+  function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }); return s.length ? s[Math.floor(s.length / 2)] : 0; }
+  function nnDist(pts) {
+    return pts.map(function (p, i) {
+      var m = Infinity;
+      pts.forEach(function (q, j) { if (i !== j) { var d = dist(p, q); if (d > 0.01 && d < m) m = d; } });
+      return isFinite(m) ? m : 0;
     });
-    north(obj, f.page);
-    var title = o.title || "Topo Sketch";
-    obj.push({ type: "text", x: 24, y: 40, text: title + " (" + pts.length + " point" + (pts.length === 1 ? "" : "s") + ")", fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
-    var e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
-    pts.forEach(function (p) { e0 = Math.min(e0, p.e); e1 = Math.max(e1, p.e); n0 = Math.min(n0, p.n); n1 = Math.max(n1, p.n); });
-    var grid = [];
-    [0, 0.5, 1].forEach(function (a) { [0, 0.5, 1].forEach(function (b) { grid.push({ e: e0 + (e1 - e0) * a, n: n0 + (n1 - n0) * b }); }); });
-    return { kind: o.kind || "topo", title: title, objects: obj, orientation: f.orientation, page: f.page, toPx: f.toPx, rect: { x0: 20, y0: 92, x1: f.page.w - 20, y1: f.page.h - 40 },
-      feats: grid, avoid: pts.map(function (p) { return f.toPx(p.e, p.n); }), ring: 0,
-      counts: { points: pts.length, strings: strings.length, segments: lw.segments, curves: lw.curves, ids: strings.map(function (s) { return s.id; }) } };
+  }
+  function splitOutliers(pts) {
+    if (pts.length < 5) return { main: pts.slice(), out: [], nn: median(nnDist(pts)) };
+    var nn = nnDist(pts), lim = Math.max(15, 4 * median(nn.filter(function (d) { return d > 0; })));
+    var par = pts.map(function (_, i) { return i; });
+    function root(i) { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; }
+    for (var i = 0; i < pts.length; i++) for (var j = i + 1; j < pts.length; j++) if (dist(pts[i], pts[j]) <= lim) par[root(i)] = root(j);
+    var groups = {};
+    pts.forEach(function (p, i) { var r = root(i); (groups[r] = groups[r] || []).push(i); });
+    var gs = Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return b.length - a.length; });
+    var keep = {}, big = gs[0].length;
+    gs.forEach(function (g) { if (g.length >= Math.max(3, big / 4)) g.forEach(function (i) { keep[i] = 1; }); });
+    var main = [], out = [];
+    pts.forEach(function (p, i) { (keep[i] ? main : out).push(p); });
+    return { main: main, out: out, nn: median(main.map(function (p) { return nn[pts.indexOf(p)]; }).filter(function (d) { return d > 0; })) };
+  }
+  function extent(pts) {
+    var x = { e0: Infinity, e1: -Infinity, n0: Infinity, n1: -Infinity };
+    pts.forEach(function (p) { x.e0 = Math.min(x.e0, p.e); x.e1 = Math.max(x.e1, p.e); x.n0 = Math.min(x.n0, p.n); x.n1 = Math.max(x.n1, p.n); });
+    return x;
+  }
+  /* edge arrows for far-away points: from the cluster centre toward the point, arrow at the sheet edge, label "to Pt X" */
+  function outlierArrows(obj, outs, main, toPx, rect) {
+    if (!outs.length) return;
+    var x = extent(main), c = toPx((x.e0 + x.e1) / 2, (x.n0 + x.n1) / 2);
+    var cx = (rect.x0 + rect.x1) / 2, cy = (rect.y0 + rect.y1) / 2, placed = [];
+    outs.forEach(function (p) {
+      var q = toPx(p.e, p.n), dx = q.x - c.x, dy = q.y - c.y, L = Math.hypot(dx, dy) || 1;
+      dx /= L; dy /= L;
+      var tx = dx > 0 ? (rect.x1 - 14 - cx) / dx : dx < 0 ? (rect.x0 + 14 - cx) / dx : Infinity;
+      var ty = dy > 0 ? (rect.y1 - 14 - cy) / dy : dy < 0 ? (rect.y0 + 14 - cy) / dy : Infinity;
+      var t = Math.min(tx, ty), ex = cx + dx * t, ey = cy + dy * t;
+      // spread arrows that land close together along the edge
+      for (var k = 0; k < 8 && placed.some(function (z) { return Math.hypot(z.x - ex, z.y - ey) < 46; }); k++) {
+        var px = -dy, py = dx, sgn = k % 2 ? -1 : 1, step = (Math.floor(k / 2) + 1) * 48 * sgn;
+        ex = cx + dx * t + px * step; ey = cy + dy * t + py * step;
+        ex = Math.max(rect.x0 + 14, Math.min(rect.x1 - 14, ex)); ey = Math.max(rect.y0 + 14, Math.min(rect.y1 - 14, ey));
+      }
+      placed.push({ x: ex, y: ey });
+      var bx = ex - dx * 34, by = ey - dy * 34, nx = -dy, ny = dx;
+      obj.push({ type: "line", x1: r1(bx), y1: r1(by), x2: r1(ex), y2: r1(ey), width: 1.3, outlier: true });
+      obj.push({ type: "line", x1: r1(ex), y1: r1(ey), x2: r1(ex - dx * 10 + nx * 5), y2: r1(ey - dy * 10 + ny * 5), width: 1.3, outlier: true });
+      obj.push({ type: "line", x1: r1(ex), y1: r1(ey), x2: r1(ex - dx * 10 - nx * 5), y2: r1(ey - dy * 10 - ny * 5), width: 1.3, outlier: true });
+      var lx = bx - dx * 6, ly = by - dy * 6;
+      obj.push({ type: "text", x: r1(Math.max(rect.x0 + 4, Math.min(rect.x1 - 70, lx - (dx < -0.3 ? 60 : dx > 0.3 ? 0 : 30)))), y: r1(ly + 4), text: "to Pt " + p.pt, fontSize: 13, outlier: true });
+    });
+  }
+  /* Liang-Barsky clip of a segment to a rectangle; null when outside */
+  function clipSeg(a, b, r) {
+    var t0 = 0, t1 = 1, dx = b.x - a.x, dy = b.y - a.y;
+    var p = [-dx, dx, -dy, dy], q = [a.x - r.x0, r.x1 - a.x, a.y - r.y0, r.y1 - a.y];
+    for (var i = 0; i < 4; i++) {
+      if (p[i] === 0) { if (q[i] < 0) return null; }
+      else { var t = q[i] / p[i]; if (p[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; } }
+    }
+    return [{ x: r1(a.x + t0 * dx), y: r1(a.y + t0 * dy) }, { x: r1(a.x + t1 * dx), y: r1(a.y + t1 * dy) }];
+  }
+  function clipObjs(objs, r) {
+    var out = [];
+    objs.forEach(function (o) {
+      if (o.type === "line") { var c = clipSeg({ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }, r); if (c) out.push(Object.assign({}, o, { x1: c[0].x, y1: c[0].y, x2: c[1].x, y2: c[1].y })); }
+      else if (o.type === "stroke") {
+        var run = [];
+        for (var i = 1; i < o.points.length; i++) {
+          var c2 = clipSeg(o.points[i - 1], o.points[i], r);
+          if (!c2) { if (run.length > 1) out.push(Object.assign({}, o, { points: run })); run = []; continue; }
+          if (!run.length) run.push(c2[0]);
+          run.push(c2[1]);
+        }
+        if (run.length > 1) out.push(Object.assign({}, o, { points: run }));
+      } else out.push(o);
+    });
+    return out;
+  }
+  function shotLabel(p, lab) {
+    var code = String(p.code || "").trim().split(/\s+/)[0];
+    return { label: lab ? p.pt + (code ? " " + code : "") : p.pt, code: lab ? code : "" };
+  }
+  function gridFeats(pts) {
+    var x = extent(pts), grid = [];
+    [0, 0.5, 1].forEach(function (a) { [0, 0.5, 1].forEach(function (b) { grid.push({ e: x.e0 + (x.e1 - x.e0) * a, n: x.n0 + (x.n1 - x.n0) * b }); }); });
+    return grid;
   }
 
-  global.FNSketchGen = { PAGES: PAGES, fit: fit, controlOverview: controlOverview, controlDetail: controlDetail, nearestTies: nearestTies, topo: topo, lineStrings: lineStrings, linework: linework, LINE_CTRL_DEF: LINE_CTRL_DEF, bearing: bearing, monFromText: monFromText, wrap: wrap };
+  /* ---- Topo (and Markout): points plotted with number and first code word, strings joined by the linework engine.
+     v64: extent from the main cluster (far-away points become edge arrows), and tiled sheets with match lines plus a key
+     sheet when the cluster would not fit at a readable scale. -> array of sheets ---- */
+  var READABLE_PX = 30;   // wanted spacing between neighbouring points, px
+  function topo(pts, o) {
+    o = o || {};
+    var title = o.title || "Topo Sketch";
+    var sp = splitOutliers(pts), main = sp.main, outs = sp.out;
+    var strings = lineStrings(pts, o);
+    var m = Object.assign({ l: 70, r: 70, t: 110, b: 80 }, o.margin || {});
+    if (outs.length) { m.l += 30; m.r += 30; m.b += 20; m.t += 10; }
+    var f = fit(main, { maxPxPerM: 10, minSpanM: 20, margin: m });
+    var tiled = sp.nn > 0 && f.s * sp.nn < READABLE_PX * 0.8 && main.length > 12;
+    var sheets = [];
+    var counts = { points: pts.length, outliers: outs.length, strings: strings.length };
+    if (!tiled) {
+      var lw = linework(strings, f.toPx), obj = lw.objects;
+      var lab = main.length <= 150;
+      main.forEach(function (p) {
+        var q = f.toPx(p.e, p.n), L = shotLabel(p, lab);
+        obj.push({ type: "symbol", kind: "shot", x: q.x, y: q.y, size: 7, labelSize: 12, label: L.label, code: L.code, pointNo: p.pt, gen: true, angle: 0 });
+      });
+      outlierArrows(obj, outs, main, f.toPx, f.rect);
+      north(obj, f.page);
+      obj.push({ type: "text", x: 24, y: 40, text: title + " (" + pts.length + " point" + (pts.length === 1 ? "" : "s") + ")", fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
+      counts.segments = lw.segments; counts.curves = lw.curves; counts.ids = strings.map(function (s) { return s.id; });
+      sheets.push({ kind: o.kind || "topo", title: title, objects: obj, orientation: f.orientation, page: f.page, toPx: f.toPx, rect: f.rect,
+        feats: gridFeats(main), avoid: main.map(function (p) { return f.toPx(p.e, p.n); }), ring: 0, counts: counts });
+      return sheets;
+    }
+    /* tiled: choose a readable scale, split the cluster into a grid of tiles */
+    var s = Math.min(10, Math.max(READABLE_PX / sp.nn, f.s));
+    var x = extent(main), dE = Math.max(x.e1 - x.e0, 1), dN = Math.max(x.n1 - x.n0, 1);
+    var best = null;
+    ["portrait", "landscape"].forEach(function (k) {
+      var pg = PAGES[k], tw = (pg.w - m.l - m.r) / s, th = (pg.h - m.t - m.b) / s;
+      var cols = Math.max(1, Math.ceil(dE / tw)), rows = Math.max(1, Math.ceil(dN / th));
+      if (!best || cols * rows < best.n || (cols * rows === best.n && k === f.orientation)) best = { k: k, pg: pg, tw: tw, th: th, cols: cols, rows: rows, n: cols * rows };
+    });
+    var pg = best.pg, tiles = [];
+    // centre the grid on the cluster
+    var gE0 = (x.e0 + x.e1) / 2 - best.cols * best.tw / 2, gN1 = (x.n0 + x.n1) / 2 + best.rows * best.th / 2;
+    for (var r = 0; r < best.rows; r++) for (var c = 0; c < best.cols; c++) {
+      var t = { e0: gE0 + c * best.tw, e1: gE0 + (c + 1) * best.tw, n1: gN1 - r * best.th, n0: gN1 - (r + 1) * best.th, r: r, c: c };
+      t.pts = main.filter(function (p) { return p.e >= t.e0 && p.e <= t.e1 && p.n >= t.n0 && p.n <= t.n1; });
+      if (t.pts.length) tiles.push(t);
+    }
+    tiles.forEach(function (t, i) { t.no = i + 2; });   // sheet 1 is the key sheet
+    var total = tiles.length + 1;
+    var allLw = linework(strings, function (e, n) { return { x: e, y: n }; });   // grid space, mapped per tile
+    counts.segments = allLw.segments; counts.curves = allLw.curves; counts.ids = strings.map(function (st) { return st.id; });
+    counts.tiles = tiles.length;
+    /* key sheet */
+    var fk = fit(main.concat(outs.length ? [] : []), { maxPxPerM: 4, minSpanM: 20, orientations: [best.k] });
+    var ko = [];
+    main.forEach(function (p) { var q = fk.toPx(p.e, p.n); ko.push({ type: "symbol", kind: "shot", x: q.x, y: q.y, size: 5, label: "", pointNo: "", angle: 0 }); });
+    tiles.forEach(function (t) {
+      var a = fk.toPx(t.e0, t.n1), b = fk.toPx(t.e1, t.n0);
+      [[a.x, a.y, b.x, a.y], [b.x, a.y, b.x, b.y], [b.x, b.y, a.x, b.y], [a.x, b.y, a.x, a.y]].forEach(function (l) { ko.push({ type: "line", x1: l[0], y1: l[1], x2: l[2], y2: l[3], dashed: true, width: 1, ref: true }); });
+      ko.push({ type: "text", x: r1((a.x + b.x) / 2 - 24), y: r1((a.y + b.y) / 2), text: "SHEET " + t.no, fontSize: 16, labelPinned: true, labelDx: 0, labelDy: 0 });
+    });
+    north(ko, pg);
+    ko.push({ type: "text", x: 24, y: 40, text: title + " (" + pts.length + " points) - sheet 1 of " + total + ": key", fontSize: 22, labelPinned: true, labelDx: 0, labelDy: 0 });
+    if (outs.length) ko.push({ type: "text", x: 24, y: pg.h - 44, text: "Far-away points shown on the sheets as arrows: " + outs.map(function (p) { return "Pt " + p.pt; }).join(", "), fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0 });
+    sheets.push({ kind: o.kind || "topo", title: title + " key", objects: ko, orientation: best.k, page: pg, toPx: fk.toPx, rect: fk.rect, feats: gridFeats(main), avoid: [], ring: 0, counts: counts });
+    /* tile sheets */
+    tiles.forEach(function (t) {
+      var ox = m.l, oy = m.t;
+      var toPx = function (e, n) { return { x: r1(ox + (e - t.e0) * s), y: r1(oy + (t.n1 - n) * s) }; };
+      var rect = { x0: 20, y0: 92, x1: pg.w - 20, y1: pg.h - 40 };
+      var mapPt = function (q) { var g = { e: q.x, n: q.y }; return toPx(g.e, g.n); };
+      var lwT = allLw.objects.map(function (ob) {
+        if (ob.type === "line") { var p1 = mapPt({ x: ob.x1, y: ob.y1 }), p2 = mapPt({ x: ob.x2, y: ob.y2 }); return Object.assign({}, ob, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }); }
+        return Object.assign({}, ob, { points: ob.points.map(function (q) { return mapPt(q); }) });
+      });
+      var obj = clipObjs(lwT, rect);
+      var lab = t.pts.length <= 150;
+      t.pts.forEach(function (p) { var q = toPx(p.e, p.n), L = shotLabel(p, lab); obj.push({ type: "symbol", kind: "shot", x: q.x, y: q.y, size: 7, labelSize: 12, label: L.label, code: L.code, pointNo: p.pt, gen: true, angle: 0 }); });
+      // match lines on edges shared with another tile
+      var tl = toPx(t.e0, t.n1), br = toPx(t.e1, t.n0);
+      function neighbour(dr, dc) { return tiles.filter(function (u) { return u.r === t.r + dr && u.c === t.c + dc; })[0]; }
+      function matchLine(x1, y1, x2, y2, other, vertical) {
+        obj.push({ type: "line", x1: r1(x1), y1: r1(y1), x2: r1(x2), y2: r1(y2), dashed: true, width: 1, match: true });
+        var tx = vertical ? x1 + 4 : (x1 + x2) / 2 - 80, ty = vertical ? (y1 + y2) / 2 : y1 - 6;
+        obj.push({ type: "text", x: r1(tx), y: r1(ty), text: "MATCH LINE - SEE SHEET " + other.no, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, match: true });
+      }
+      var nb;
+      if ((nb = neighbour(0, 1))) matchLine(br.x, tl.y, br.x, br.y, nb, true);
+      if ((nb = neighbour(0, -1))) matchLine(tl.x, tl.y, tl.x, br.y, nb, true);
+      if ((nb = neighbour(1, 0))) matchLine(tl.x, br.y, br.x, br.y, nb, false);
+      if ((nb = neighbour(-1, 0))) matchLine(tl.x, tl.y, br.x, tl.y, nb, false);
+      // arrows for far-away points that lie beyond this tile
+      var mine = outs.filter(function (p) {
+        var dx = p.e < t.e0 ? -1 : p.e > t.e1 ? 1 : 0, dy = p.n < t.n0 ? -1 : p.n > t.n1 ? 1 : 0;
+        if (!dx && !dy) return true;
+        return !neighbour(dy > 0 ? -1 : dy < 0 ? 1 : 0, dx) || (!dx || !dy ? false : !neighbour(dy > 0 ? -1 : 1, dx));
+      });
+      outlierArrows(obj, mine, t.pts.length ? t.pts : main, toPx, rect);
+      north(obj, pg);
+      obj.push({ type: "text", x: 24, y: 40, text: title + " - sheet " + t.no + " of " + total, fontSize: 22, labelPinned: true, labelDx: 0, labelDy: 0 });
+      sheets.push({ kind: o.kind || "topo", title: title + " sheet " + t.no, objects: obj, orientation: best.k, page: pg, toPx: toPx, rect: rect, feats: gridFeats(t.pts), avoid: t.pts.map(function (p) { return toPx(p.e, p.n); }), ring: 0, counts: counts });
+    });
+    return sheets;
+  }
+
+  global.FNSketchGen = { PAGES: PAGES, fit: fit, controlOverview: controlOverview, controlDetail: controlDetail, nearestTies: nearestTies, topo: topo, splitOutliers: splitOutliers, lineStrings: lineStrings, linework: linework, LINE_CTRL_DEF: LINE_CTRL_DEF, bearing: bearing, monFromText: monFromText, wrap: wrap };
 })(typeof window !== "undefined" ? window : globalThis);

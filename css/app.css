@@ -1038,3 +1038,11 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 .cs-row { display: flex; gap: 8px; margin-top: 6px; }
 .cs-row select { flex: 0 0 auto; padding: 6px; border-radius: 8px; border: 1px solid var(--line, #d9d6cc); }
 .cs-row input { flex: 1 1 auto; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line, #d9d6cc); }
+
+/* v64: toast with Undo */
+.undo-toast { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
+.undo-toast button { background: #fff; color: var(--accent); border: 0; border-radius: 999px; padding: 6px 14px; font: inherit; font-weight: 700; min-height: 32px; }
+
+/* v64: Day log button on the Day screen, next to Edit job */
+.day-log-btn { margin-left: auto; font-weight: 700; border-color: var(--accent); color: var(--accent); }
+.timeline .log-group { margin: 14px 2px 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
