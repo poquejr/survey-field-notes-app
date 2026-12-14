@@ -382,7 +382,22 @@
       function neighbour(dr, dc) { return tiles.filter(function (u) { return u.r === t.r + dr && u.c === t.c + dc; })[0]; }
       function matchLine(x1, y1, x2, y2, other, vertical) {
         obj.push({ type: "line", x1: r1(x1), y1: r1(y1), x2: r1(x2), y2: r1(y2), dashed: true, width: 1, match: true });
-        var tx = vertical ? x1 + 4 : (x1 + x2) / 2 - 80, ty = vertical ? (y1 + y2) / 2 : y1 - 6;
+        /* v65: slide the label along the match line to the spot with the fewest points (and their labels) nearby */
+        var LW = 150, LH = 14, best = null;
+        var inside = y1 > (tl.y + br.y) / 2 ? -1 : 1;   // horizontal: side 0 = toward the tile inside
+        [[0, 0.5], [0, 0.3], [0, 0.7], [0, 0.15], [0, 0.85], [1, 0.5], [1, 0.3], [1, 0.7], [1, 0.15], [1, 0.85]].forEach(function (c) {
+          var f = c[1], side = c[0], ax, ay, bx, by, bw = LW, bh = LH;
+          if (vertical) { ax = side ? x1 - 4 - LW : x1 + 4; ay = y1 + (y2 - y1) * f; bx = ax; by = ay - LH / 2; }
+          else { ax = x1 + (x2 - x1) * f - LW / 2; ay = ((side === 0) === (inside < 0)) ? y1 - 5 - LH : y1 + 5; bx = ax; by = ay - LH; }
+          var score = 0;
+          obj.forEach(function (q) {
+            if (q.kind !== "shot") return;
+            var px0 = q.x - 8, py0 = q.y - 10, px1 = q.x + 8 + (q.label ? String(q.label).length * 6.5 : 0), py1 = q.y + 10;
+            if (px0 < bx + bw + 3 && px1 > bx - 3 && py0 < by + bh + 3 && py1 > by - 3) score++;
+          });
+          if (!best || score < best.score) best = { score: score, x: ax, y: ay };
+        });
+        var tx = best.x, ty = best.y;
         obj.push({ type: "text", x: r1(tx), y: r1(ty), text: "MATCH LINE - SEE SHEET " + other.no, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, match: true });
       }
       var nb;

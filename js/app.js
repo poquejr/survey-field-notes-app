@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 64;
+  var APP_VERSION = 65;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -505,6 +505,7 @@
     { id: "control", label: "Control" },
     { id: "construction-staking", label: "Construction Staking" },
     { id: "topo", label: "Topo" },
+    { id: "utility", label: "Utility Survey" },
     { id: "leveling", label: "Leveling" },
     { id: "scanning", label: "Scanning" },
     { id: "other", label: "Other" }
