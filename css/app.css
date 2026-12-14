@@ -1024,3 +1024,10 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 .lv-log tr.lv-is td { font-weight: 400; }
 .lv-log tr.lv-note td { padding-top: 0; font-size: 11px; opacity: .75; }
 .lv-closure { font-family: var(--mono); font-weight: 800; font-size: 13px; padding: 8px 4px 2px; border-top: 2px solid var(--ink); margin-top: 4px; }
+
+/* v62 code list importer + App roles */
+.cp-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.cp-table th, .cp-table td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line, #d9d6cc); vertical-align: top; word-break: break-word; }
+.cp-table th { color: var(--muted, #6a6963); font-weight: 650; }
+.cp-mode { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.role-add { margin: -4px 0 6px; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line, #d9d6cc); border-radius: 8px; background: #fffdf6; color: var(--muted, #6a6963); }

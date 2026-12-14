@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 61;
+  var APP_VERSION = 62;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1595,7 +1595,8 @@
     $("ovBody").innerHTML = '<p class="hint">Log one point as entered. Nothing else is filled in. A photo is optional and uses the same stamp as other photos.</p><div class="grid g2">' +
       fieldHtml("mpTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
       fieldHtml("mpPt", "Point number", ev ? ev.pointNo : last, { ph: "Required", list: "ctrlList" }) +
-      fieldHtml("mpCode", "Code / description", f.code || ev && ev.code || f.description || "", { ph: "As entered", span: true }) +
+      fieldHtml("mpCode", "Code / description", f.code || ev && ev.code || f.description || "", { ph: "As entered", span: true, list: "mpCodeList" }) +
+      '<datalist id="mpCodeList">' + codeOptionsHtml() + "</datalist>" +
       fieldHtml("mpNotes", "Notes", ev ? ev.notes : "", { span: true, type: "textarea" }) +
       "</div>" + (ev ? "" : '<p class="mp-range-link"><button type="button" class="link-btn" id="mpRangeLink">Log a point range instead</button></p>');
     $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpSavePhoto">Log and take picture</button><button type="button" class="btn btn-primary" id="mpSave">Log point</button>';
@@ -2738,13 +2739,127 @@
     overlayDirty = false;
     syncBackButton();
   }
+  /* ---- v62: code list importer (Settings) ---- */
+  function codeOptionsHtml() {
+    return currentCodes().map(function (c) { var v = c.code || c.id || ""; return v ? '<option value="' + esc(v) + '">' + esc(c.description || v) + "</option>" : ""; }).join("");
+  }
+  function currentCodes() { return (profile && profile.codebook && Array.isArray(profile.codebook.codes)) ? profile.codebook.codes : []; }
+  function codebookLine() {
+    var n = currentCodes().length, src = profile && profile.codebook && profile.codebook.source;
+    if (!n) return "Codebook: no codes loaded. Import your company\u2019s code list.";
+    return "Codebook: " + n + " code" + (n === 1 ? "" : "s") + (src && src.name ? " (" + (src.merged ? "merged from " : "imported from ") + src.name + (src.date ? ", " + src.date : "") + ")" : "");
+  }
+  function todayLocal() { var d = new Date(), p = function (x) { return (x < 10 ? "0" : "") + x; }; return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); }
+  function rolesCardHtml() {
+    if (!appRoles) loadRoles();
+    var codes = currentCodes();
+    var h = '<div class="card" id="roleCard"><p style="margin:0 0 4px;font-weight:700">App roles</p>' +
+      '<p class="hint">Tell the app which of your codes mean what. One or more codes or words per box, separated by commas, matched as whole words.' +
+      (codes.length ? " Use the list under a box to add one from your codebook." : "") + '</p><div class="grid g2">';
+    ROLE_DEFS.forEach(function (d) {
+      h += '<label class="fld span-row"><span>' + esc(d.label) + ' <small style="text-transform:none;letter-spacing:0;color:var(--muted)">(' + esc(d.use) + (d.note ? ", " + esc(d.note) : "") + ')</small></span>' +
+        '<input type="text" data-role="' + d.id + '" value="' + esc(appRoles[d.id]) + '" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>';
+      if (codes.length) {
+        h += '<select class="role-add span-row" data-roleadd="' + d.id + '" aria-label="Add a code to ' + esc(d.label) + '"><option value="">Add from codebook\u2026</option>' +
+          codes.slice(0, 1500).map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.code + (c.description ? " \u2014 " + c.description : "")) + "</option>"; }).join("") + "</select>";
+      }
+    });
+    h += '</div><button type="button" class="link-btn" id="roleReset"' + (rolesAreDefault(appRoles) ? " disabled" : "") + '>Reset to defaults</button></div>';
+    return h;
+  }
+  function bindCodebookUi() {
+    $("setCodesImport").onclick = function () { $("codeListInput").click(); };
+    $("setCodesTpl").onclick = function () { FNPlatform.saveBlob(new Blob([FNCodeList.templateCsv()], { type: "text/csv" }), "code-list-template.csv"); };
+    $("setCodesCsv").onclick = function () { FNPlatform.saveBlob(new Blob([FNCodeList.toCsv(currentCodes())], { type: "text/csv" }), "code-list.csv"); };
+    $("setCodesClear").onclick = function () {
+      if (!confirm("Clear all " + currentCodes().length + " codes from this device? Your App roles stay as they are.")) return;
+      var np = JSON.parse(JSON.stringify(profile));
+      np.codebook = Object.assign({}, np.codebook || {}, { codes: [] }); delete np.codebook.source;
+      setProfile(np).then(function () { toast("Codes cleared"); openSettings(); });
+    };
+    var card = $("roleCard");
+    function saveFromBoxes() {
+      var next = {};
+      card.querySelectorAll("[data-role]").forEach(function (i) { next[i.getAttribute("data-role")] = i.value; });
+      saveRoles(next);
+      overlayDirty = false;
+      var rr = $("roleReset"); if (rr) rr.disabled = rolesAreDefault(appRoles);
+    }
+    card.querySelectorAll("[data-role]").forEach(function (inp) {
+      inp.addEventListener("change", function () { saveFromBoxes(); inp.value = appRoles[inp.getAttribute("data-role")]; });
+    });
+    card.querySelectorAll("[data-roleadd]").forEach(function (sel) {
+      sel.addEventListener("change", function () {
+        var v = sel.value; if (!v) return;
+        var inp = card.querySelector('[data-role="' + sel.getAttribute("data-roleadd") + '"]');
+        inp.value = roleWords((inp.value ? inp.value + ", " : "") + v).join(", ");
+        sel.value = "";
+        saveFromBoxes();
+      });
+    });
+    $("roleReset").onclick = function () { resetRoles(); openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
+  }
+  function importCodeFile(file) {
+    FNCodeList.readFile(file).then(showCodePreview).catch(function (e) { toast((e && e.message) || "Could not read that file"); });
+  }
+  function showCodePreview(res) {
+    $("ovTitle").textContent = "Import code list";
+    $("ovStep").textContent = "";
+    var isTable = res.kind === "table", map = isTable ? Object.assign({}, res.map) : null, mode = "replace";
+    var hadCodes = currentCodes().length > 0;
+    function colOpts(sel, none) {
+      var o = none ? '<option value="-1"' + (sel < 0 ? " selected" : "") + ">" + none + "</option>" : "";
+      for (var i = 0; i < res.cols; i++) {
+        var nm = res.header && res.header[i] ? res.header[i] : "Column " + (i + 1);
+        var sample = res.rows[0] && res.rows[0][i] ? " (e.g. " + String(res.rows[0][i]).trim().slice(0, 18) + ")" : "";
+        o += '<option value="' + i + '"' + (sel === i ? " selected" : "") + ">" + esc(nm + sample) + "</option>";
+      }
+      return o;
+    }
+    function render() {
+      var ents = isTable ? FNCodeList.tableEntries(res, map) : res.entries;
+      var blanks = isTable ? res.rows.length - ents.length : 0;
+      var out = FNCodeList.combine(currentCodes(), ents, mode);
+      var uniq = FNCodeList.dedupe(ents);
+      var first = uniq.list.slice(0, 10);
+      var h = '<p class="hint" id="cpFound"><b>' + uniq.list.length + ' code' + (uniq.list.length === 1 ? "" : "s") + ' found</b> in ' + esc(res.name) + (res.format ? " (" + esc(res.format) + ")" : "") +
+        (uniq.dupes ? " \u00b7 " + uniq.dupes + " duplicate" + (uniq.dupes === 1 ? "" : "s") + " combined" : "") + (blanks ? " \u00b7 " + blanks + " blank row" + (blanks === 1 ? "" : "s") + " skipped" : "") + ".</p>";
+      if (isTable) {
+        h += '<div class="grid g2"><label class="fld"><span>Code column</span><select id="cpColCode">' + colOpts(map.code) + '</select></label>' +
+          '<label class="fld"><span>Description column</span><select id="cpColDesc">' + colOpts(map.desc, "(none)") + '</select></label>' +
+          '<label class="fld"><span>Type column (optional)</span><select id="cpColType">' + colOpts(map.type, "(none)") + '</select></label></div>';
+      }
+      h += '<table class="cp-table" id="cpTable"><thead><tr><th>Code</th><th>Description</th></tr></thead><tbody>' +
+        (first.length ? first.map(function (e) { return "<tr><td>" + esc(e.code) + "</td><td>" + esc(e.description + (e.type ? (e.description ? " \u00b7 " : "") + e.type : "")) + "</td></tr>"; }).join("") :
+          '<tr><td colspan="2">No codes found. Check the column choice, or the file.</td></tr>') + "</tbody></table>" +
+        (uniq.list.length > 10 ? '<p class="hint">First 10 of ' + uniq.list.length + ".</p>" : "");
+      h += '<div class="cp-mode" role="radiogroup"><label class="chk"><input type="radio" name="cpMode" value="replace"' + (mode === "replace" ? " checked" : "") + '> Replace' + (hadCodes ? " the current " + currentCodes().length + " codes" : "") + '</label>' +
+        '<label class="chk"><input type="radio" name="cpMode" value="merge"' + (mode === "merge" ? " checked" : "") + '> Merge with the current list</label></div>';
+      if (mode === "merge") h += '<p class="hint" id="cpMergeNote">Adds ' + out.added + ", updates " + out.updated + " description" + (out.updated === 1 ? "" : "s") + ". The list becomes " + out.list.length + " codes.</p>";
+      $("ovBody").innerHTML = h;
+      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="cpSave"' + (uniq.list.length ? "" : " disabled") + '>Save ' + (mode === "merge" ? out.list.length : uniq.list.length) + ' codes</button><button type="button" class="btn" id="cpCancel">Cancel</button>';
+      ["cpColCode:code", "cpColDesc:desc", "cpColType:type"].forEach(function (p) {
+        var el = $(p.split(":")[0]); if (!el) return;
+        el.onchange = function () { map[p.split(":")[1]] = Number(el.value); render(); };
+      });
+      $("ovBody").querySelectorAll('input[name="cpMode"]').forEach(function (r) { r.onchange = function () { mode = r.value; render(); }; });
+      $("cpCancel").onclick = function () { openSettings(); };
+      $("cpSave").onclick = function () {
+        var np = JSON.parse(JSON.stringify(profile));
+        np.codebook = Object.assign({}, np.codebook || {}, { codes: out.list, source: { name: res.name, date: todayLocal(), merged: mode === "merge" && hadCodes } });
+        setProfile(np).then(function () { toast(out.list.length + " codes saved on this device"); openSettings(); });
+      };
+      overlayDirty = false;
+    }
+    render();
+  }
   function openSettings() {
     $("ovTitle").textContent = "Company profile";
     $("ovStep").textContent = "";
     var opts = bundled.map(function (b) {
       return '<option value="' + esc(b.id) + '"' + ((profile && profile.id === b.id) ? " selected" : "") + ">" + esc(b.label || b.id) + "</option>";
     }).join("");
-    var codesN = (profile && profile.codebook && profile.codebook.codes) ? profile.codebook.codes.length : 0;
+    var codesN = currentCodes().length;
     $("ovBody").innerHTML =
       '<p class="hint">The app is generic. Load a company profile for codebook, tolerances, watermark, and export mapping.</p>' +
       '<div class="card"><div class="grid g2">' +
@@ -2752,16 +2867,25 @@
       '<label class="fld span-row"><span>Bundled profiles</span><select id="setBundled">' + opts + "</select></label></div>" +
       (profile && profile.logoDataUrl ? '<p style="margin-top:8px"><img alt="Company logo" src="' + esc(profile.logoDataUrl) + '" style="max-height:48px"></p>' : "") +
       '<div class="actions"><button type="button" class="btn" id="setLogo">Upload logo</button><button type="button" class="btn" id="setLogoClear">Clear logo</button></div>' +
-      '<p class="hint" style="margin-top:10px">Codebook codes: ' + codesN + " (none are invented by the app).</p></div>" +
+      '<p class="hint" style="margin-top:10px" id="setCodeLine">' + esc(codebookLine()) + "</p>" +
+      '<div class="actions"><button type="button" class="btn" id="setCodesImport">Import code list</button><button type="button" class="btn" id="setCodesTpl">Download template</button>' +
+      '<button type="button" class="btn" id="setCodesCsv"' + (codesN ? "" : " disabled") + '>Export CSV</button><button type="button" class="btn" id="setCodesClear"' + (codesN ? "" : " disabled") + '>Clear codes</button></div>' +
+      '<p class="hint">Your company supplies its own codes; the app ships none. Import CSV or TXT (comma, tab or semicolon, with or without a header), Excel .xlsx, a Trimble feature library .fxl, or app JSON.</p></div>' +
+      rolesCardHtml() +
       '<div class="actions"><button type="button" class="btn btn-primary" id="setLoad">Load bundled</button>' +
       '<button type="button" class="btn" id="setImport">Import JSON</button><button type="button" class="btn" id="setExport">Export JSON</button></div>';
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="setSave">Save name / logo</button>';
     $("overlay").classList.remove("hidden");
     $("setLoad").onclick = function () {
-      fetchPreset($("setBundled").value).then(setProfile).then(function () { toast("Loaded profile"); openSettings(); })
+      fetchPreset($("setBundled").value).then(function (p) {
+        var cb = profile && profile.codebook, keep = cb && cb.codes && cb.codes.length && !(p.codebook && p.codebook.codes && p.codebook.codes.length);
+        if (keep) { p = JSON.parse(JSON.stringify(p)); p.codebook = Object.assign({}, p.codebook, { codes: cb.codes, source: cb.source }); }
+        return setProfile(p).then(function () { return keep; });
+      }).then(function (kept) { toast(kept ? "Loaded profile. Your imported codes were kept." : "Loaded profile"); openSettings(); })
         .catch(function () { toast("Could not load that profile"); });
     };
     $("setImport").onclick = function () { $("profileInput").click(); };
+    bindCodebookUi();
     $("setExport").onclick = function () {
       FNPlatform.saveBlob(new Blob([JSON.stringify(profile, null, 2)], { type: "application/json" }), (profile.id || "company-profile") + ".json");
     };
@@ -9977,24 +10101,88 @@
     });
     return { points: order.map(function (k) { return byName[k]; }), unitsUnknown: unitsUnknown, unitsKnown: !!f2m };
   }
-  /* v56: the four Pole Sketch code lists (existing / new pole, existing / new anchor). Saved on this device, reset to the built-in defaults on request. */
-  var POLE_CODES_KEY = "fn.poleSketchCodes";
-  var POLE_CODE_FIELDS = [["exPole", "Existing pole"], ["newPole", "New pole"], ["exAnchor", "Existing anchor"], ["newAnchor", "New anchor"]];
-  function loadPoleCodes() {
-    var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(POLE_CODES_KEY) || "null"); } catch (e) { saved = null; }
-    FNPoleSketch.setCodes(saved && typeof saved === "object" ? saved : FNPoleSketch.DEFAULT_CODES);
+  /* v62: App roles. One saved set of codes / keywords that tell the app what a code means (existing pole, new pole, ...). Saved on this device (fn.appRoles).
+     Pole Sketch and the Field Book read it. Add a role later by adding one row to ROLE_DEFS (for example for the Control Sketch). */
+  var ROLES_KEY = "fn.appRoles";
+  var OLD_POLE_CODES_KEY = "fn.poleSketchCodes";
+  var ROLE_DEFS = [
+    { id: "exPole", label: "Existing pole", use: "Pole Sketch" },
+    { id: "newPole", label: "New pole", use: "Pole Sketch" },
+    { id: "exAnchor", label: "Existing anchor", use: "Pole Sketch" },
+    { id: "newAnchor", label: "New anchor", use: "Pole Sketch" },
+    { id: "chkShot", label: "Check shot", use: "Field Book", note: "the code starts with one of these", def: "CHK" }
+  ];
+  var appRoles = null;
+  function roleDefault(id) {
+    var d = ROLE_DEFS.filter(function (r) { return r.id === id; })[0];
+    if (d && d.def != null) return d.def;
+    return (window.FNPoleSketch && FNPoleSketch.DEFAULT_CODES && FNPoleSketch.DEFAULT_CODES[id]) || "";
   }
-  function savePoleCodes(codes) {
+  function roleWords(str) {
+    var seen = {}, out = [];
+    String(str == null ? "" : str).split(/[,;\n]/).forEach(function (w) {
+      w = w.replace(/\s+/g, " ").trim();
+      if (!w || seen[w.toUpperCase()]) return;
+      seen[w.toUpperCase()] = 1; out.push(w);
+    });
+    return out;
+  }
+  function rolesAreDefault(r) {
+    return ROLE_DEFS.every(function (d) { return roleWords(r[d.id]).join(", ").toUpperCase() === roleWords(roleDefault(d.id)).join(", ").toUpperCase(); });
+  }
+  function applyRoles() { if (window.FNPoleSketch) FNPoleSketch.setCodes(appRoles); }
+  function loadRoles() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(ROLES_KEY) || "null"); } catch (e) { saved = null; }
+    if (!saved || typeof saved !== "object") {
+      saved = null;
+      try {
+        /* one-time move of the v56-v61 Pole Sketch codes into App roles */
+        var old = JSON.parse(localStorage.getItem(OLD_POLE_CODES_KEY) || "null");
+        if (old && typeof old === "object") {
+          saved = {};
+          ["exPole", "newPole", "exAnchor", "newAnchor"].forEach(function (k) { if (typeof old[k] === "string") saved[k] = old[k]; });
+          localStorage.setItem(ROLES_KEY, JSON.stringify(saved));
+        }
+      } catch (e) { /* storage unavailable: defaults apply */ }
+    }
+    try { localStorage.removeItem(OLD_POLE_CODES_KEY); } catch (e) {}
+    appRoles = {};
+    ROLE_DEFS.forEach(function (d) {
+      appRoles[d.id] = (saved && typeof saved[d.id] === "string") ? roleWords(saved[d.id]).join(", ") : roleDefault(d.id);
+    });
+    applyRoles();
+    return appRoles;
+  }
+  function saveRoles(next) {
+    if (!appRoles) loadRoles();
+    ROLE_DEFS.forEach(function (d) { if (next && typeof next[d.id] === "string") appRoles[d.id] = roleWords(next[d.id]).join(", "); });
     try {
-      if (!codes || FNPoleSketch.codesAreDefault(codes)) localStorage.removeItem(POLE_CODES_KEY);
-      else localStorage.setItem(POLE_CODES_KEY, JSON.stringify(codes));
-    } catch (e) { /* storage unavailable: the codes still apply to this dialog */ }
+      if (rolesAreDefault(appRoles)) localStorage.removeItem(ROLES_KEY);
+      else localStorage.setItem(ROLES_KEY, JSON.stringify(appRoles));
+    } catch (e) { /* storage unavailable: the roles still apply until the app closes */ }
+    applyRoles();
+  }
+  function resetRoles(ids) {
+    var next = {};
+    ROLE_DEFS.forEach(function (d) { if (!ids || ids.indexOf(d.id) >= 0) next[d.id] = roleDefault(d.id); });
+    saveRoles(next);
+  }
+  function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/ /g, "\\s+"); }
+  /* a point log whose code starts with a Check shot role word (CHK by default): -> { rest } or null */
+  function chkMatch(code) {
+    code = fbTxt(code);
+    if (!code) return null;
+    if (!appRoles) loadRoles();
+    var w = roleWords(appRoles.chkShot);
+    if (!w.length) return null;
+    var m = new RegExp("^(?:" + w.map(reEsc).join("|") + ")(?![A-Za-z0-9_])[\\s\\/:\\-]*", "i").exec(code);
+    return m ? { rest: code.slice(m[0].length) } : null;
   }
   function openPoleSketch() {
     if (!activeDayId) { toast("Open a day first"); return; }
     if (!window.FNPoleSketch) { toast("Pole Sketch is not available"); return; }
-    loadPoleCodes();
+    loadRoles();
     var day = poleSketchDayPoints();
     var zoneRaw = (state.header && state.header.crsZone) || "";
     var zone = zoneRaw && zoneRaw !== "GEOGRAPHIC" ? ((FNCrs.resolveZoneId && FNCrs.resolveZoneId(zoneRaw)) || zoneRaw) : "";
@@ -10007,8 +10195,8 @@
         ? "Codes: defaults (ECPP / POLE, ECGY, NEW / PROPOSED)"
         : "Codes: pole " + (cd.exPole || "\u2014") + " / " + (cd.newPole || "\u2014") + " \u00b7 anchor " + (cd.exAnchor || "\u2014") + " / " + (cd.newAnchor || "\u2014");
       var h = '<details id="psCodes" class="ps-codes"' + (codesOpen ? " open" : "") + '><summary>' + esc(summary) + '</summary>' +
-        '<p class="hint" style="margin:6px 0">One or more codes or words per box, separated by commas. Whole words only. In the New boxes, NEW / PROPOSED / PROP mark a pole or anchor as new; any other word there is a code that is itself new.</p>';
-      POLE_CODE_FIELDS.forEach(function (f) {
+        '<p class="hint" style="margin:6px 0">These are your App roles, the same ones as in Settings, so there is one place for them. One or more codes or words per box, separated by commas. Whole words only. In the New boxes, NEW / PROPOSED / PROP mark a pole or anchor as new; any other word there is a code that is itself new. <button type="button" class="link-btn" id="psRolesLink" style="min-height:0;padding:0">Edit in Settings</button></p>';
+      ROLE_DEFS.filter(function (d) { return d.use === "Pole Sketch"; }).map(function (d) { return [d.id, d.label]; }).forEach(function (f) {
         h += '<label class="fld span-row"><span>' + f[1] + '</span><input type="text" data-pscode="' + f[0] + '" value="' + esc(cd[f[0]]) + '" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>';
       });
       h += '<button type="button" class="link-btn" id="psCodesReset"' + (FNPoleSketch.codesAreDefault() ? " disabled" : "") + '>Reset to defaults</button></details>';
@@ -10045,16 +10233,16 @@
         inp.addEventListener("change", function () {
           var next = {};
           $("ovBody").querySelectorAll("[data-pscode]").forEach(function (i2) { next[i2.getAttribute("data-pscode")] = i2.value; });
-          FNPoleSketch.setCodes(next);
-          savePoleCodes(FNPoleSketch.getCodes());
+          saveRoles(next);
           codesOpen = true;
           render();
         });
       });
+      var rl = $("psRolesLink");
+      if (rl) rl.addEventListener("click", function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); });
       var rs = $("psCodesReset");
       if (rs) rs.addEventListener("click", function () {
-        FNPoleSketch.setCodes(FNPoleSketch.DEFAULT_CODES);
-        savePoleCodes(null);
+        resetRoles(["exPole", "newPole", "exAnchor", "newAnchor"]);
         codesOpen = true;
         render();
       });
@@ -10312,6 +10500,7 @@
     $("pointsInput").addEventListener("change", function () { if (this.files[0]) importTextFile("points", this.files[0]); this.value = ""; });
     $("refInput").addEventListener("change", function () { if (this.files[0]) importReference(this.files[0]); this.value = ""; });
     $("jxlInput").addEventListener("change", function () { if (this.files[0]) importJxlFile(this.files[0]); this.value = ""; });
+    $("codeListInput").addEventListener("change", function () { if (this.files[0]) importCodeFile(this.files[0]); this.value = ""; });
     $("profileInput").addEventListener("change", function () { if (this.files[0]) importProfileFile(this.files[0]); this.value = ""; });
     $("logoInput").addEventListener("change", function () {
       var file = this.files[0]; this.value = "";
@@ -11042,10 +11231,8 @@
       var bch = ev.check || {};
       return fbTxt(bch.pt || f.bsPt || f.pt || ev.pointNo);
     }
-    if (isPointLogEntry(ev) && /^chk\b/i.test(fbTxt(f.code || ev.code))) {
-      var code = fbTxt(f.code || ev.code);
-      return fbTxt(code.replace(/^chk\b[\s\/:\-]*/i, "")) || fbTxt(f.description);
-    }
+    var chm = isPointLogEntry(ev) ? chkMatch(f.code || ev.code) : null;
+    if (chm) return fbTxt(chm.rest) || fbTxt(f.description);
     return "";
   }
   /* v60: the calibration (site / localization points and their check points) and the check shots on a calibration point
@@ -11179,9 +11366,9 @@
         if (ntr.length) items.push({ kind: "block", rows: ntr });
         return;
       }
-      if (isPointLogEntry(ev) && /^chk\b/i.test(fbTxt((ev.fields && ev.fields.code) || ev.code))) {
-        var chkCode = fbTxt((ev.fields && ev.fields.code) || ev.code);
-        var chkTarget = fbTxt(chkCode.replace(/^chk\b[\s\/:\-]*/i, "")) || fbTxt(ev.fields && ev.fields.description);
+      var chkHit = isPointLogEntry(ev) ? chkMatch((ev.fields && ev.fields.code) || ev.code) : null;
+      if (chkHit) {
+        var chkTarget = fbTxt(chkHit.rest) || fbTxt(ev.fields && ev.fields.description);
         var chkNotes = stripImportMarker(ev.notes || "");
         if (ev.importedFrom) {
           /* imported points: description is code + Description1 as recorded; drop controller method words */
@@ -12142,6 +12329,7 @@
     else el.textContent = "Install as an app from the browser menu when prompted, or use it in the browser. Serve over http(s) so offline works.";
   }
   function loadProfile() {
+    loadRoles();
     return FNIdb.kvGet(PROFILE_KEY).then(function (saved) {
       if (saved && validateProfile(saved)) { profile = saved; return profile; }
       var id = (config && config.defaultProfile) || "generic-default";
@@ -12169,6 +12357,7 @@
     if (/[?&]test=1(?:&|$)/.test(location.search)) {
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
+        openSettings: openSettings,
         openDay: openDay,
         editEventById: function (id) { var ev = (state.events || []).filter(function (e) { return e.id === id; })[0]; if (ev) editEvent(ev); return !!ev; },
         backupNow: function () { forceBackupNext = true; return saveNow(); },
