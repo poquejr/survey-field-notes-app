@@ -509,11 +509,7 @@
       obj.push(g);
     });
     /* north arrow (plain editable lines and a letter) */
-    var nx = sh.page.w - 48, ny = 76;
-    obj.push({ type: "line", x1: nx, y1: ny, x2: nx, y2: ny - 34, dashed: false, width: 1.3 });
-    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx - 6, y2: ny - 24, dashed: false, width: 1.3 });
-    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx + 6, y2: ny - 24, dashed: false, width: 1.3 });
-    obj.push({ type: "text", x: nx - 4, y: ny - 40, text: "N", fontSize: 22 });
+    if (global.FNSketchGen && FNSketchGen.northArrow) obj.push(FNSketchGen.northArrow(sh.page));
     /* title and the break notes */
     obj.push({ type: "text", x: 24, y: 40, text: "Pole Sketch " + (sh.index + 1) + " of " + sh.total, fontSize: 26 });
     function beyond(from, prev) {

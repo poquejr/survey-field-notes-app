@@ -110,6 +110,8 @@
           targets[id] = {
             targetHeight: text(node, "TargetHeight"),
             rawTargetHeight: text(node, "RawTargetHeight"),
+            /* v67: how the target height was measured (TrueHeight, BottomNotch ...) */
+            measureMethod: (function () { var rh = first(node, "RawTargetHeight"); return rh ? text(rh, "MeasurementMethod") : ""; })(),
             prismType: text(node, "PrismType"),
             prismConstant: text(node, "PrismConstant")
           };
@@ -220,6 +222,12 @@
           /* v51: target (rod) height used for this observation, and stored backsight / stakeout deltas as recorded */
           var tgt = targets[text(node, "TargetID")];
           if (tgt && tgt.targetHeight) pt.targetHeight = tgt.targetHeight;
+          if (tgt) { pt.targetMethod = tgt.measureMethod || ""; pt.targetRef = text(node, "TargetID"); }
+          /* v67: GNSS rover antenna height for this point, when the point references an AntennaRecord */
+          var antId = text(node, "AntennaID");
+          var pant = antId ? antennas[antId] : null;
+          if (!pant) { var gps = first(node, "GPS"); if (gps && text(gps, "AntennaID")) pant = antennas[text(gps, "AntennaID")]; }
+          if (pant && pant.measuredHeight !== "" && pant.measuredHeight != null) { pt.antennaHeight = pant.measuredHeight; pt.antennaMethod = pant.measurementType || ""; }
           var polar = first(node, "ObservationPolarDeltas");
           if (polar) {
             pt.polarHD = text(polar, "HorizontalDistance");

@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 66;
+  var APP_VERSION = 67;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -204,7 +204,7 @@
   }
   function emptyJsa() { return { task: "", location: "", comments: "", hospitalId: "", hospitalOther: "", hazards: {}, ppe: {}, ppeCustom: {}, signers: [] }; }
   function emptyState() {
-    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], suppressedSetups: [], condenseNotes: false, references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
+    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], suppressedSetups: [], condenseNotes: false, rangeLabels: {}, references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
   }
   function emptyCheck() {
     return { pt: "", hdObs: "", hdRec: "", elevObs: "", elevRec: "", nObs: "", nRec: "", eObs: "", eRec: "", tol: "" };
@@ -1411,6 +1411,7 @@
     $("n_coordSys").onchange = function () { $("nCrsOtherWrap").style.display = this.value === "Other" ? "" : "none"; };
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="nSave">Save setup</button>';
     if (existing && !existing.__quick) addDeleteSetupButton(ev);
+    addRodHeightButton(ev);
     $("nSave").onclick = function () {
       ev.type = "network_rtk";
       ev.time = $("nTime").value;
@@ -1569,6 +1570,7 @@
   var DAY_MENU = [
     ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
     ["dmNote", "Note", function () { openEventEditor({ type: "note" }); }],
+    ["dmRodH", "Add rod height", function () { openRodHeight(null); }],
     ["dmSketches", "Sketches", function () { openSketchesPicker(); }],
     ["dmPhotoReport", "Photo Report", function () { openPhotoReport("collect"); }],
     ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
@@ -1590,7 +1592,7 @@
     $("ovFoot").innerHTML = "";
     DAY_MENU.forEach(function (d) {
       $(d[0]).onclick = function () {
-        var overlayTarget = d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNote" || d[0] === "dmSketches";
+        var overlayTarget = d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNote" || d[0] === "dmSketches" || d[0] === "dmRodH";
         if (overlayTarget) { fromPicker(openDayMenu, d[2]); return; }
         closeOverlay({ noReturn: true });
         d[2]();
@@ -2020,6 +2022,7 @@
 
   function eventDetails(ev) {
     if (!ev) return "";
+    if (ev.type === "rod_height") { var rf = ev.fields || {}; return rodHeightLineText(rf.rodKind || "rod", rf.height || "", rf.measuredTo || ""); }
     if (ev.type === "gnss_base") return gnssSummary(ev) || "";
     if (ev.type === "network_rtk") return networkSummary(ev) || "";
     if (ev.type === "ts_setup") return tsSummary(ev) || "";
@@ -3121,6 +3124,7 @@
     if (type === "stake_point") return "Stake point";
     if (type === "stakeout") return "Stakeout";
     if (type === "point_range") return "Point range";
+    if (type === "rod_height") return "Rod / prism height";
     if (type === "calibration") return "Calibration";
     return type || "Event";
   }
@@ -3239,6 +3243,7 @@
     else if (ev.type === "stake_point") openStake(ev);
     else if (ev.type === "stakeout") openStakeout(ev);
     else if (ev.type === "point_range") openPointRange(ev);
+    else if (ev.type === "rod_height") openRodHeight(ev);
     else if (ev.type === "point_log" && !ev.importedFrom && !(ev.fields && ev.fields.sessionId)) openMeasurePoint(ev);
     else openEventEditor(ev);
   }
@@ -3247,6 +3252,47 @@
     if (!ev) return;
     onBackButton();
     setTimeout(function () { editEvent(ev); }, 180);
+  }
+
+  /* local date-time without zone, like the controller timestamps in a JXL (sorting uses the ts date) */
+  function localStamp() {
+    var d = new Date(), z = function (n) { return String(n).padStart(2, "0"); };
+    return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()) + "T" + z(d.getHours()) + ":" + z(d.getMinutes()) + ":" + z(d.getSeconds());
+  }
+  /* v67: manual rod / prism height entry (Day menu, setup screens). Height is entered in US survey feet like other lengths. */
+  function openRodHeight(existing, afterSetup) {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    var isNew = !existing || !existing.id;
+    var ev = existing && existing.id ? existing : { id: uid(), type: "rod_height", time: nowTime(), ts: localStamp(), pointNo: "", notes: "", fields: {} };
+    var f = ev.fields || {};
+    var kind = f.rodKind || (afterSetup && afterSetup.type === "ts_setup" ? "prism" : "rod");
+    if (isNew && !f.rodKind) {
+      var setups = (state.events || []).filter(function (e) { return e.type === "ts_setup" || e.type === "gnss_base" || e.type === "network_rtk"; })
+        .sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
+      if (setups.length && setups[setups.length - 1].type === "ts_setup") kind = "prism";
+    }
+    var hVal = f.height || "";
+    openOverlay("Rod / prism height", isNew ? "New entry" : "Edit");
+    $("ovBody").innerHTML = '<div class="grid g2">' +
+      '<label class="fld"><span>Time</span><input id="rhTime" type="time" value="' + esc(ev.time || nowTime()) + '"></label>' +
+      '<label class="fld"><span>For</span><select id="rhKind"><option value="rod"' + (kind === "rod" ? " selected" : "") + '>Rod (GNSS rover)</option><option value="prism"' + (kind === "prism" ? " selected" : "") + '>Prism (total station)</option></select></label>' +
+      fieldHtml("rhH", "Height (US ft)", hVal, { ph: "e.g. 6.562", len: true }) +
+      '<label class="fld span-row"><span>Measured to</span><input id="rhTo" type="text" value="' + esc(f.measuredTo || "") + '" autocomplete="off" placeholder="e.g. bottom of quick release"></label>' +
+      '<div class="span-row" id="rhChips" style="display:flex;flex-wrap:wrap;gap:6px">' + ROD_MEASURED_TO.map(function (m) { return '<button type="button" class="btn btn-sm" data-rh="' + esc(m) + '">' + esc(m) + '</button>'; }).join("") + '</div>' +
+      '</div><p class="hint">The height line prints in the Field Book from this entry\'s time until the height changes again.</p>';
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="rhSave">Save</button>';
+    Array.prototype.forEach.call(document.querySelectorAll("#rhChips [data-rh]"), function (b) { b.onclick = function () { $("rhTo").value = b.getAttribute("data-rh"); }; });
+    $("rhSave").onclick = function () {
+      var hv = String(($("rhH") && $("rhH").value) || "").trim();
+      if (!hv || !isFinite(parseFloat(hv))) { toast("Enter the height"); return; }
+      var t = $("rhTime").value || ev.time;
+      if (t !== ev.time && ev.ts) ev.ts = String(ev.ts).slice(0, 11) + t + String(ev.ts).slice(16);
+      ev.time = t;
+      ev.type = "rod_height";
+      ev.fields = Object.assign({}, ev.fields, { height: hv, measuredTo: String($("rhTo").value || "").trim(), rodKind: $("rhKind").value });
+      upsertEvent(ev);
+      closeOverlay();
+    };
   }
   function openEventEditor(ev) {
     ev = ev || {};
@@ -3370,6 +3416,11 @@
     }
     return '<label class="fld' + (opts.span ? " span-row" : "") + '"><span>' + esc(label) + "</span>" + control + list + "</label>";
   }
+  function addRodHeightButton(setup) {
+    if (!setup || setup.__quick || !$("ovFoot")) return;
+    $("ovFoot").insertAdjacentHTML("afterbegin", '<button type="button" class="btn" id="suRodH">Add rod height</button>');
+    $("suRodH").onclick = function () { fromPicker(function () { editEvent(setup); }, function () { openRodHeight(null, setup); }); };
+  }
   function openGnss(existing) {
     var ev = existing || { id: uid(), type: "gnss_base", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     var f = ev.fields || {};
@@ -3385,6 +3436,7 @@
       "</div>";
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="gSave">Save setup</button>';
     if (existing && !existing.__quick) addDeleteSetupButton(ev);
+    addRodHeightButton(ev);
     bindAntennaReceiver();
     $("gSave").onclick = function () {
       ev.time = $("gTime").value;
@@ -3505,6 +3557,7 @@
       fieldHtml("tNotes", "Notes", ev.notes, { span: true, type: "textarea" });
     $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="tSave">Save setup</button>';
     if (existing && !existing.__quick) addDeleteSetupButton(ev);
+    addRodHeightButton(ev);
     $("tSave").onclick = function () {
       ev.pointNo = $("tOcc").value;
       ev.notes = $("tNotes").value;
@@ -5127,10 +5180,15 @@
       ev.fields.classification = f.classification || "";
       ev.fields.code = f.code || "";
       ev.fields.desc = f.desc || "";
+      if (f.targetHeight != null && String(f.targetHeight) !== "") { ev.fields.rodH = jxlMetres(f.targetHeight); ev.fields.rodMethod = jxlWords(f.targetMethod); ev.fields.rodKind = "prism"; }
+      else if (f.antennaHeight != null && String(f.antennaHeight) !== "") { ev.fields.rodH = jxlMetres(f.antennaHeight); ev.fields.rodMethod = jxlWords(f.antennaMethod); ev.fields.rodKind = "rod"; }
       ev.notes = f.notes || "";
     } else if (ev.type === "point_log") {
       ev.pointNo = f.pt || f.name || f.Name || "";
       ev.fields = { code: f.code || "", desc: f.desc || "", classification: f.classification || "", n: f.n || "", e: f.e || "", z: f.z || "", method: f.method || f.surveyMethod || "" };
+      /* v67: rod / prism height recorded for this shot (JXL TargetRecord via TargetID, or rover AntennaRecord via AntennaID) */
+      if (f.targetHeight != null && String(f.targetHeight) !== "") { ev.fields.rodH = jxlMetres(f.targetHeight); ev.fields.rodMethod = jxlWords(f.targetMethod); ev.fields.rodKind = "prism"; }
+      else if (f.antennaHeight != null && String(f.antennaHeight) !== "") { ev.fields.rodH = jxlMetres(f.antennaHeight); ev.fields.rodMethod = jxlWords(f.antennaMethod); ev.fields.rodKind = "rod"; }
       ev.lat = f.lat || ""; ev.lon = f.lon || "";
       /* v51: code / description as recorded only (no controller method words) */
       ev.notes = "";
@@ -6692,6 +6750,9 @@
     (state.events || []).forEach(function (ev) {
       var details = "";
       details = eventDetails(ev);
+      /* v67: imported rod / prism height recorded for this shot */
+      var rh = rodShotHeight(ev);
+      if (rh) details = [details, (rh.kind === "prism" ? "Prism height = " : "Rod height = ") + dispLen(rh.h, { label: true }) + (rodMeasuredTo(rh.m) ? " (" + rodMeasuredTo(rh.m) + ")" : "")].filter(Boolean).join("; ");
       rows.push([ev.time || "", ev.type || "", eventPoint(ev), ev.notes || "", ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : "", typ]);
     });
     return toCsv(rows);
@@ -7718,6 +7779,11 @@
     if (!pt && !pole && !loc && obj.label) pt = String(obj.label).trim();
     var lines = [];
     /* v64: generated sketch points are labelled "number code" (first code word), no "Pt" */
+    if (pt && obj.gen && obj.ctrlCallout && Array.isArray(obj.callNums)) {
+      lines.push(obj.callNums.join(" / "));
+      if (!obj._numOnly) (obj.callDescs || []).forEach(function (d, i) { if (d) lines.push(obj.callNums.length > 1 ? obj.callNums[i] + "  " + d : d); });
+      return lines;
+    }
     if (pt && obj.gen) lines.push(pt + (obj.code && !obj._numOnly ? " " + obj.code : ""));
     else if (pt) lines.push("Pt " + pt + (!isPoleSymbol(obj) && obj.code ? " " + obj.code : ""));
     if (pole) lines.push("Pole " + pole);
@@ -7850,6 +7916,9 @@
         }
       } else if (o.type === "circle") {
         out.push({ kind: "ring", x: o.x, y: o.y, r: o.r || 0, w: o.width || 1.3 });
+      } else if (o.type === "northArrow") {
+        var ns = o.size || 60;
+        out.push({ kind: "box", x: o.x - ns * 0.25, y: o.y - ns * 0.36, w: ns * 0.5, h: ns * (o.nts ? 1.4 : 1.08) });
       } else if (o.type === "image") {
         out.push({ kind: "box", x: o.x, y: o.y, w: o.w, h: o.h + 18 });
       } else if (o.type === "symbol") {
@@ -7944,7 +8013,8 @@
         scale: 1,
         pinned: true
       };
-      pinned.leader = annotationNeedsLeader(anc, pinned);
+      pinned.leader = obj.sbLabel ? false : annotationNeedsLeader(anc, pinned);
+      if (obj.sbLabel === "c") pinned.x = anc.x - measP.w / 2;
       return pinned;
     }
     var scales = [1, 0.9, 0.8, 0.7, 0.6];
@@ -8155,6 +8225,37 @@
       return new Promise(function (res) { var done = function () { res(); }; im.addEventListener("load", done); im.addEventListener("error", done); setTimeout(done, 3000); });
     }));
   }
+  /* v67: classic split north arrow (vector). obj: tip at (x, y), size = total height incl. the N. */
+  function drawNorthArrowObj(ctx, obj) {
+    var S = obj.size || 60, x = obj.x, tip = obj.y;
+    var nH = S * 0.30, aTop = tip, aBot = tip + S * 0.56, hw = S * 0.13, tail = tip + S * 0.70;
+    var ink = sketchInk();
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.lineJoin = "miter";
+    ctx.strokeStyle = ink; ctx.fillStyle = ink;
+    ctx.lineWidth = Math.max(1, S * 0.022);
+    /* left half filled */
+    ctx.beginPath(); ctx.moveTo(x, aTop); ctx.lineTo(x - hw, aBot); ctx.lineTo(x, aBot); ctx.closePath(); ctx.fill();
+    /* right half outlined */
+    ctx.beginPath(); ctx.moveTo(x, aTop); ctx.lineTo(x + hw, aBot); ctx.lineTo(x, aBot); ctx.closePath();
+    ctx.fillStyle = sketchPaper() || "#fff"; ctx.fill();
+    ctx.stroke();
+    /* outline of the left half and a short shaft */
+    ctx.beginPath(); ctx.moveTo(x, aTop); ctx.lineTo(x - hw, aBot); ctx.lineTo(x, aBot); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, aBot); ctx.lineTo(x, tail); ctx.lineWidth = Math.max(1, S * 0.03); ctx.stroke();
+    /* crisp bold N centred above the tip */
+    ctx.fillStyle = ink;
+    ctx.font = "bold " + Math.round(nH) + "px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillText("N", x, aTop - S * 0.04);
+    if (obj.nts) {
+      ctx.font = "bold " + Math.round(S * 0.24) + "px sans-serif";
+      ctx.textBaseline = "top";
+      ctx.fillText("NTS", x, tail + S * 0.06);
+    }
+    ctx.restore();
+  }
   function drawSketchObject(ctx, obj) {
     if (!obj) return;
     if (obj.type === "image") {
@@ -8223,6 +8324,20 @@
         /* the end shape takes the sketch ink like the line; anchor U follows the line's dashed state */
         drawGuyEnd(ctx, obj.x2, obj.y2, asize, ang, gst, !!obj.dashed && gst === "anchor");
       }
+      return;
+    }
+    if (obj.type === "northArrow") { drawNorthArrowObj(ctx, obj); return; }
+    if (obj.type === "poly") {
+      var pp = obj.points || [];
+      if (pp.length < 2) return;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(pp[0].x, pp[0].y);
+      for (var pi = 1; pi < pp.length; pi++) ctx.lineTo(pp[pi].x, pp[pi].y);
+      ctx.closePath();
+      if (obj.fill) { ctx.fillStyle = obj.fill === "paper" ? (sketchPaper() || "#fff") : sketchInk(); ctx.fill(); }
+      if (obj.stroke !== false) { ctx.strokeStyle = sketchInk(); ctx.lineWidth = obj.width || 1.2; ctx.lineJoin = "miter"; ctx.stroke(); }
+      ctx.restore();
       return;
     }
     if (obj.type === "circle") {
@@ -8388,6 +8503,31 @@
     var y1 = Math.min(h, Math.ceil(b.maxY + pad));
     return { x: x, y: y, w: Math.max(1, x1 - x), h: Math.max(1, y1 - y) };
   }
+  /* v67: per-sheet scale setting. fields.sketchNts true = NTS (scale bar hidden, "NTS" under the north arrow).
+     Hand sketches start as NTS; computed sketches (Control, Topo, Markout, Pole, Monument Preservation) start with a scale bar. */
+  function sketchNtsOf(f) {
+    if (!f) return false;
+    if (f.sketchNts === true || f.sketchNts === false) return f.sketchNts;
+    return !f.generated;
+  }
+  function sketchDisplayObjects(objects, f, size) {
+    var list = Array.isArray(objects) ? objects : [];
+    var pg = size && size.w ? { w: size.w, h: size.h } : { w: (f && f.sketchPageW) || 560, h: (f && f.sketchPageH) || 800 };
+    if (window.FNSketchGen && FNSketchGen.upgradeNorth) list = FNSketchGen.upgradeNorth(list, pg);
+    var nts = sketchNtsOf(f);
+    var out = [];
+    list.forEach(function (o) {
+      if (!o) return;
+      if (nts && o.scaleBar) return;
+      if (o.type === "northArrow") { out.push(Object.assign({}, o, { nts: nts })); return; }
+      out.push(o);
+    });
+    if (nts && !out.some(function (o) { return o && o.type === "northArrow"; }) && !f.generated) {
+      /* hand sketch without a north arrow: plain NTS label in the top-right corner */
+      out.push({ type: "text", x: pg.w - 62, y: 40, text: "NTS", fontSize: 18, labelPinned: true, labelDx: 0, labelDy: 0, ntsLabel: true });
+    }
+    return out;
+  }
   function renderSketchCanvas(objects, opts) {
     opts = opts || {};
     var w = opts.width || SKETCH_PAGE_W;
@@ -8419,7 +8559,7 @@
     opts = opts || {};
     var orient = opts.orientation === "portrait" ? "portrait" : "landscape";
     var sz = opts.width && opts.height ? { w: opts.width, h: opts.height } : sketchPageSizeOf(orient, opts.fields);
-    var src = renderSketchCanvas(objects, { width: sz.w, height: sz.h, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
+    var src = renderSketchCanvas(sketchDisplayObjects(objects, opts.fields, sz), { width: sz.w, height: sz.h, transparent: true, halo: "", ink: "#2a2a2a", weight: 1.1 });
     /* v51: the whole sheet prints (matches the drawing-screen border 1:1); no crop to content. */
     return rotateSketchCanvas(src, opts.rotation != null ? opts.rotation : sketchRotationOf(opts));
   }
@@ -8618,12 +8758,30 @@
       '<canvas id="sketchPad" width="560" height="800"></canvas>' +
       pickerHtml +
       '<p class="hint">Select is the default. Tap an item to select it, tap more items to add them, tap a selected item again to unselect it. Clear or Done clears the selection; tapping empty space does not. Drag a selected item to move everything selected. Turn on Window to drag a selection box. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
-    $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
+    $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><label class="sk-keep" title="Scale bar, or NTS (not to scale)"><input type="checkbox" id="skNts"> NTS</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
+    if ($("skNts")) {
+      $("skNts").checked = sketchNtsOf(ev.fields);
+      $("skNts").onchange = function () { ev.fields.sketchNts = !!$("skNts").checked; ev.fields.sketchNtsManual = true; invalidateScene(); redraw(); };
+    }
     if (ev.fields.sketchPick && existing && (state.events || []).indexOf(existing) >= 0) $("ovFoot").insertAdjacentHTML("afterbegin", '<button type="button" class="btn" id="skChangePts">Change points</button>');
     var canvas = $("sketchPad");
     canvas.style.touchAction = "none";
     var ctx = canvas.getContext("2d");
+    if (Array.isArray(ev.fields.sketchObjects) && window.FNSketchGen && FNSketchGen.upgradeNorth) {
+      ev.fields.sketchObjects = FNSketchGen.upgradeNorth(ev.fields.sketchObjects, { w: ev.fields.sketchPageW || (sketchOrientationOf(ev) === "portrait" ? 560 : 800), h: ev.fields.sketchPageH || (sketchOrientationOf(ev) === "portrait" ? 800 : 560) });
+    }
+    if (!existing && ev.fields.sketchNts == null) ev.fields.sketchNts = true;   /* v67: hand sketches start as NTS */
     var objects = Array.isArray(ev.fields.sketchObjects) ? ev.fields.sketchObjects.slice() : [];
+    function editorDisplayList(list) {
+      var nts = sketchNtsOf(ev.fields), out = [];
+      (list || []).forEach(function (o) {
+        if (!o) return;
+        if (nts && o.scaleBar) return;
+        if (o.type === "northArrow") { out.push(Object.assign({}, o, { nts: nts })); return; }
+        out.push(o);
+      });
+      return out;
+    }
     var orientation = existing && (ev.fields.sketchOrientation || ev.fields.sketchPageW) ? sketchOrientationOf(ev) : "portrait";
     ev.fields.sketchOrientation = orientation;
     var rotateTouched = ev.fields.sketchRotation === 0 || ev.fields.sketchRotation === 90 || ev.fields.sketchRotation === 180 || ev.fields.sketchRotation === 270 || ev.fields.sketchRotation === "0" || ev.fields.sketchRotation === "90" || ev.fields.sketchRotation === "180" || ev.fields.sketchRotation === "270";
@@ -8871,6 +9029,7 @@
       return out;
     }
     function paintBase(target, list, doLayout) {
+      list = editorDisplayList(list);
       var w = canvas.width, h = canvas.height, paper = SKETCH_PAPER;
       withSketchStyle(screenSketchStyle(), function () {
         target.save();
@@ -8991,14 +9150,15 @@
           ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
         if (baseImage) { var br2 = sheetRect(orientation); ctx.drawImage(baseImage, br2.x, br2.y, br2.w, br2.h); }
-        layoutSketchAnnotations(ctx, objects, {
+        var exList = editorDisplayList(objects);
+        layoutSketchAnnotations(ctx, exList, {
           w: canvas.width,
           h: canvas.height,
           mode: layoutMode,
           extras: current && current.type !== "text" ? [current] : []
         });
-        objects.forEach(function (o) { drawSketchObject(ctx, o); });
-        objects.forEach(function (o) { drawSketchAnnotation(ctx, o); });
+        exList.forEach(function (o) { drawSketchObject(ctx, o); });
+        exList.forEach(function (o) { drawSketchAnnotation(ctx, o); });
         ctx.restore();
       });
     }
@@ -10320,6 +10480,13 @@
       ev.fields.sketchPageW = sheetSz.w;
       ev.fields.sketchPageH = sheetSz.h;
       ev.fields.sketchObjects = toSheet(objects, orientation).map(stripSketchMeta);
+      /* v67: a computed sheet whose point symbols were dragged off their computed spots is no longer true to scale -> NTS
+         (unless the user set the switch by hand). Moving a label alone does not count. */
+      if (ev.fields.generated && !ev.fields.sketchNtsManual) {
+        var moved = ev.fields.sketchObjects.some(function (o) { return o && o.type === "symbol" && o.gx != null && (Math.abs(o.x - o.gx) > 1.5 || Math.abs(o.y - o.gy) > 1.5); });
+        if (moved) ev.fields.sketchNts = true;
+      }
+      if (ev.fields.sketchNts == null) ev.fields.sketchNts = sketchNtsOf(ev.fields);
       ev.fileId = ev.fileId || ("sketch-" + ev.id);
       ev.filename = ev.filename || ("sketch_" + (sanitize(ev.pointNo) || "page") + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + ".png");
       exportSketchPng().then(function (blob) {
@@ -10537,6 +10704,12 @@
     document.querySelectorAll("#ppList input[data-pp]").forEach(function (b) { if (b.checked) out.push(pts[Number(b.getAttribute("data-pp"))]); });
     return out;
   }
+  function sketchScaleUnits() {
+    var u = displayUnits();
+    if (u === "us-ft") return { perM: 3937 / 1200, tag: "sFt" };
+    if (u === "intl-ft") return { perM: 1 / 0.3048, tag: "iFt" };
+    return { perM: 1, tag: "m" };
+  }
   function sketchDistFmt() {
     var u = displayUnits();
     if (u === "us-ft") return function (m) { return (m * 3937 / 1200).toFixed(2) + " sFt"; };
@@ -10565,6 +10738,7 @@
   function replaceGeneratedSheet(ev, sh, pick, notes) {
     ev.fields = ev.fields || {};
     ev.fields.sketchObjects = sh.objects;
+    ev.fields.sketchNts = !!sh.ntsAuto; delete ev.fields.sketchNtsManual;
     ev.fields.sketchOrientation = sh.orientation;
     ev.fields.sketchPageW = sh.page.w; ev.fields.sketchPageH = sh.page.h;
     ev.fields.sketchPick = pick;
@@ -10605,7 +10779,7 @@
       $("csCreate").disabled = true;
       var streets = !!$("csStreets").checked;
       var pick = { kind: "control", points: chosen.map(function (c) { return c.pt; }), streets: streets };
-      var sh = FNSketchGen.controlOverview(chosen, { fmtDist: sketchDistFmt() });
+      var sh = FNSketchGen.controlOverview(chosen, { fmtDist: sketchDistFmt(), units: sketchScaleUnits() });
       (streets ? streetsForSheets([sh], day, st) : Promise.resolve({ note: "" })).then(function (res) {
         if (existing) { replaceGeneratedSheet(existing, sh, pick); return; }
         sh.pick = pick;
@@ -10876,7 +11050,7 @@
         }).then(function (res) {
           if (res.ok && gg.note) res.note = "Street names: " + gg.note;
           if (!res.ok) failed++;
-          named += FNStreets.place(sh, gg.geo, res, { noteY: sh.noteY, avoid: sh.avoid }).length;
+          named += FNStreets.place(sh, gg.geo, res, { noteY: sh.noteY, avoid: sh.avoid, noLines: !!sh.noStreetLines }).length;
         });
       });
     });
@@ -10913,7 +11087,7 @@
       var sh = sheets[i];
       var ev = { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), pointNo: sh.pointNo || "", notes: (sh.title || name) + (total > 1 ? " (" + (i + 1) + " of " + total + ")" : ""),
         filename: prefix + "-" + (i + 1) + "-of-" + total + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + "_" + String(uid()).slice(-4) + ".png",
-        fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h, generated: prefix } };
+        fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h, generated: prefix, sketchNts: !!sh.ntsAuto } };
       if (sh.pick) ev.fields.sketchPick = sh.pick;
       preloadSketchImages(sh.objects).then(function () {
         setTimeout(function () {
@@ -11931,6 +12105,24 @@
      Counts and ranges come only from the real shots. Tap a range line to expand it inline. ---- */
   var FB_CONDENSE_KEY = "fn.fbCondense";
   var fbExpandedRuns = {};
+  /* v67: a tap on the pencil at the right end of a range line opens the label editor */
+  /* v67: small edit button on each condensed range line (screen only; not printed) */
+  function decorateRangeRows() {
+    if (!$("fbStage") || fieldbookMode !== "day" || !fbCondenseOn()) return;
+    var keys = fbRunKeys();
+    $("fbStage").querySelectorAll(".fb-row[data-ev]").forEach(function (row) {
+      var id = row.getAttribute("data-ev");
+      if (!keys[id] || row.querySelector(".fb-rl-edit")) return;
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "fb-rl-edit"; b.textContent = "\u270e"; b.title = "Edit range label"; b.setAttribute("aria-label", "Edit range label");
+      b.addEventListener("click", function (e) { e.stopPropagation(); openRangeLabelEditor(id); });
+      b.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+      row.appendChild(b);
+    });
+  }
+  function fbPencilHit(row, e) {
+    return false;
+  }
   function fbRunKeys() {
     var keys = {};
     (fieldbookPages || []).forEach(function (pg) { (pg.notes || pg.rows || []).forEach(function (r) { if (r && /[▸▾]/.test((r.right || "") + (r.left || "")) && r.evId) keys[r.evId] = 1; }); });
@@ -11939,12 +12131,45 @@
   /* v66: opt-in, saved per day (default off: every point is listed) */
   function fbCondenseOn(st) { return !!((st || state) && (st || state).condenseNotes); }
   function setFbCondense(on) { state.condenseNotes = !!on; scheduleSave(); }
+  var FB_LABEL_CHIPS = ["Topo points", "Utility points", "Control points", "Check shots", "Markout points"];
+  function openRangeLabelEditor(key) {
+    var info = fbRunInfo[key];
+    if (!info || fieldbookMode !== "day") return;
+    var cur = fbRunLabelFor(state, info.lo);
+    openOverlay("Range label", (info.lo === info.hi ? "Pt " + info.lo : "Pts " + info.lo + "-" + info.hi));
+    $("ovBody").innerHTML = '<p class="hint">The point range and count stay automatic. Your label replaces the description.</p>' +
+      '<div class="rl-chips" id="rlChips">' + FB_LABEL_CHIPS.map(function (c) { return '<button type="button" class="btn rl-chip' + (c === cur ? " btn-primary" : "") + '" data-rl="' + esc(c) + '">' + esc(c) + "</button>"; }).join("") + "</div>" +
+      '<label class="fld span-row" style="margin-top:10px"><span>Or type a label</span><input id="rlText" type="text" value="' + esc(cur) + '" placeholder="e.g. utility points" autocomplete="off"></label>';
+    $("ovFoot").innerHTML = '<button type="button" class="btn" id="rlReset">Reset to automatic</button><button type="button" class="btn btn-primary" id="rlSave">Save label</button>';
+    function refresh() { rebuildFieldBookPages(); paintFieldBook(); }
+    $("rlChips").querySelectorAll("[data-rl]").forEach(function (b) {
+      b.onclick = function () { $("rlText").value = b.getAttribute("data-rl"); $("rlChips").querySelectorAll("[data-rl]").forEach(function (x) { x.classList.toggle("btn-primary", x === b); }); };
+    });
+    $("rlSave").onclick = function () {
+      var v = String($("rlText").value || "").trim();
+      state.rangeLabels = state.rangeLabels || {};
+      if (v) state.rangeLabels[String(info.lo)] = { label: v, end: String(info.hi) };
+      else delete state.rangeLabels[String(info.lo)];
+      scheduleSave(); closeOverlay(); refresh();
+    };
+    $("rlReset").onclick = function () {
+      if (state.rangeLabels) delete state.rangeLabels[String(info.lo)];
+      scheduleSave(); closeOverlay(); refresh();
+    };
+  }
   function fbShotEvent(ev) {
     if (!isPointLogEntry(ev)) return false;
     if (chkMatch((ev.fields && ev.fields.code) || ev.code)) return false;
     return /^\d+$/.test(String(eventPoint(ev) || "").trim());
   }
-  function fbRunText(evs) {
+  /* v67: custom description for a condensed range, saved per day and keyed by the range's first point */
+  var fbRunInfo = {};
+  function fbRunLabelFor(st, lo) {
+    var m = (st || state) && (st || state).rangeLabels;
+    var v = m && m[String(lo)];
+    return v && String(v.label || "").trim() ? String(v.label).trim() : "";
+  }
+  function fbRunText(evs, st) {
     var nums = evs.map(function (ev) { return parseInt(String(eventPoint(ev)).trim(), 10); });
     var uniq = {}; nums.forEach(function (n) { uniq[n] = 1; });
     var u = Object.keys(uniq).map(Number).sort(function (a, b) { return a - b; });
@@ -11959,6 +12184,8 @@
     });
     var top = order.slice().sort(function (a, b) { return counts[b] - counts[a]; });
     var pts = lo === hi ? "Pt " + lo : "Pts " + lo + "-" + hi;
+    var custom = fbRunLabelFor(st, lo);
+    if (custom) return pts + " \u00b7 " + n + " pt" + (n === 1 ? "" : "s") + " \u00b7 " + custom + (contiguous ? "" : " \u00b7 gaps");
     var word;
     if (top.length === 1 && counts[top[0]] === n) word = n + " " + top[0].toLowerCase() + " point" + (n === 1 ? "" : "s");
     else {
@@ -11971,11 +12198,14 @@
   function condenseFieldBookItems(items, evById) {
     if (!condenseFieldBookItems.st || !fbCondenseOn(condenseFieldBookItems.st)) return items;
     var out = [], run = [], runEvs = [];
+    fbRunInfo = {};
     function flush() {
       if (run.length >= 2) {
         var key = runEvs[0].id || "";
         var open = !!fbExpandedRuns[key];
-        out.push({ kind: "line", left: "", right: (open ? "\u25be " : "\u25b8 ") + fbRunText(runEvs) + (open ? "  (tap to hide)" : ""), evId: key, condenseKey: key });
+        var nums0 = runEvs.map(function (ev) { return parseInt(String(eventPoint(ev)).trim(), 10); });
+        fbRunInfo[key] = { lo: Math.min.apply(null, nums0), hi: Math.max.apply(null, nums0) };
+        out.push({ kind: "line", left: "", right: (open ? "\u25be " : "\u25b8 ") + fbRunText(runEvs, condenseFieldBookItems.st) + (open ? "  (tap to hide)" : ""), evId: key, condenseKey: key });
         if (open) run.forEach(function (it) { out.push(it); });
       } else run.forEach(function (it) { out.push(it); });
       run = []; runEvs = [];
@@ -11987,6 +12217,92 @@
       out.push(it);
     });
     flush();
+    return out;
+  }
+
+  /* ---- v67: rod / prism height lines in the Field Book ----
+     Heights come only from the imported JXL (per-shot TargetRecord / AntennaRecord) or from a manual "Add rod height" entry. */
+  var ROD_MEASURED_TO = ["bottom of quick release", "bottom of mount", "center of prism", "ARP"];
+  function rodMeasuredTo(m) {
+    var t = String(m || "").trim();
+    if (!t) return "";
+    var k = t.toLowerCase().replace(/[^a-z]/g, "");
+    if (k === "bottomquickrelease" || k === "bottomofquickrelease") return "bottom of quick release";
+    if (k === "bottomantennamount" || k === "bottomofantennamount") return "bottom of mount";
+    if (k === "bottomnotch" || k === "bottomofnotch") return "bottom of notch";
+    if (k === "trueheight") return "true height";
+    if (k === "arp" || k === "antennareferencepoint" || k === "bottomofantenna") return k === "bottomofantenna" ? "bottom of antenna" : "ARP";
+    if (k === "phasecenter" || k === "antennaphasecenter") return "phase center";
+    if (k === "topofnotch") return "top of notch";
+    if (k === "leverofR10".toLowerCase() || k === "leverofr10") return "lever of R10 extension";
+    if (k === "corrected") return "";
+    return t.charAt(0).toLowerCase() + t.slice(1);
+  }
+  function rodHeightLineText(kind, h, measuredTo) {
+    var mt = rodMeasuredTo(measuredTo);
+    return (kind === "prism" ? "Prism height" : "Rod height") + " = " + dispLen(h, { bareSrc: "us-ft", label: true }) + (mt ? " (" + mt + ")" : "");
+  }
+  function rodShotHeight(ev) {
+    var f = (ev && ev.fields) || {};
+    if (!f.rodH || ev.importedFrom !== "JXL") return null;
+    if (!(ev.type === "point_log" || ev.type === "bs_check" || ev.type === "rover_check" || ev.type === "topo" || ev.type === "stakeout")) return null;
+    return { h: f.rodH, m: f.rodMethod || "", kind: f.rodKind || "rod" };
+  }
+  /* -> { before: {evId: [lines]}, manual: {evId: text} } */
+  function rodHeightPlan(evs) {
+    var before = {}, manual = {}, kind = "rod", cur = null, pending = null, setupSeen = false;
+    function emit(id, text) { (before[id] = before[id] || []).push(text); }
+    (evs || []).forEach(function (ev) {
+      if (!ev) return;
+      if (ev.type === "ts_setup" || ev.type === "gnss_base" || ev.type === "network_rtk") {
+        if (pending) emit(pending.id, (pending.kind === "prism" ? "Prism height" : "Rod height") + ": not recorded");
+        kind = ev.type === "ts_setup" ? "prism" : "rod";
+        cur = null; pending = { id: ev.id, kind: kind, after: true }; setupSeen = true;
+        return;
+      }
+      if (ev.type === "rod_height") {
+        var f = ev.fields || {};
+        var k = f.rodKind || kind;
+        manual[ev.id] = rodHeightLineText(k, f.height || "", f.measuredTo || "");
+        if (pending) pending = null;
+        cur = "manual:" + String(f.height || "") + "|" + String(f.measuredTo || "");
+        return;
+      }
+      var sh = rodShotHeight(ev);
+      if (!sh) return;
+      var key = sh.h + "|" + sh.m;
+      if (pending) {
+        /* starting height goes right after the setup block */
+        emit(pending.id + "#after", rodHeightLineText(kind === "prism" ? "prism" : sh.kind, sh.h, sh.m));
+        pending = null; cur = key;
+        return;
+      }
+      if (cur === null) { cur = key; if (!setupSeen) return; }
+      if (key !== cur && !(String(cur).indexOf("manual:") === 0 && String(cur).slice(7).split("|")[0] === String(sh.h))) {
+        emit(ev.id, rodHeightLineText(kind === "prism" ? "prism" : sh.kind, sh.h, sh.m));
+      }
+      cur = key;
+    });
+    if (pending) emit(pending.id + "#after", (pending.kind === "prism" ? "Prism height" : "Rod height") + ": not recorded");
+    return { before: before, manual: manual };
+  }
+  function rodHeightItems(items, evs) {
+    var plan = rodHeightPlan(evs);
+    var out = [], i = 0;
+    while (i < items.length) {
+      var it = items[i], id = it.evId || "";
+      var j = i;
+      while (j < items.length && (items[j].evId || "") === id && id) j++;
+      if (j === i) j = i + 1;
+      var group = items.slice(i, j);
+      if (id && plan.manual[id]) {
+        group = [{ kind: "line", left: "", right: plan.manual[id], evId: id, rodLine: true }];
+      }
+      (plan.before[id] || []).forEach(function (t) { out.push({ kind: "line", left: "", right: t, rodLine: true }); });
+      group.forEach(function (g) { out.push(g); });
+      (plan.before[id + "#after"] || []).forEach(function (t) { out.push({ kind: "line", left: "", right: t, rodLine: true }); });
+      i = j;
+    }
     return out;
   }
   function fieldBookItems(st) {
@@ -12095,7 +12411,7 @@
     var byId = {};
     evs.forEach(function (ev) { if (ev && ev.id) byId[ev.id] = ev; });
     condenseFieldBookItems.st = st || state;
-    return condenseFieldBookItems(items, byId);
+    return condenseFieldBookItems(rodHeightItems(items, evs), byId);
   }
   function revokeFieldBookUrls() {
     fieldbookObjectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
@@ -12163,6 +12479,7 @@
     return fieldbookPages;
   }
   function paintFieldBook() {
+    setTimeout(decorateRangeRows, 0);
     if (!window.FNFieldBook) return;
     revokeFieldBookUrls();
     var res = FNFieldBook.renderVisible($("fbStage"), fieldbookPages, fieldbookIndex, fieldbookSettings, fieldBookLoadImage);
@@ -12763,15 +13080,24 @@
     doc.para([h.projectTitle || h.jobName || "Field notes", h.jobNo ? "Job " + h.jobNo : "", typ, h.date || "", h.weather || "", formatPointRangeLine(), "CRS: " + FNCrs.formatLine(crsObj())].filter(Boolean).join("  |  "), true);
     doc.gap(6);
     var evs = (state.events || []).slice().sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
+    evs = tidyImportedBookEvents(evs);
+    /* v67: rod / prism height lines */
+    var rodPlan = rodHeightPlan(evs);
+    var rodBeforeShot = function (ev) { return !!(ev && ev.id && rodPlan.before[ev.id]); };
     /* v66: typed PDF follows the day's Condense setting */
     if (fbCondenseOn()) {
       var packed = [], run = [];
       var flushRun = function () {
-        if (run.length >= 2) packed.push({ type: "__run", text: fbRunText(run) });
+        if (run.length >= 2) packed.push({ type: "__run", text: fbRunText(run, state) });
         else packed = packed.concat(run);
         run = [];
       };
-      evs.forEach(function (ev) { if (fbShotEvent(ev)) run.push(ev); else { flushRun(); packed.push(ev); } });
+      evs.forEach(function (ev) {
+        if (fbShotEvent(ev) && !rodBeforeShot(ev)) { run.push(ev); return; }
+        flushRun();
+        if (fbShotEvent(ev)) { run.push(ev); return; }   /* a height change starts a new range */
+        packed.push(ev);
+      });
       flushRun();
       evs = packed;
     }
@@ -12781,9 +13107,15 @@
       chain = chain.then(function () {
         var line;
         if (ev.type === "__run") { doc.para(ev.text, true); return; }
+        (rodPlan.before[ev.id] || []).forEach(function (t) { doc.para(t, true); });
+        if (ev.type === "rod_height") {
+          doc.para(rodPlan.manual[ev.id] || eventDetails(ev), true);
+          (rodPlan.before[ev.id + "#after"] || []).forEach(function (t) { doc.para(t, true); });
+          return;
+        }
         if (isPointLogEntry(ev)) {
-          line = [enteredPointDescription(ev), ev.time || "", eventPoint(ev) ? "Pt " + eventPoint(ev) : "", ev.status || ""].filter(Boolean).join("  ");
-          doc.para(line, true);
+          doc.para([enteredPointDescription(ev), ev.time || "", eventPoint(ev) ? "Pt " + eventPoint(ev) : "", ev.status || ""].filter(Boolean).join("  "), true);
+          (rodPlan.before[ev.id + "#after"] || []).forEach(function (t) { doc.para(t, true); });
           return;
         }
         if (ev.type === "sketch") {
@@ -12797,6 +13129,7 @@
           if (det) doc.para(det);
           if (ev.notes) doc.para(ev.notes);
         }
+        (rodPlan.before[ev.id + "#after"] || []).forEach(function (t) { doc.para(t, true); });
         if (ev.type !== "sketch") return;
         return sketchEventToJpegU8(ev).then(function (bytes) {
           if (bytes) doc.imageJpeg(bytes, 480);
@@ -13019,6 +13352,7 @@
       var id = hit.getAttribute("data-ev");
       /* v66: tap a condensed range line to expand / collapse it inline */
       if (fbCondenseOn() && hit.querySelector && /[▸▾]/.test(hit.textContent || "") && Object.prototype.hasOwnProperty.call(fbRunKeys(), id)) {
+        if (fieldbookMode === "day" && fbPencilHit(hit, e)) { openRangeLabelEditor(id); return; }
         fbExpandedRuns[id] = !fbExpandedRuns[id];
         rebuildFieldBookPages();
         if (fieldbookIndex >= fieldbookPages.length) fieldbookIndex = Math.max(0, fieldbookPages.length - 1);
@@ -13027,6 +13361,28 @@
       }
       if (fieldbookMode === "day") editFromBook(hit.getAttribute("data-ev"));
     });
+    if ($("fbStage")) {
+      var lpTimer = null, lpStart = null, lpFired = false;
+      function lpRangeId(e) {
+        var hit = e.target && e.target.closest && e.target.closest("[data-ev]");
+        if (!hit || fieldbookMode !== "day" || !fbCondenseOn()) return "";
+        var id = hit.getAttribute("data-ev");
+        return (/[\u25b8\u25be]/.test(hit.textContent || "") && Object.prototype.hasOwnProperty.call(fbRunKeys(), id)) ? id : "";
+      }
+      $("fbStage").addEventListener("pointerdown", function (e) {
+        lpFired = false;
+        var id = lpRangeId(e);
+        if (!id) return;
+        lpStart = { x: e.clientX, y: e.clientY };
+        lpTimer = setTimeout(function () { lpTimer = null; lpFired = true; openRangeLabelEditor(id); }, 600);
+      });
+      $("fbStage").addEventListener("pointermove", function (e) {
+        if (lpTimer && lpStart && Math.hypot(e.clientX - lpStart.x, e.clientY - lpStart.y) > 12) { clearTimeout(lpTimer); lpTimer = null; }
+      });
+      ["pointerup", "pointercancel", "pointerleave"].forEach(function (t) { $("fbStage").addEventListener(t, function () { if (lpTimer) clearTimeout(lpTimer); lpTimer = null; }); });
+      $("fbStage").addEventListener("click", function (e) { if (lpFired) { lpFired = false; e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+      $("fbStage").addEventListener("contextmenu", function (e) { if (lpRangeId(e)) e.preventDefault(); });
+    }
     if ($("fbCondense")) {
       $("fbCondense").checked = fbCondenseOn();
       $("fbCondense").addEventListener("change", function () {

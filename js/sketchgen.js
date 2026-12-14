@@ -33,12 +33,36 @@
       rect: { x0: 20, y0: 92, x1: pg.w - 20, y1: pg.h - 40 }
     };
   }
+  /* v67: classic survey-plat north arrow, one shared vector object for every sketch type.
+     Slim split arrowhead (left half filled, right half outlined), crisp bold N above the tip.
+     Tip at (x, y); size ~ 1/12 of the sheet height. */
+  function northArrow(pg, o) {
+    o = o || {};
+    var size = r1(pg.h / 12);
+    return { type: "northArrow", x: r1(pg.w - 46), y: r1(22 + size * 0.34), size: size, north: true };
+  }
   function north(obj, pg) {
-    var nx = pg.w - 48, ny = 76;
-    obj.push({ type: "line", x1: nx, y1: ny, x2: nx, y2: ny - 34, dashed: false, width: 1.3 });
-    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx - 6, y2: ny - 24, dashed: false, width: 1.3 });
-    obj.push({ type: "line", x1: nx, y1: ny - 34, x2: nx + 6, y2: ny - 24, dashed: false, width: 1.3 });
-    obj.push({ type: "text", x: nx - 4, y: ny - 40, text: "N", fontSize: 22 });
+    obj.push(northArrow(pg));
+  }
+  /* old (pre-v67) north arrows: shaft + two head lines + "N" text near the top right. Returns the upgraded list. */
+  function upgradeNorth(objs, pg) {
+    if (!Array.isArray(objs) || objs.some(function (o) { return o && o.type === "northArrow"; })) return objs;
+    var nx = pg.w - 48, drop = {}, found = false;
+    objs.forEach(function (o, i) {
+      if (!o) return;
+      if (o.type === "text" && String(o.text || "").trim() === "N" && Math.abs(o.x - (nx - 4)) < 3 && Math.abs(o.y - 36) < 3) { drop[i] = 1; found = true; }
+    });
+    if (!found) return objs;
+    objs.forEach(function (o, i) {
+      if (!o || o.type !== "line") return;
+      var near = function (x, y, X, Y) { return Math.abs(x - X) < 1.5 && Math.abs(y - Y) < 1.5; };
+      var a1 = near(o.x1, o.y1, nx, 76) || near(o.x2, o.y2, nx, 76), a2 = near(o.x1, o.y1, nx, 42) || near(o.x2, o.y2, nx, 42);
+      var head = (near(o.x1, o.y1, nx, 42) || near(o.x2, o.y2, nx, 42)) && (near(o.x1, o.y1, nx - 6, 52) || near(o.x2, o.y2, nx - 6, 52) || near(o.x1, o.y1, nx + 6, 52) || near(o.x2, o.y2, nx + 6, 52));
+      if ((a1 && a2) || head) drop[i] = 1;
+    });
+    var out = objs.filter(function (o, i) { return !drop[i]; });
+    out.push(northArrow(pg));
+    return out;
   }
   function monKind(m) { return m === "SET" ? "monSet" : (m === "FND" ? "monFound" : "control"); }
   /* FND / SET only when the code or description says so */
@@ -72,36 +96,88 @@
     return out;
   }
 
-  /* ---- Control overview (v66: one plain sheet): the chosen control points with point number and description, north arrow and scale ---- */
+  /* ---- Control overview (v66: one plain sheet; v67: neat sheet)
+     Every chosen point is drawn with its own control triangle, never a "to Pt" edge arrow. The extent fits ALL points.
+     When the spread is extreme (the main cluster would shrink to a small patch), the sheet is drawn not to scale:
+     the cluster keeps its shape on the left, a broken-line break separates it, and the far points are placed beyond the
+     break in their true order and direction (schematic). sh.ntsAuto tells the app to switch the sheet to NTS.
+     Nearly coincident points: one triangle with a combined callout (both numbers and descriptions). */
   function controlOverview(ctrls, o) {
     o = o || {};
-    var sp = splitOutliers(ctrls), main = sp.main.length ? sp.main : ctrls;
-    var f = fit(main, { maxPxPerM: 6, minSpanM: 30 });
-    var obj = [];
-    main.forEach(function (c) {
-      var p = f.toPx(c.e, c.n), d = String(c.desc || c.code || "").trim();
-      obj.push({ type: "symbol", kind: "control", x: p.x, y: p.y, size: 14, labelSize: 16, label: c.pt + (d ? "  " + d : ""), pointNo: c.pt, code: d, gen: true, angle: 0 });
+    var sp = splitOutliers(ctrls), main = sp.main.length ? sp.main : ctrls, outs = sp.main.length ? sp.out : [];
+    var fAll = fit(ctrls, { maxPxPerM: 6, minSpanM: 30 });
+    var extreme = false;
+    if (outs.length && ctrls.length >= 5) {
+      var xm = extent(main), xa = extent(ctrls);
+      var cm = Math.max(xm.e1 - xm.e0, xm.n1 - xm.n0, 1), ca = Math.max(xa.e1 - xa.e0, xa.n1 - xa.n0, 1);
+      extreme = cm / ca < 0.45;
+    }
+    var f = extreme ? fit(main, { maxPxPerM: 6, minSpanM: 30, orientations: [fAll.orientation], margin: { l: 70, r: 250, t: 110, b: 80 } }) : fAll;
+    var pg = f.page, obj = [], placed = [];
+    main.forEach(function (c) { var p = f.toPx(c.e, c.n); placed.push({ c: c, x: p.x, y: p.y }); });
+    if (extreme) {
+      var bx = pg.w - 215;
+      var rectR = { x0: bx + 34, y0: 120, x1: pg.w - 40, y1: pg.h - 80 };
+      var fp = outs.map(function (c) { return { c: c, q: f.toPx(c.e, c.n) }; });
+      var e0 = Infinity, e1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+      fp.forEach(function (z) { e0 = Math.min(e0, z.q.x); e1 = Math.max(e1, z.q.x); n0 = Math.min(n0, z.q.y); n1 = Math.max(n1, z.q.y); });
+      var sw = rectR.x1 - rectR.x0 - 60, shh = rectR.y1 - rectR.y0 - 60;
+      var k = Math.min(e1 - e0 > 1 ? sw / (e1 - e0) : 1e9, n1 - n0 > 1 ? shh / (n1 - n0) : 1e9);
+      if (!isFinite(k) || k > 1e8) k = 1;
+      var cxq = (e0 + e1) / 2, cyq = (n0 + n1) / 2, tcx = (rectR.x0 + rectR.x1) / 2, tcy = (rectR.y0 + rectR.y1) / 2;
+      fp.forEach(function (z) {
+        var x = tcx + (z.q.x - cxq) * k, y = tcy + (z.q.y - cyq) * k;
+        if (fp.length === 1) { x = tcx; y = tcy; }
+        placed.push({ c: z.c, x: r1(x), y: r1(y), far: true });
+      });
+      var y0b = 100, y1b = pg.h - 50;
+      [bx - 4, bx + 4].forEach(function (x) {
+        var yy = y0b;
+        while (yy < y1b) { var ye = Math.min(y1b, yy + 16); obj.push({ type: "line", x1: r1(x), y1: r1(yy), x2: r1(x), y2: r1(ye), width: 0.9, brk: true }); yy += 26; }
+      });
+      obj.push({ type: "text", x: r1(bx - 50), y: r1(pg.h - 54), text: "break - not to scale", fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, brk: true });
+    }
+    var groups = [];
+    placed.forEach(function (z) {
+      var g = groups.filter(function (g) { return Math.hypot(g.x - z.x, g.y - z.y) < 16 && !!g.items[0].far === !!z.far; })[0];
+      if (g) g.items.push(z); else groups.push({ x: z.x, y: z.y, items: [z] });
     });
-    outlierArrows(obj, sp.out, main, f.toPx, f.rect);
-    north(obj, f.page);
-    scaleBar(obj, f.page, f.s, o.fmtDist);
+    groups.forEach(function (g) {
+      var nums = g.items.map(function (z) { return String(z.c.pt); });
+      var descs = g.items.map(function (z) { return String(z.c.desc || z.c.code || "").trim(); });
+      obj.push({ type: "symbol", kind: "control", x: r1(g.x), y: r1(g.y), size: 14, labelSize: 17, gen: true, angle: 0, ctrlCallout: true,
+        pointNo: nums[0], code: descs[0], label: nums.join(" / "), callNums: nums, callDescs: descs, gx: r1(g.x), gy: r1(g.y) });
+    });
+    north(obj, pg);
+    if (!extreme) scaleBar(obj, pg, f.s, o.fmtDist, o.units);
     obj.push({ type: "text", x: 24, y: 40, text: "Control Sketch (" + ctrls.length + " point" + (ctrls.length === 1 ? "" : "s") + ")", fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
-    return { kind: "control-overview", title: "Control Sketch", objects: obj, orientation: f.orientation, page: f.page, toPx: f.toPx, rect: { x0: 20, y0: 92, x1: f.page.w - 20, y1: f.page.h - 40 },
-      feats: main, avoid: main.map(function (c) { return f.toPx(c.e, c.n); }), ring: 0 };
+    return { kind: "control-overview", title: "Control Sketch", objects: obj, orientation: f.orientation, page: pg, toPx: fAll.toPx, rect: { x0: 20, y0: 92, x1: pg.w - 20, y1: pg.h - 40 },
+      feats: extreme ? main : ctrls, avoid: placed.map(function (z) { return { x: z.x, y: z.y }; }), ring: 0, ntsAuto: extreme, noStreetLines: true };
   }
   /* graphic scale bar, bottom left; fmtDist(metres) -> label in the display unit */
-  function scaleBar(obj, pg, s, fmtDist) {
+  function scaleBar(obj, pg, s, fmtDist, units) {
     if (!s || !isFinite(s)) return;
     var fmt = fmtDist || function (m) { return m.toFixed(2) + " m"; };
-    var target = 130 / s, nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000], best = nice[0];
-    nice.forEach(function (v) { if (Math.abs(v - target) < Math.abs(best - target)) best = v; });
-    var len = best * s, x0 = 30, y = pg.h - 52;
+    /* v67: round values in the display unit (e.g. 0, 50, 100 sFt) */
+    var upm = units && units.perM ? units.perM : 0, tag = units && units.tag ? units.tag : "";
+    var nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000], best, len, half, endLab;
+    if (upm) {
+      var targetU = 130 / s * upm; best = nice[0];
+      nice.forEach(function (v) { if (Math.abs(v - targetU) < Math.abs(best - targetU)) best = v; });
+      len = best / upm * s; half = String(best / 2); endLab = best + " " + tag;
+    } else {
+      var target = 130 / s; best = nice[0];
+      nice.forEach(function (v) { if (Math.abs(v - target) < Math.abs(best - target)) best = v; });
+      len = best * s; half = ""; endLab = fmt(best);
+    }
+    var x0 = 30, y = pg.h - 52;
     obj.push({ type: "line", x1: x0, y1: y, x2: r1(x0 + len), y2: y, width: 2, scaleBar: true });
     [x0, x0 + len / 2, x0 + len].forEach(function (x) { obj.push({ type: "line", x1: r1(x), y1: y - 6, x2: r1(x), y2: y + 6, width: 1.5, scaleBar: true }); });
-    obj.push({ type: "text", x: x0, y: y - 10, text: "0", fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0 });
-    obj.push({ type: "text", x: r1(x0 + len - 10), y: y - 10, text: fmt(best), fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0 });
+    /* labels centred under their ticks, below the bar */
+    obj.push({ type: "text", x: x0, y: y + 22, text: "0", fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, sbLabel: "c", scaleBar: true });
+    if (half) obj.push({ type: "text", x: r1(x0 + len / 2), y: y + 22, text: half, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, sbLabel: "c", scaleBar: true });
+    obj.push({ type: "text", x: r1(x0 + len), y: y + 22, text: endLab, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, sbLabel: "c", scaleBar: true });
   }
-
   /* ---- Monument Preservation (v66, from the v63 control detail sheet): one monument and the tie points the user picked.
      c: { pt, code, desc, e, n, mon, photo:{ src, w, h } }, ties: [{ pt, code, desc, e, n }], o: { fmtDist(m) -> "12.34 sFt" } */
   function monumentSheet(c, ties, o) {
@@ -423,5 +499,5 @@
     return sheets;
   }
 
-  global.FNSketchGen = { PAGES: PAGES, fit: fit, controlOverview: controlOverview, monumentSheet: monumentSheet, scaleBar: scaleBar, topo: topo, splitOutliers: splitOutliers, lineStrings: lineStrings, linework: linework, LINE_CTRL_DEF: LINE_CTRL_DEF, bearing: bearing, monFromText: monFromText, wrap: wrap };
+  global.FNSketchGen = { northArrow: northArrow, upgradeNorth: upgradeNorth, PAGES: PAGES, fit: fit, controlOverview: controlOverview, monumentSheet: monumentSheet, scaleBar: scaleBar, topo: topo, splitOutliers: splitOutliers, lineStrings: lineStrings, linework: linework, LINE_CTRL_DEF: LINE_CTRL_DEF, bearing: bearing, monFromText: monFromText, wrap: wrap };
 })(typeof window !== "undefined" ? window : globalThis);
