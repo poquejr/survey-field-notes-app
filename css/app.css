@@ -1046,3 +1046,13 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 /* v64: Day log button on the Day screen, next to Edit job */
 .day-log-btn { margin-left: auto; font-weight: 700; border-color: var(--accent); color: var(--accent); }
 .timeline .log-group { margin: 14px 2px 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+/* v66: point picker for Control and Monument Preservation sketches */
+.pp-search { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 16px; border: 1px solid var(--line, #d9d6cc); border-radius: 10px; margin: 4px 0 8px; }
+.pp-list { max-height: 52vh; overflow-y: auto; border: 1px solid var(--line, #d9d6cc); border-radius: 10px; }
+.pp-item { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 6px 12px; border-bottom: 1px solid var(--line, #eee); cursor: pointer; }
+.pp-item:last-child { border-bottom: 0; }
+.pp-item input { width: 22px; height: 22px; flex: 0 0 auto; }
+.pp-item b { min-width: 52px; }
+.pp-item span { color: #333; }
+.pp-off { opacity: 0.55; }
+.fb-condense { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; } .fb-condense input { width: 18px; height: 18px; }

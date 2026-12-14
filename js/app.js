@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 65;
+  var APP_VERSION = 66;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -204,7 +204,7 @@
   }
   function emptyJsa() { return { task: "", location: "", comments: "", hospitalId: "", hospitalOther: "", hazards: {}, ppe: {}, ppeCustom: {}, signers: [] }; }
   function emptyState() {
-    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], suppressedSetups: [], references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
+    return { header: emptyHeader(), events: [], jsa: null, controlList: [], importedPoints: [], suppressedSetups: [], condenseNotes: false, references: [], level: emptyLevel(), dailyReport: emptyDailyReport(), manholes: emptyManholeSheet(), currentPoint: "", opusReports: [], collectionSession: null, jobId: "", dayId: "" };
   }
   function emptyCheck() {
     return { pt: "", hdObs: "", hdRec: "", elevObs: "", elevRec: "", nObs: "", nRec: "", eObs: "", eRec: "", tol: "" };
@@ -1359,7 +1359,7 @@
     NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) parts.push(NET_BOOK[d[0]] + " " + nv(f[d[0]])); });
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      parts.push("Check " + [nv(c.pt), nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "V " + verticalCFText(c.dZ, "", "", false) : ""].filter(Boolean).join(" "));
+      parts.push("Check " + [nv(c.pt), nv(c.dN) ? "dN " + duDelta(nv(c.dN)) : "", nv(c.dE) ? "dE " + duDelta(nv(c.dE)) : "", nv(c.dZ) ? "V " + duVert(verticalCFText(c.dZ, "", "", false)) : ""].filter(Boolean).join(" "));
     }
     return parts.join(" \u00b7 ");
   }
@@ -1369,7 +1369,7 @@
     NET_FIELDS.forEach(function (d) { if (nv(f[d[0]])) out.push(NET_BOOK[d[0]] + " = " + nv(f[d[0]])); });
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      out.push([nv(c.pt) ? "CHK/" + nv(c.pt) : "CHK", nv(c.dN) ? "dN " + nv(c.dN) : "", nv(c.dE) ? "dE " + nv(c.dE) : "", nv(c.dZ) ? "V " + verticalCFText(c.dZ, "", "", false) : ""].filter(Boolean).join("  "));
+      out.push([nv(c.pt) ? "CHK/" + nv(c.pt) : "CHK", nv(c.dN) ? "dN " + duDelta(nv(c.dN)) : "", nv(c.dE) ? "dE " + duDelta(nv(c.dE)) : "", nv(c.dZ) ? "V " + duVert(verticalCFText(c.dZ, "", "", false)) : ""].filter(Boolean).join("  "));
     }
     if (nv(ev.notes)) out.push(nv(ev.notes));
     return out;
@@ -1556,14 +1556,15 @@
     if (!activeDayId) { toast("Open a day first"); return; }
     openOverlay("Sketches", "");
     $("ovBody").innerHTML = '<div class="menu-grid" id="skPickGrid"><button type="button" class="circle-btn" id="spHand">Hand</button><button type="button" class="circle-btn" id="spPole">Pole</button>' +
-      '<button type="button" class="circle-btn" id="spControl">Control</button><button type="button" class="circle-btn" id="spTopo">Topo</button><button type="button" class="circle-btn" id="spMarkout">Markout</button></div>' +
-      '<p class="hint">Hand is a blank sheet. Pole, Control, Topo and Markout are drawn from today’s points; each sheet opens in the sketch editor afterwards so you can move, add, erase or relabel anything. Sketches print at the end of the Field Book.</p>';
+      '<button type="button" class="circle-btn" id="spControl">Control</button><button type="button" class="circle-btn" id="spTopo">Topo</button><button type="button" class="circle-btn" id="spMarkout">Markout</button><button type="button" class="circle-btn" id="spMonument">Monument Preservation</button></div>' +
+      '<p class="hint">Hand is a blank sheet. Pole, Control, Topo, Markout and Monument Preservation are drawn from today’s points; each sheet opens in the sketch editor afterwards so you can move, add, erase or relabel anything. Sketches print at the end of the Field Book.</p>';
     $("ovFoot").innerHTML = "";
     $("spHand").onclick = function () { fromPicker(openSketchesPicker, function () { openSketch(); }); };
     $("spPole").onclick = function () { fromPicker(openSketchesPicker, function () { openPoleSketch(); }); };
     $("spControl").onclick = function () { fromPicker(openSketchesPicker, function () { openControlSketch(); }); };
     $("spTopo").onclick = function () { fromPicker(openSketchesPicker, function () { openTopoSketch(); }); };
     $("spMarkout").onclick = function () { fromPicker(openSketchesPicker, function () { openTopoSketch("markout"); }); };
+    $("spMonument").onclick = function () { fromPicker(openSketchesPicker, function () { openMonumentSketch(); }); };
   }
   var DAY_MENU = [
     ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
@@ -1807,8 +1808,13 @@
       '<label class="fld span-row" style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="morePhoneCopy" type="checkbox"' + (phoneCopyOn() ? " checked" : "") + '><span style="text-transform:none;letter-spacing:0;font-size:14px;font-weight:700;color:var(--ink)">Also save each photo to the phone</span></label>' +
       '<p class="hint" id="morePhoneHint"></p>' +
       (folderPickerAvailable() ? '<button type="button" class="btn btn-sm' + (phoneCopyOn() ? "" : " hidden") + '" id="morePhoneFolder">Choose folder</button>' : "") +
+      '<label class="fld span-row" style="margin-top:10px"><span>Units</span><select id="moreUnits">' +
+        [["us-ft", "US survey feet"], ["m", "Meters"], ["intl-ft", "International feet"]].map(function (o) { return '<option value="' + o[0] + '"' + (displayUnits() === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; }).join("") +
+      '</select></label>' +
+      '<p class="hint">Lengths, heights, check deltas, coordinates, level and manhole notes and sketch ties are shown, printed and exported in these units. Values imported from a controller in metres are converted (1 m = 3937/1200 US survey feet). Typed lengths are entered in US survey feet.</p>' +
       '<p class="hint" id="moreVersion">Version ' + APP_VERSION + '</p>';
     $("ovFoot").innerHTML = "";
+    $("moreUnits").addEventListener("change", function () { setDisplayUnits($("moreUnits").value); toast("Units: " + unitTagLong()); if (activeDayId) { try { renderTimeline(); } catch (e) {} } });
     function refreshPhoneHint() {
       getPhoneDir().then(function (dir) {
         if ($("morePhoneHint")) $("morePhoneHint").textContent = phoneCopyOn() ? photoCopyHintText(dir && dir.name) : "Off. Photos stay in the app only (Photo Report and Finish Day zip still include them).";
@@ -2053,20 +2059,20 @@
   function stakeSummary(ev) {
     var f = (ev && ev.fields) || {};
     var parts = [];
-    if (String(f.cutFill || "").trim()) parts.push("Cut/fill " + f.cutFill);
-    if (String(f.dN || "").trim()) parts.push("dN " + f.dN);
-    if (String(f.dE || "").trim()) parts.push("dE " + f.dE);
-    if (String(f.dSta || "").trim()) parts.push("dSta " + f.dSta);
-    if (String(f.dOff || "").trim()) parts.push("dOff " + f.dOff);
+    if (String(f.cutFill || "").trim()) parts.push("Cut/fill " + dispLen(f.cutFill));
+    if (String(f.dN || "").trim()) parts.push("dN " + dispLen(f.dN));
+    if (String(f.dE || "").trim()) parts.push("dE " + dispLen(f.dE));
+    if (String(f.dSta || "").trim()) parts.push("dSta " + dispLen(f.dSta));
+    if (String(f.dOff || "").trim()) parts.push("dOff " + dispLen(f.dOff));
     return parts.join(" · ");
   }
   function stakeoutSummary(ev) {
     var f = (ev && ev.fields) || {};
     var parts = [];
     if (String(f.codeLine || ev.notes || "").trim()) parts.push(String(f.codeLine || ev.notes || "").trim());
-    if (String(f.northing || "").trim()) parts.push("Northing = " + String(f.northing).trim());
-    if (String(f.easting || "").trim()) parts.push("Easting = " + String(f.easting).trim());
-    if (String(f.verticalDistance || "").trim()) parts.push("Vertical distance = " + String(f.verticalDistance).trim());
+    if (String(f.northing || "").trim()) parts.push("Northing = " + dispCoord(f.northing, "us-ft"));
+    if (String(f.easting || "").trim()) parts.push("Easting = " + dispCoord(f.easting, "us-ft"));
+    if (String(f.verticalDistance || "").trim()) parts.push("Vertical distance = " + dispLen(f.verticalDistance));
     return parts.join(" · ");
   }
   function pointRangeText(ev) {
@@ -2241,14 +2247,14 @@
     $("ovBody").innerHTML = '<p class="hint">Enter only the offsets you measured. Nothing is computed or filled in.</p><div class="grid g2">' +
       fieldHtml("skTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("skPt", "Point no.", ev.pointNo || f.pointNo, { ph: "Point number" }) +
-      fieldHtml("skCf", "Cut / fill (ft)", f.cutFill, { ph: "As measured" }) +
+      fieldHtml("skCf", "Cut / fill (sFt)", f.cutFill, { ph: "As measured" }) +
       '<label class="fld span-row"><span>Offset type</span><select id="skMode">' +
       '<option value="ne"' + (mode === "ne" ? " selected" : "") + ">N/E deltas</option>" +
       '<option value="sta"' + (mode === "sta" ? " selected" : "") + ">Station / offset deltas</option></select></label>" +
       '<div id="skNe" class="grid g2 span-row">' +
-      fieldHtml("skDN", "Δ North (ft)", f.dN) + fieldHtml("skDE", "Δ East (ft)", f.dE) + "</div>" +
+      fieldHtml("skDN", "Δ North (sFt)", f.dN) + fieldHtml("skDE", "Δ East (sFt)", f.dE) + "</div>" +
       '<div id="skSta" class="grid g2 span-row' + (mode === "sta" ? "" : " hidden") + '">' +
-      fieldHtml("skDSta", "Δ Station (ft)", f.dSta) + fieldHtml("skDOff", "Δ Offset (ft)", f.dOff) + "</div>" +
+      fieldHtml("skDSta", "Δ Station (sFt)", f.dSta) + fieldHtml("skDOff", "Δ Offset (sFt)", f.dOff) + "</div>" +
       fieldHtml("skNotes", "Notes", ev.notes, { span: true, type: "textarea" }) +
       "</div>";
     if (mode !== "sta" && $("skSta")) $("skSta").classList.add("hidden");
@@ -3182,7 +3188,7 @@
       root.innerHTML += '<p class="log-group">Sketches (' + sketches.length + ')</p>' + sketches.map(function (ev) {
         return '<article class="event" data-eid="' + esc(ev.id) + '"><header><strong>' + esc(ev.notes || "Sketch") + '</strong><span class="when">' + esc(ev.time || "") + '</span></header>' +
           '<p class="hint" style="margin:2px 0">Tap to open in the sketch editor. Sketches print at the end of the Field Book.</p>' +
-          '<div class="actions"><button type="button" class="btn btn-sm" data-edit>Edit</button><button type="button" class="btn btn-sm" data-del>Delete</button></div></article>';
+          '<div class="actions"><button type="button" class="btn btn-sm" data-edit>Edit</button>' + (ev.fields && ev.fields.sketchPick ? '<button type="button" class="btn btn-sm" data-chpts>Change points</button>' : "") + '<button type="button" class="btn btn-sm" data-del>Delete</button></div></article>';
       }).join("");
     }
     root.querySelectorAll("[data-eid]").forEach(function (art) {
@@ -3196,6 +3202,8 @@
       var edit = art.querySelector("[data-edit]");
       var del = art.querySelector("[data-del]");
       if (edit) edit.addEventListener("click", function () { if (ev) editEvent(ev); });
+      var chp = art.querySelector("[data-chpts]");
+      if (chp) chp.addEventListener("click", function () { if (ev) changeSketchPoints(ev); });
       if (del) del.addEventListener("click", function () {
         if (!ev) return;
         var isSetup = ev.type === "ts_setup" || ev.type === "gnss_base" || ev.type === "network_rtk";
@@ -3334,6 +3342,7 @@
     if (sel === "__other__") return ($("gAntRxOther") && $("gAntRxOther").value.trim()) || "";
     return sel || "";
   }
+  var DELTA_FIELD_IDS = { bDN: 1, bDE: 1, bDV: 1, bDH: 1, nChkDN: 1, nChkDE: 1, nChkDZ: 1 };
   var LEN_FIELD_IDS = {
     gHt: 1, tHI: 1, tHT: 1, skCf: 1, skDN: 1, skDE: 1, skDSta: 1, skDOff: 1,
     bTol: 1, bHdO: 1, bHdR: 1, bElO: 1, bElR: 1, bNO: 1, bNR: 1, bEO: 1, bER: 1
@@ -3342,6 +3351,8 @@
     opts = opts || {};
     var typ = opts.type || "text";
     var isLen = typ === "text" && (opts.len || LEN_FIELD_IDS[id]);
+    /* v66: forms edit lengths in US survey feet; a controller metre value is shown converted */
+    if (isLen || DELTA_FIELD_IDS[id]) value = dispLen(value, { bareSrc: "us-ft" });
     var listId = opts.suggestions && opts.suggestions.length ? (id + "List") : (opts.list || "");
     var extra = (opts.ph ? ' placeholder="' + esc(opts.ph) + '"' : "") +
       (listId ? ' list="' + listId + '"' : "") +
@@ -3367,7 +3378,7 @@
       fieldHtml("gTime", "Time", ev.time, { type: "time" }) +
       fieldHtml("gPt", "Point / control used", ev.pointNo || f.occupied || f.station, { ph: "Point number", list: "ctrlList" }) +
       antennaReceiverHtml(antennaReceiverFrom(f)) +
-      fieldHtml("gHt", "Antenna / instrument height", f.height, { ph: "Leave blank if not measured" }) +
+      fieldHtml("gHt", "Antenna / instrument height (sFt)", f.height, { ph: "Leave blank if not measured" }) +
       fieldHtml("gStart", "Session start", f.sessionStart, { type: "time" }) +
       fieldHtml("gEnd", "Session end", f.sessionEnd, { type: "time" }) +
       fieldHtml("gNotes", "Notes", ev.notes, { span: true, type: "textarea" }) +
@@ -3401,7 +3412,7 @@
     var parts = [];
     var ant = antennaReceiverFrom(f);
     if (ant) parts.push("Antenna / Receiver " + ant);
-    if (f.height) parts.push("Height " + f.height + (f.heightMethod ? " (" + f.heightMethod + ")" : ""));
+    if (f.height) parts.push("Height " + dispLen(f.height, { label: true }) + (f.heightMethod ? " (" + f.heightMethod + ")" : ""));
     else if (f.heightMethod) parts.push("Height method " + f.heightMethod);
     if (f.sessionStart || f.sessionEnd) parts.push("Session " + (f.sessionStart || "\u2014") + "\u2013" + (f.sessionEnd || "\u2014"));
     return parts.join(" \u00b7 ");
@@ -3439,7 +3450,7 @@
     function row(key, label) {
       var r = res[key] || {};
       return "<tr><th>" + label + "</th>" +
-        '<td><input id="r' + key + 'Res" type="text" data-len="3" autocapitalize="off" spellcheck="false" value="' + esc(r.residual || "") + '" placeholder="e.g. -0.012" autocomplete="off"></td></tr>';
+        '<td><input id="r' + key + 'Res" type="text" data-len="3" autocapitalize="off" spellcheck="false" value="' + esc(dispLen(r.residual || "")) + '" placeholder="e.g. -0.012" autocomplete="off"></td></tr>';
     }
     return '<h2>Backsight residuals</h2><p class="hint">Known \u2212 measured, signed (for example -0.012). Printed as \u0394H. DIST / \u0394V. DIST beside the backsight. Nothing is calculated or filled in.</p>' +
       '<table class="resid-table"><thead><tr><th></th><th>Residual</th></tr></thead><tbody>' +
@@ -3460,19 +3471,19 @@
     var parts = [];
     [["horizontal", "H"], ["vertical", "V"]].forEach(function (pair) {
       var r = res[pair[0]] || {};
-      if (r.residual) parts.push(pair[1] + " " + r.residual);
+      if (r.residual) parts.push(pair[1] + " " + duDelta(r.residual));
     });
     var d = (res.distance || {}).residual;
-    if (d) parts.push("D " + d);
+    if (d) parts.push("D " + duDelta(d));
     return parts.join(" \u00b7 ");
   }
   function tsSummary(ev) {
     var f = (ev && ev.fields) || {};
     var parts = [];
-    if (f.hi) parts.push("HI " + f.hi + (f.hiMethod ? " (" + f.hiMethod + ")" : ""));
+    if (f.hi) parts.push("HI " + dispLen(f.hi, { label: true }) + (f.hiMethod ? " (" + f.hiMethod + ")" : ""));
     else if (f.hiMethod) parts.push("HI method " + f.hiMethod);
     if (f.bsPt) parts.push("BS " + f.bsPt);
-    if (f.ht) parts.push("HR " + f.ht + (f.htMethod ? " (" + f.htMethod + ")" : ""));
+    if (f.ht) parts.push("HR " + dispLen(f.ht, { label: true }) + (f.htMethod ? " (" + f.htMethod + ")" : ""));
     else if (f.htMethod) parts.push("HR method " + f.htMethod);
     var rs = residualsSummary(f.residuals || ev.residuals);
     if (rs) parts.push(rs);
@@ -3486,9 +3497,9 @@
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("tOcc", "Occupied point", ev.pointNo || f.occupied, { list: "ctrlList" }) +
       fieldHtml("tBs", "Backsight point", f.bsPt, { list: "ctrlList" }) +
-      fieldHtml("tHI", "Instrument height (HI)", f.hi, { ph: "Leave blank if not measured" }) +
+      fieldHtml("tHI", "Instrument height (HI) (sFt)", f.hi, { ph: "Leave blank if not measured" }) +
       tsHiMethodSelect(f.hiMethod) +
-      fieldHtml("tHT", "HR / target height", f.ht) +
+      fieldHtml("tHT", "HR / target height (sFt)", f.ht) +
       fieldHtml("tHTMethod", "HR / target method", f.htMethod) +
       "</div>" + residualsHtml(res) +
       fieldHtml("tNotes", "Notes", ev.notes, { span: true, type: "textarea" });
@@ -4031,7 +4042,7 @@
     var gps = "";
     if (src.lat && src.lon) {
       gps = src.lat + ", " + src.lon;
-      if (src.gpsAccuracy) gps += " ±" + src.gpsAccuracy + " m";
+      if (src.gpsAccuracy) gps += " ±" + dispLen(src.gpsAccuracy + " m", { label: true });
     }
     return {
       jobNo: state.header.jobNo || "",
@@ -4065,7 +4076,7 @@
     var gps = "";
     if (draft.lat && draft.lon) {
       gps = draft.lat + ", " + draft.lon;
-      if (draft.gpsAccuracy) gps += " \u00b1" + draft.gpsAccuracy + " m";
+      if (draft.gpsAccuracy) gps += " \u00b1" + dispLen(draft.gpsAccuracy + " m", { label: true });
     }
     return {
       jobNo: state.header.jobNo || "",
@@ -4697,7 +4708,7 @@
     ev._isEdit = !!isEdit;
     openOverlay("Photo", isEdit ? "Edit" : "New");
     ev.fields = ev.fields || {};
-    var gpsLine = ev.lat && ev.lon ? (ev.lat + ", " + ev.lon + (ev.gpsAccuracy ? " ±" + ev.gpsAccuracy + " m" : "")) : "";
+    var gpsLine = ev.lat && ev.lon ? (ev.lat + ", " + ev.lon + (ev.gpsAccuracy ? " ±" + dispLen(ev.gpsAccuracy + " m", { label: true }) : "")) : "";
     var lookId = ev.fields.lookId || "";
     $("ovBody").innerHTML = '<div class="grid g2">' +
       fieldHtml("pTime", "Time", ev.time, { type: "time" }) +
@@ -4730,7 +4741,7 @@
       ev.lon = Number(pos.lon).toFixed(6);
       ev.gpsAccuracy = (pos.accuracy != null && isFinite(pos.accuracy)) ? String(Math.round(pos.accuracy * 10) / 10) : "";
       var line = ev.lat + ", " + ev.lon;
-      if (ev.gpsAccuracy) line += " ±" + ev.gpsAccuracy + " m";
+      if (ev.gpsAccuracy) line += " ±" + dispLen(ev.gpsAccuracy + " m", { label: true });
       if ($("pGpsLine")) $("pGpsLine").textContent = line;
     }
     function restampPhotoDraft() {
@@ -5441,8 +5452,14 @@
         if (c.closed) closure = { name: c.sta, known: fmt3(num(c.known)), misc: levelSigned(calc.misclosure) };
       }
     });
+    /* v66: level notes are stored in US survey feet; show them in the display unit */
+    function dl(v) { return (v === "" || v == null) ? v : dispLen(v, { bareSrc: "us-ft" }); }
+    if (bm) bm.elev = dl(bm.elev);
+    rows.forEach(function (r) { r.bs = dl(r.bs); r.hi = dl(r.hi); r.fs = dl(r.fs); r.el = dl(r.el); });
+    if (closure) { closure.known = dl(closure.known); closure.misc = dl(closure.misc); }
     return { calc: calc, bm: bm, rows: rows, closure: closure };
   }
+  function levelUnitLine() { return "UNITS: " + unitTagLong().toUpperCase(); }
   function levelClosureText(cl) {
     return "CLOSED ON " + (cl.name || "BM") + "   KNOWN " + cl.known + (cl.misc ? "   MISC " + cl.misc : "");
   }
@@ -5453,11 +5470,11 @@
   }
   function levelSummaryText(calc, L) {
     var sh = levelSheet(L || state.level);
-    return sh.closure ? levelClosureText(sh.closure) : "";
+    return (sh.rows.length || sh.bm) ? ((sh.closure ? levelClosureText(sh.closure) + "   " : "") + levelUnitLine()) : "";
   }
   function levelHeadLines(L) {
     var sh = levelSheet(L || state.level);
-    return sh.bm ? ["BENCHMARK " + (sh.bm.name || ""), "EL= " + sh.bm.elev] : [];
+    return sh.bm ? ["BENCHMARK " + (sh.bm.name || ""), "EL= " + sh.bm.elev + "  " + unitTag()] : (sh.rows.length ? [levelUnitLine()] : []);
   }
   var lvMode = "FS", lvClosing = false;
   function renderLevel() {
@@ -5898,30 +5915,123 @@
     });
     return s;
   }
-  function unitsShort() {
+  /* ---- v66: display units. Stored data is not changed; lengths are converted only when shown, printed or exported.
+     Sources: a value ending in "m" (JXL imports store controller heights and deltas that way), or a unit suffix, tells its unit.
+     A bare number on a length field is US survey feet (length inputs convert what is typed to US survey feet).
+     A bare coordinate is metres when it came from a JXL; otherwise it is in the job's grid units (default US survey feet).
+     1 m = 3937/1200 US survey feet (exact). */
+  var DISP_UNITS_KEY = "fn.displayUnits";
+  var USFT_PER_M = 3937 / 1200;
+  function displayUnits() {
+    var u = "";
+    try { u = localStorage.getItem(DISP_UNITS_KEY) || ""; } catch (e) { u = ""; }
+    return (u === "m" || u === "intl-ft") ? u : "us-ft";
+  }
+  function setDisplayUnits(u) {
+    try { localStorage.setItem(DISP_UNITS_KEY, (u === "m" || u === "intl-ft") ? u : "us-ft"); } catch (e) {}
+  }
+  function unitTag(u) { u = u || displayUnits(); return u === "m" ? "m" : (u === "intl-ft" ? "iFt" : "sFt"); }
+  function unitTagLong(u) { u = u || displayUnits(); return u === "m" ? "m" : (u === "intl-ft" ? "Intl ft" : "US ft"); }
+  function fromMetresU(m, u) { u = u || displayUnits(); return u === "m" ? m : (u === "intl-ft" ? m / 0.3048 : m * USFT_PER_M); }
+  function toMetresU(v, src) {
+    if (src === "m") return v;
+    if (src === "intl-ft") return v * 0.3048;
+    if (src === "cm") return v / 100;
+    if (src === "mm") return v / 1000;
+    if (src === "in") return v * 0.0254;
+    return v * 1200 / 3937;
+  }
+  function suffixUnit(s) {
+    s = String(s || "").toLowerCase().replace(/\./g, "");
+    if (!s) return "";
+    if (/^(m|meter|meters|metre|metres)$/.test(s)) return "m";
+    if (s === "cm") return "cm";
+    if (s === "mm") return "mm";
+    if (/^(in|inch|inches|")$/.test(s)) return "in";
+    if (/^(ift|intlft|if)$/.test(s)) return "intl-ft";
+    if (/^(ft|feet|foot|sft|usft|usft|'|\u2032)$/.test(s)) return "us-ft";
+    return null;
+  }
+  var ULEN_RE = /^\s*([+\-\u2212]?)\s*(\d+(?:\.\d+)?|\.\d+)\s*([A-Za-z'"\u2032]*)\s*$/;
+  /* parse a stored length -> { n, src, dec, sign } or null if not a plain length */
+  function parseStoredLen(v, bareSrc) {
+    var m = ULEN_RE.exec(String(v == null ? "" : v));
+    if (!m) return null;
+    var su = suffixUnit(m[3]);
+    if (m[3] && !su) return null;
+    var i = m[2].indexOf(".");
+    return { n: Number(m[1] === "\u2212" ? "-" + m[2] : m[1] + m[2]), src: su || bareSrc || "us-ft", dec: i < 0 ? 0 : m[2].length - i - 1, hadUnit: !!su };
+  }
+  function fmtU(x, dec) {
+    var t = x.toFixed(dec);
+    if (/^-0(\.0+)?$/.test(t)) t = t.slice(1);
+    return t;
+  }
+  /* a stored length shown in the display unit, keeping its decimals and sign; label adds the unit tag */
+  function dispLen(v, o) {
+    o = o || {};
+    var t = String(v == null ? "" : v).trim();
+    if (!t) return t;
+    var p = parseStoredLen(t, o.bareSrc || "us-ft");
+    if (!p) return t;
+    var du = displayUnits();
+    var x = (p.src === du) ? p.n : fromMetresU(toMetresU(p.n, p.src), du);
+    var dec = p.dec;
+    if (p.src !== du && dec < 3) dec = 3;
+    var out = fmtU(x, dec);
+    if (p.n > 0 && /^\+/.test(t)) out = "+" + out;
+    if (o.label) out += " " + unitTag(du);
+    return out;
+  }
+  /* a bare coordinate / elevation number from a known source unit */
+  function dispCoord(v, src, o) {
+    o = o || {};
+    var t = String(v == null ? "" : v).trim();
+    if (!t) return t;
+    return dispLen(t, { bareSrc: src || "us-ft", label: o.label });
+  }
+  function jobGridUnit() {
     var u = String((state.header && state.header.crsUnits) || "us-ft").toLowerCase();
-    if (u === "m") return "m";
-    return "ft";
+    return u === "m" ? "m" : (u === "intl-ft" ? "intl-ft" : "us-ft");
+  }
+  function pointSrcUnit(p) {
+    if (!p) return jobGridUnit();
+    if (p.importedFrom === "JXL" || String(p.sourceFile || "").toUpperCase() === "JXL" || /\.jxl$/i.test(String(p.sourceFile || ""))) return "m";
+    var pu = String(p.crsUnits || p.units || "").toLowerCase();
+    if (pu === "m" || pu === "intl-ft" || pu === "us-ft") return pu;
+    return jobGridUnit();
+  }
+  /* looked-up elevation as US survey feet (the level / manhole forms store US survey feet) */
+  function elevToSft(v, src) {
+    var x = Number(v);
+    if (!isFinite(x) || !src || src === "us-ft") return v;
+    return fmtU(fromMetresU(toMetresU(x, src), "us-ft"), 3);
+  }
+  function unitsShort() {
+    return unitTag();
   }
   function lookupElev(pointNo) {
     var key = pointKey(pointNo).toLowerCase();
     if (!key) return null;
-    function from(obj) {
+    /* v66: elevations are looked up in US survey feet (JXL values are metres) */
+    function from(obj, src) {
       if (!obj) return null;
       var v = obj.z != null && obj.z !== "" ? obj.z : (obj.elev != null && obj.elev !== "" ? obj.elev : (obj.Z != null ? obj.Z : ""));
       if (v === "" && obj.fields) v = obj.fields.z || obj.fields.elev || obj.fields.elevation || "";
-      return num(v);
+      var n = num(v);
+      return n === null ? null : Number(elevToSft(n, src));
     }
     var lists = [].concat(state.controlList || [], state.importedPoints || []);
     for (var i = 0; i < lists.length; i++) {
       var p = lists[i];
       var name = pointKey(p.name || p.pt || p.point).toLowerCase();
-      if (name === key) { var e = from(p); if (e !== null) return e; }
+      if (name === key) { var e = from(p, pointSrcUnit(p)); if (e !== null) return e; }
     }
     for (var j = 0; j < (state.events || []).length; j++) {
       var ev = state.events[j];
       if (eventPoint(ev).toLowerCase() === key) {
-        var evE = from(ev) || from(ev.fields);
+        var evE = from(ev, ev.importedFrom === "JXL" ? "m" : jobGridUnit()) ;
+        if (evE === null) evE = from(ev.fields, ev.importedFrom === "JXL" ? "m" : jobGridUnit());
         if (evE !== null) return evE;
       }
     }
@@ -6220,8 +6330,8 @@
     var root = $("mhForm");
     if (!root) return;
     var sheet = ensureManholes();
-    var unit = unitsShort();
-    var unitLbl = unit ? " (" + unit + ")" : "";
+    var unit = "sFt";
+    var unitLbl = " (" + unit + ")";
     var html = '<div class="mh-head">';
     html += '<label class="fld"><span>Job name</span><input id="mhJobName" type="text" value="' + esc(sheet.jobName || "") + '"></label>';
     html += '<label class="fld"><span>Job no.</span><input id="mhJobNo" type="text" value="' + esc(sheet.jobNo || "") + '"></label>';
@@ -6475,9 +6585,9 @@
     });
     body += "</tbody></table>";
     if ((state.controlList || []).length) {
-      body += "<h2>Published control</h2><table><thead><tr><th>Point</th><th>N</th><th>E</th><th>Z</th><th>Desc</th></tr></thead><tbody>";
+      body += "<h2>Published control (" + esc(unitTag()) + ")</h2><table><thead><tr><th>Point</th><th>N</th><th>E</th><th>Z</th><th>Desc</th></tr></thead><tbody>";
       state.controlList.forEach(function (p) {
-        body += "<tr><td>" + esc(p.name) + "</td><td>" + esc(p.n) + "</td><td>" + esc(p.e) + "</td><td>" + esc(p.z) + "</td><td>" + esc(p.desc) + "</td></tr>";
+        var su1 = pointSrcUnit(p); body += "<tr><td>" + esc(p.name) + "</td><td>" + esc(dispCoord(p.n, su1)) + "</td><td>" + esc(dispCoord(p.e, su1)) + "</td><td>" + esc(dispCoord(p.z, su1)) + "</td><td>" + esc(p.desc) + "</td></tr>";
       });
       body += "</tbody></table>";
     }
@@ -6528,7 +6638,7 @@
 
   function printManholes() {
     var sheet = ensureManholes();
-    var unit = unitsShort();
+    var unit = unitTag();
     var css = ".page{page-break-after:always;border:2px solid #111;padding:0 0 4px;margin:0 0 16px}" +
       ".page:last-child{page-break-after:auto}" +
       ".mhph{display:grid;grid-template-columns:160px 1fr 1fr;gap:2px 12px;padding:8px 10px 6px;font-size:11px;align-items:end}" +
@@ -6560,11 +6670,11 @@
         var pipes = (hole.pipes || []).slice();
         while (pipes.length < 5) pipes.push(emptyPipeRow());
         body += '<div class="hole"><div class="sk">' + sketchSvg(hole, 280, 200) +
-          '<div class="ptn">POINT # ' + esc(hole.pointNo || "") + (hole.rimElev ? " &nbsp; Rim " + esc(hole.rimElev) + (unit ? " " + unit : "") : "") + "</div></div>";
+          '<div class="ptn">POINT # ' + esc(hole.pointNo || "") + (hole.rimElev ? " &nbsp; Rim " + esc(dispLen(hole.rimElev)) + (unit ? " " + unit : "") : "") + "</div></div>";
         body += '<div class="rt"><div class="dlab">DESCRIPTION</div><div class="dln">' + esc(hole.desc1 || "") + '</div><div class="dln">' + esc(hole.desc2 || "") + "</div>";
         body += "<table><thead><tr><th>PT#</th><th>DIP</th><th>IN/<br>OUT</th><th>SIZE/<br>TYPE</th><th>I.E.</th><th>NOTES</th></tr></thead><tbody>";
         pipes.forEach(function (r) {
-          body += "<tr><td>" + esc(r.pt || "") + "</td><td>" + esc(r.dip || "") + "</td><td>" + esc(r.inout || "") + "</td><td>" + esc(r.sizeType || "") + "</td><td>" + esc(r.ie || "") +
+          body += "<tr><td>" + esc(r.pt || "") + "</td><td>" + esc(dispLen(r.dip || "")) + "</td><td>" + esc(r.inout || "") + "</td><td>" + esc(r.sizeType || "") + "</td><td>" + esc(dispLen(r.ie || "")) +
             (r.ieComputed && r.ie ? '<div class="iecomp">computed</div>' : "") + "</td><td>" + esc(r.notes || "") + "</td></tr>";
         });
         body += "</tbody></table></div></div>";
@@ -6587,8 +6697,8 @@
     return toCsv(rows);
   }
   function pointsCsv(list) {
-    var rows = [["point","n","e","z","desc","lat","lon","used","source","refFrame","epoch"]];
-    (list || []).forEach(function (p) { rows.push([p.name || p.pt || "", p.n || "", p.e || "", p.z || "", p.desc || "", p.lat || "", p.lon || "", p.used ? "Y" : "", p.sourceFile || p.importedFrom || "", p.refFrame || "", p.epoch || ""]); });
+    var tag = unitTag(), rows = [["point","n (" + tag + ")","e (" + tag + ")","z (" + tag + ")","desc","lat","lon","used","source","refFrame","epoch"]];
+    (list || []).forEach(function (p) { var su = pointSrcUnit(p); rows.push([p.name || p.pt || "", dispCoord(p.n || "", su), dispCoord(p.e || "", su), dispCoord(p.z || "", su), p.desc || "", p.lat || "", p.lon || "", p.used ? "Y" : "", p.sourceFile || p.importedFrom || "", p.refFrame || "", p.epoch || ""]); });
     return toCsv(rows);
   }
   function levelCsv() {
@@ -6948,7 +7058,7 @@
       '<Style id="st-point"><IconStyle><color>ff3a30c0</color></IconStyle></Style>' +
       '<Style id="st-photo"><IconStyle><color>ffd0a000</color></IconStyle></Style>';
     var control = (state.controlList || []).map(function (p) {
-      var ll = pointLonLat(p); var desc = [p.desc, p.z ? "elev " + p.z : "", crs].filter(Boolean).join("<br>");
+      var ll = pointLonLat(p); var desc = [p.desc, p.z ? "elev " + dispCoord(p.z, pointSrcUnit(p)) + " " + unitTag() : "", crs].filter(Boolean).join("<br>");
       return kmlPlacemark(p.name || p.pt, desc, ll, "st-control");
     }).filter(Boolean);
     var setups = [], points = [], photos = [];
@@ -6967,7 +7077,7 @@
     });
     (state.importedPoints || []).forEach(function (p) {
       var ll = pointLonLat(p);
-      points.push(kmlPlacemark(p.name || p.pt, [p.desc, p.z ? "elev " + p.z : "", crs].filter(Boolean).join("<br>"), ll, "st-point"));
+      points.push(kmlPlacemark(p.name || p.pt, [p.desc, p.z ? "elev " + dispCoord(p.z, pointSrcUnit(p)) + " " + unitTag() : "", crs].filter(Boolean).join("<br>"), ll, "st-point"));
     });
     return '<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Field Notes</name><description><![CDATA[' +
       hdr + "]]></description>" + styles +
@@ -8509,6 +8619,7 @@
       pickerHtml +
       '<p class="hint">Select is the default. Tap an item to select it, tap more items to add them, tap a selected item again to unselect it. Clear or Done clears the selection; tapping empty space does not. Drag a selected item to move everything selected. Turn on Window to drag a selection box. After placing one symbol you return to Select; turn on Keep placing, or double-tap a symbol in the picker, to place more of the same. Done exits a drawing tool. Poles can have optional Point #, Pole #, and Location #. Other point symbols can have an optional Point # only.</p>';
     $("ovFoot").innerHTML = '<label class="sk-keep"><input type="checkbox" id="skIncludeKey"> Include symbol key</label><label class="sk-keep" style="margin-right:auto"><input type="checkbox" id="skTransparent"> Transparent background</label><button type="button" class="btn btn-primary" id="skSave">Save sketch</button>';
+    if (ev.fields.sketchPick && existing && (state.events || []).indexOf(existing) >= 0) $("ovFoot").insertAdjacentHTML("afterbegin", '<button type="button" class="btn" id="skChangePts">Change points</button>');
     var canvas = $("sketchPad");
     canvas.style.touchAction = "none";
     var ctx = canvas.getContext("2d");
@@ -10194,6 +10305,7 @@
         out.toBlob(function (b) { redraw(); resolve(b); }, "image/png");
       });
     }
+    if ($("skChangePts")) $("skChangePts").onclick = function () { $("skSave").click(); setTimeout(function () { changeSketchPoints(ev); }, 400); };
     $("skSave").onclick = function () {
       hidePrompt();
       ev.time = $("skTime").value;
@@ -10378,28 +10490,57 @@
     var m = new RegExp("^(?:" + w.map(reEsc).join("|") + ")(?![A-Za-z0-9_])[\\s\\/:\\-]*", "i").exec(code);
     return m ? { rest: code.slice(m[0].length) } : null;
   }
-  /* ---- v63: Control Sketch: an overview of the day's control and a detail sheet per point ---- */
-  function controlCandidates(day) {
-    var setups = {}, why = {};
+  /* ---- v66: Control Sketch (one plain sheet) and Monument Preservation (one monument + 3 or more ties), both from a point picker.
+     The picked points are saved with the sketch (fields.sketchPick) so "Change points" can reopen the picker and redraw the sheet. ---- */
+  function sketchDayPoints() {
+    loadRoles();
+    var day = poleSketchDayPoints();
+    day.points.forEach(function (p) { p.e = p.e === "" ? "" : Number(p.e); p.n = p.n === "" ? "" : Number(p.n); p.hasXY = p.e !== "" && p.n !== "" && isFinite(p.e) && isFinite(p.n); });
+    return day;
+  }
+  function ctrlPreselect(day) {
+    var setups = {};
     (state.events || []).forEach(function (ev) {
       if (ev.type !== "gnss_base" && ev.type !== "ts_setup" && ev.type !== "network_rtk" && ev.type !== "bs_check") return;
-      var f = ev.fields || {};
-      var occ = eventPoint(ev), bs = f.bsPt || f.backsight || "";
-      if (occ && ev.type !== "bs_check") setups[occ.toLowerCase()] = "setup";
-      if (bs) setups[String(bs).trim().toLowerCase()] = setups[String(bs).trim().toLowerCase()] || "backsight";
+      var f = ev.fields || {}, occ = eventPoint(ev), bs = f.bsPt || f.backsight || "";
+      if (occ && ev.type !== "bs_check") setups[String(occ).trim().toLowerCase()] = 1;
+      if (bs) setups[String(bs).trim().toLowerCase()] = 1;
     });
-    var out = [];
+    var pre = {};
     day.points.forEach(function (p) {
-      var k = p.pt.toLowerCase(), byCode = roleMatches("ctrl", p.code, p.desc);
-      if (!byCode && !setups[k]) return;
-      out.push({ pt: p.pt, code: p.code, desc: p.desc, e: p.e, n: p.n, lat: p.lat, lon: p.lon, why: byCode ? "control code" : setups[k], hasXY: p.e !== "" && p.n !== "", mon: FNSketchGen.monFromText(p.code, p.desc), note: "" });
+      if (p.hasXY && (roleMatches("ctrl", p.code, p.desc) || setups[String(p.pt).trim().toLowerCase()])) pre[p.pt] = 1;
     });
+    return pre;
+  }
+  /* checklist of the day's points with a search box. mode "multi" (checkboxes) or "one" (radio) */
+  function pointPickerHtml(pts, o) {
+    var h = '<input type="search" class="pp-search" id="ppSearch" placeholder="Search point, code or description" autocomplete="off" aria-label="Search points">';
+    h += '<div class="pp-list" id="ppList">' + pts.map(function (p, i) {
+      var d = [p.code, p.desc && p.desc !== p.code ? p.desc : ""].filter(Boolean).join("  ");
+      var on = o.mode === "one" ? o.one === p.pt : !!o.checked[p.pt];
+      return '<label class="pp-item' + (p.hasXY ? "" : " pp-off") + '" data-pptext="' + esc((p.pt + " " + (p.code || "") + " " + (p.desc || "")).toLowerCase()) + '">' +
+        '<input type="' + (o.mode === "one" ? "radio" : "checkbox") + '" name="ppPick" data-pp="' + i + '"' + (on ? " checked" : "") + (p.hasXY ? "" : " disabled") + '>' +
+        '<b>' + esc(p.pt) + '</b><span>' + esc(d) + (p.hasXY ? "" : ' <small class="hint">(no coordinates)</small>') + "</span></label>";
+    }).join("") + "</div>";
+    return h;
+  }
+  function bindPickerSearch() {
+    var s = $("ppSearch");
+    if (!s) return;
+    s.addEventListener("input", function () {
+      var q = s.value.trim().toLowerCase();
+      document.querySelectorAll("#ppList .pp-item").forEach(function (el) { el.hidden = !!q && el.getAttribute("data-pptext").indexOf(q) < 0; });
+    });
+  }
+  function pickerChecked(pts) {
+    var out = [];
+    document.querySelectorAll("#ppList input[data-pp]").forEach(function (b) { if (b.checked) out.push(pts[Number(b.getAttribute("data-pp"))]); });
     return out;
   }
   function sketchDistFmt() {
-    var u = (state.header && state.header.crsUnits) || "";
-    if (u === "us-ft") return function (m) { return (m / (1200 / 3937)).toFixed(2) + "'"; };
-    if (u === "intl-ft") return function (m) { return (m / 0.3048).toFixed(2) + "'"; };
+    var u = displayUnits();
+    if (u === "us-ft") return function (m) { return (m * 3937 / 1200).toFixed(2) + " sFt"; };
+    if (u === "intl-ft") return function (m) { return (m / 0.3048).toFixed(2) + " iFt"; };
     return function (m) { return m.toFixed(2) + " m"; };
   }
   function monumentPhotoFor(pt) {
@@ -10419,64 +10560,142 @@
       });
     }).catch(function () { return null; });
   }
-  function openControlSketch() {
+  function findSketchEvent(id) { return (state.events || []).filter(function (e) { return e.id === id; })[0] || null; }
+  /* put a rebuilt sheet into an existing sketch entry (Change points) */
+  function replaceGeneratedSheet(ev, sh, pick, notes) {
+    ev.fields = ev.fields || {};
+    ev.fields.sketchObjects = sh.objects;
+    ev.fields.sketchOrientation = sh.orientation;
+    ev.fields.sketchPageW = sh.page.w; ev.fields.sketchPageH = sh.page.h;
+    ev.fields.sketchPick = pick;
+    if (sh.pointNo !== undefined) ev.pointNo = sh.pointNo || "";
+    if (notes) ev.notes = notes;
+    closeOverlay();
+    preloadSketchImages(sh.objects).then(function () { openSketch(ev, { autoSave: true }); });
+  }
+  /* Control picker. existing: a Control sketch entry being changed. */
+  function openControlSketch(existing) {
     if (!activeDayId) { toast("Open a day first"); return; }
-    loadRoles();
-    var day = poleSketchDayPoints();
-    for (var di = 0; di < day.points.length; di++) { var dp = day.points[di]; dp.e = dp.e === "" ? "" : Number(dp.e); dp.n = dp.n === "" ? "" : Number(dp.n); }
-    var cands = controlCandidates(day);
-    openOverlay("Control Sketch", "From today\u2019s points");
+    var day = sketchDayPoints();
+    var pts = day.points;
+    var prev = existing && existing.fields && existing.fields.sketchPick;
+    var checked = {};
+    if (prev && Array.isArray(prev.points)) prev.points.forEach(function (p) { checked[p] = 1; });
+    else checked = ctrlPreselect(day);
+    openOverlay("Control Sketch", existing ? "Change points" : "Pick the control points");
     var roleTxt = esc(appRoles.ctrl || "\u2014");
-    var h = '<p class="hint">Control is picked by the Control App role (' + roleTxt + ') and by today\u2019s setup and backsight points. <button type="button" class="link-btn" id="csRoles" style="min-height:0;padding:0">Edit in Settings</button></p>';
-    if (!cands.length) {
-      h += '<p class="hint" id="csStatus">No control found in today\u2019s points (' + day.points.length + ' checked). Nothing was drawn.</p>';
-      $("ovBody").innerHTML = h; $("ovFoot").innerHTML = "";
-    } else {
-      h += '<div class="cs-list" id="csList">' + cands.map(function (c, i) {
-        return '<div class="cs-item"><label class="chk"><input type="checkbox" data-csi="' + i + '"' + (c.hasXY ? " checked" : " disabled") + '> <b>' + esc(c.pt) + '</b> ' + esc(c.code || c.desc || "") +
-          ' <small class="hint">(' + esc(c.why) + (c.hasXY ? "" : ", no coordinates, not drawn") + ')</small></label>' +
-          (c.hasXY ? '<div class="cs-row"><select data-csmon="' + i + '" aria-label="Found or set"><option value="">FND / SET?</option><option value="FND"' + (c.mon === "FND" ? " selected" : "") + '>FND</option><option value="SET"' + (c.mon === "SET" ? " selected" : "") + '>SET</option></select>' +
-            '<input type="text" data-csnote="' + i + '" placeholder="To find it (optional)" autocomplete="off"></div>' : "") + "</div>";
-      }).join("") + "</div>" +
-        '<label class="chk"><input type="checkbox" id="csOverview" checked> Overview sheet</label>' +
-        '<label class="chk"><input type="checkbox" id="csDetail" checked> A detail sheet for each point (ties to the nearest shots, photo, note)</label>' +
-        '<label class="chk"><input type="checkbox" id="csStreets" checked> Add street names (needs internet)</label>' +
-        '<p class="hint" id="csStatus"></p>';
-      $("ovBody").innerHTML = h;
-      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="csCreate">Create Control Sketch</button>';
-      $("csCreate").onclick = function () {
-        var chosen = [];
-        cands.forEach(function (c, i) {
-          var box = document.querySelector('[data-csi="' + i + '"]');
-          if (!box || !box.checked) return;
-          var mon = document.querySelector('[data-csmon="' + i + '"]'), note = document.querySelector('[data-csnote="' + i + '"]');
-          c.mon = mon ? mon.value : c.mon; c.note = note ? note.value.trim() : "";
-          chosen.push(c);
-        });
-        if (!chosen.length) { toast("Pick at least one point"); return; }
-        var wantOv = $("csOverview").checked, wantDet = $("csDetail").checked;
-        if (!wantOv && !wantDet) { toast("Pick the overview, the detail sheets, or both"); return; }
-        var st = $("csStatus"); st.textContent = "Building\u2026";
-        $("csCreate").disabled = true;
-        var isCtrl = {}; cands.forEach(function (c) { isCtrl[c.pt.toLowerCase()] = 1; });
-        var shots = day.points.filter(function (p) { return p.e !== "" && p.n !== "" && !isCtrl[p.pt.toLowerCase()]; });
-        var fmt = sketchDistFmt();
-        Promise.all(chosen.map(function (c) { return wantDet ? monumentPhotoFor(c.pt) : Promise.resolve(null); })).then(function (photos) {
-          var sheets = [];
-          if (wantOv) sheets.push(FNSketchGen.controlOverview(chosen));
-          if (wantDet) chosen.forEach(function (c, i) {
-            c.photo = photos[i];
-            var sh = FNSketchGen.controlDetail(c, FNSketchGen.nearestTies(c, shots, 3, 60), { fmtDist: fmt });
-            sh.pointNo = c.pt;
-            sheets.push(sh);
-          });
-          return ($("csStreets").checked ? streetsForSheets(sheets, day, st) : Promise.resolve({ note: "" })).then(function (res) {
-            saveGeneratedSketches(sheets, "Control Sketch", "control-sketch", res.note);
-          });
-        }).catch(function () { toast("Control Sketch could not be built"); if ($("csCreate")) $("csCreate").disabled = false; });
+    if (!pts.length) {
+      $("ovBody").innerHTML = '<p class="hint" id="csStatus">No points in this day yet. Nothing was drawn.</p>';
+      $("ovFoot").innerHTML = "";
+      return;
+    }
+    $("ovBody").innerHTML = '<p class="hint">Tick the control points for the sheet. Points matching the Control role (' + roleTxt + ') and today\u2019s setup and backsight points start ticked. <button type="button" class="link-btn" id="csRoles" style="min-height:0;padding:0">Edit roles</button></p>' +
+      pointPickerHtml(pts, { mode: "multi", checked: checked }) +
+      '<label class="chk"><input type="checkbox" id="csStreets"' + (prev && prev.streets === false ? "" : " checked") + '> Add street names (needs internet)</label>' +
+      '<p class="hint" id="csStatus"></p>';
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="csCreate">' + (existing ? "Redraw Control Sketch" : "Create Control Sketch") + '</button>';
+    bindPickerSearch();
+    $("csRoles").onclick = function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
+    $("csCreate").onclick = function () {
+      var chosen = pickerChecked(pts).filter(function (p) { return p.hasXY; }).map(function (p) {
+        return { pt: p.pt, code: p.code, desc: p.desc, e: p.e, n: p.n, lat: p.lat, lon: p.lon };
+      });
+      if (!chosen.length) { toast("Tick at least one point"); return; }
+      var st = $("csStatus"); st.textContent = "Building\u2026";
+      $("csCreate").disabled = true;
+      var streets = !!$("csStreets").checked;
+      var pick = { kind: "control", points: chosen.map(function (c) { return c.pt; }), streets: streets };
+      var sh = FNSketchGen.controlOverview(chosen, { fmtDist: sketchDistFmt() });
+      (streets ? streetsForSheets([sh], day, st) : Promise.resolve({ note: "" })).then(function (res) {
+        if (existing) { replaceGeneratedSheet(existing, sh, pick); return; }
+        sh.pick = pick;
+        saveGeneratedSketches([sh], "Control Sketch", "control-sketch", res.note);
+      }).catch(function () { toast("Control Sketch could not be built"); if ($("csCreate")) $("csCreate").disabled = false; });
+    };
+  }
+  /* Monument Preservation picker: step 1 monument, step 2 ties (3 or more). existing: sheet being changed. */
+  function openMonumentSketch(existing, presetMon) {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    var day = sketchDayPoints();
+    var pts = day.points.filter(function (p) { return p.hasXY; });
+    var prev = existing && existing.fields && existing.fields.sketchPick;
+    var mon = (prev && prev.monument) || presetMon || "";
+    var ties = {};
+    if (prev && Array.isArray(prev.ties)) prev.ties.forEach(function (t) { ties[t] = 1; });
+    var withPhoto = !(prev && prev.photo === false);
+    function step1() {
+      openOverlay("Monument Preservation", "Step 1 of 2: pick the monument");
+      if (!pts.length) { $("ovBody").innerHTML = '<p class="hint">No points with coordinates in this day yet.</p>'; $("ovFoot").innerHTML = ""; return; }
+      $("ovBody").innerHTML = pointPickerHtml(pts, { mode: "one", one: mon });
+      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="mpNext">Next: pick ties</button>';
+      bindPickerSearch();
+      $("mpNext").onclick = function () {
+        var sel = pickerChecked(pts)[0];
+        if (!sel) { toast("Pick the monument point"); return; }
+        if (sel.pt !== mon) ties = {};
+        mon = sel.pt;
+        if (!existing) {
+          var dup = (state.events || []).filter(function (e) { return e.type === "sketch" && e.fields && e.fields.sketchPick && e.fields.sketchPick.kind === "monument" && String(e.fields.sketchPick.monument) === String(mon); })[0];
+          if (dup) { dupPrompt(dup); return; }
+        }
+        step2();
       };
     }
-    $("csRoles").onclick = function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
+    function dupPrompt(dup) {
+      openOverlay("Monument Preservation", "Monument " + mon);
+      $("ovBody").innerHTML = '<p>Monument ' + esc(mon) + ' already has a Monument Preservation sheet on this day.</p>';
+      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="mpOpenDup">Open existing sheet</button>' +
+        '<button type="button" class="btn" id="mpChangeDup">Change its points</button>' +
+        '<button type="button" class="btn" id="mpAnother">Make another sheet</button>';
+      $("mpOpenDup").onclick = function () { closeOverlay(); editEvent(dup); };
+      $("mpChangeDup").onclick = function () { openMonumentSketch(dup); };
+      $("mpAnother").onclick = function () { step2(); };
+    }
+    function step2() {
+      var c = pts.filter(function (p) { return p.pt === mon; })[0];
+      if (!c) { step1(); return; }
+      var others = pts.filter(function (p) { return p !== c; });
+      openOverlay("Monument Preservation", "Step 2 of 2: ties to " + mon);
+      $("ovBody").innerHTML = '<p class="hint">Monument <b>' + esc(mon) + '</b> ' + esc(c.desc || c.code || "") + '. Tick 3 or more tie points (the shots you tied the monument from).</p>' +
+        pointPickerHtml(others, { mode: "multi", checked: ties }) +
+        '<label class="chk"><input type="checkbox" id="mpPhoto"' + (withPhoto ? " checked" : "") + '> Add the monument photo if one is logged</label>' +
+        '<p class="hint" id="mpStatus"></p>';
+      $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpBack">Back</button><button type="button" class="btn btn-primary" id="mpBuild" disabled>' + (existing ? "Redraw sheet" : "Build sheet") + '</button>';
+      bindPickerSearch();
+      function count() {
+        var n = pickerChecked(others).length;
+        $("mpBuild").disabled = n < 3;
+        $("mpStatus").textContent = n + " tie point" + (n === 1 ? "" : "s") + " ticked" + (n < 3 ? " (3 or more needed)" : "");
+      }
+      $("ppList").addEventListener("change", count);
+      count();
+      $("mpBack").onclick = function () { ties = {}; pickerChecked(others).forEach(function (p) { ties[p.pt] = 1; }); step1(); };
+      $("mpBuild").onclick = function () {
+        var chosen = pickerChecked(others);
+        if (chosen.length < 3) return;
+        withPhoto = !!$("mpPhoto").checked;
+        $("mpBuild").disabled = true;
+        var monTxt = FNSketchGen.monFromText(c.code, c.desc);
+        var pick = { kind: "monument", monument: c.pt, ties: chosen.map(function (t) { return t.pt; }), photo: withPhoto };
+        (withPhoto ? monumentPhotoFor(c.pt) : Promise.resolve(null)).then(function (photo) {
+          var sh = FNSketchGen.monumentSheet(
+            { pt: c.pt, code: c.code, desc: c.desc || c.code, e: c.e, n: c.n, mon: monTxt, photo: photo },
+            chosen.map(function (t) { return { pt: t.pt, code: t.code, desc: t.desc || t.code, e: t.e, n: t.n }; }),
+            { fmtDist: sketchDistFmt() });
+          sh.pointNo = c.pt;
+          if (existing) { replaceGeneratedSheet(existing, sh, pick, "Monument Preservation " + c.pt); return; }
+          sh.pick = pick;
+          saveGeneratedSketches([sh], "Monument Preservation", "monument-preservation", "");
+        }).catch(function () { toast("Monument Preservation sheet could not be built"); });
+      };
+    }
+    if (existing && mon) step2(); else step1();
+  }
+  function changeSketchPoints(ev) {
+    var pick = ev && ev.fields && ev.fields.sketchPick;
+    if (!pick) return;
+    if (pick.kind === "control") openControlSketch(ev);
+    else if (pick.kind === "monument") openMonumentSketch(ev);
   }
   /* ---- v63: Topo Sketch: the day's shots with number and code; line-code points joined ---- */
   function lineCodeSet() {
@@ -10695,6 +10914,7 @@
       var ev = { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), pointNo: sh.pointNo || "", notes: (sh.title || name) + (total > 1 ? " (" + (i + 1) + " of " + total + ")" : ""),
         filename: prefix + "-" + (i + 1) + "-of-" + total + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + "_" + String(uid()).slice(-4) + ".png",
         fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h, generated: prefix } };
+      if (sh.pick) ev.fields.sketchPick = sh.pick;
       preloadSketchImages(sh.objects).then(function () {
         setTimeout(function () {
           openSketch(ev, { autoSave: true, onSaved: function () { made++; next(i + 1); }, onFailed: function () { toast(name + " stopped at sheet " + (i + 1) + " of " + total); } });
@@ -11187,8 +11407,8 @@
     list.forEach(function (p, i) {
       var used = p.used ? '<span class="badge used">Used' + (p.usedIn && p.usedIn.length ? " \u00d7" + p.usedIn.length : "") + "</span>" : '<span class="badge incomplete">Not used</span>';
       var bits = [];
-      if (p.n || p.e) bits.push("N " + (p.n || "\u2014") + "  E " + (p.e || "\u2014"));
-      if (p.z) bits.push("Z " + p.z);
+      if (p.n || p.e) { var su0 = pointSrcUnit(p); bits.push("N " + (p.n ? dispCoord(p.n, su0) : "\u2014") + "  E " + (p.e ? dispCoord(p.e, su0) : "\u2014") + " " + unitTag()); }
+      if (p.z) bits.push("Z " + dispCoord(p.z, pointSrcUnit(p)));
       if (p.lat || p.lon) bits.push((p.lat || "") + ", " + (p.lon || ""));
       if (p.desc) bits.push(p.desc);
       html += '<div class="ctrl-item" data-ci="' + i + '"><div class="name">' + esc(p.name || p.pt || "(unnamed)") + "</div>" + used +
@@ -11244,8 +11464,8 @@
       placed++;
       var desc = [
         p.desc || "",
-        p.n || p.e ? ("N " + (p.n || "") + "  E " + (p.e || "")) : "",
-        p.z ? ("Z " + p.z) : "",
+        p.n || p.e ? ("N " + (p.n ? dispCoord(p.n, pointSrcUnit(p)) : "") + "  E " + (p.e ? dispCoord(p.e, pointSrcUnit(p)) : "") + " " + unitTag()) : "",
+        p.z ? ("Z " + dispCoord(p.z, pointSrcUnit(p)) + " " + unitTag()) : "",
         p.used ? "Used in a setup" : "",
         "CRS: " + FNCrs.formatLine(crsObj()),
         "KML is WGS 84. NAD83 geographic positions are plotted as-is with no silent datum shift."
@@ -11380,9 +11600,9 @@
     } else if (ev.type === "stakeout") {
       var sf = ev.fields || {};
       if (String(sf.codeLine || "").trim()) parts.push(String(sf.codeLine).trim());
-      if (String(sf.northing || "").trim()) parts.push("Northing = " + String(sf.northing).trim());
-      if (String(sf.easting || "").trim()) parts.push("Easting = " + String(sf.easting).trim());
-      if (String(sf.verticalDistance || "").trim()) parts.push("Vertical distance = " + String(sf.verticalDistance).trim());
+      if (String(sf.northing || "").trim()) parts.push("Northing = " + dispCoord(sf.northing, "us-ft"));
+      if (String(sf.easting || "").trim()) parts.push("Easting = " + dispCoord(sf.easting, "us-ft"));
+      if (String(sf.verticalDistance || "").trim()) parts.push("Vertical distance = " + dispLen(sf.verticalDistance));
     } else if (ev.type === "bs_check" || ev.type === "rover_check") {
       var pt = eventPoint(ev);
       parts.push(pt ? ("CHK/" + pt) : "CHK");
@@ -11460,13 +11680,19 @@
   function checkDeltaText(direct, obs, rec) {
     return signedDeltaText(direct, obs, rec, false);
   }
+  /* v66: a delta / residual in the display unit (a "m" suffix marks a controller metre value) */
+  function duDelta(t) { return dispLen(t, { bareSrc: "us-ft" }); }
+  function duVert(t) {
+    var m = /^([cf]\s*=\s*)(.+)$/i.exec(String(t || ""));
+    return m ? m[1] + duDelta(m[2]) : duDelta(t);
+  }
   function checkShotDeltas(ch) {
     ch = ch || {};
     return {
-      dN: signedDeltaText(ch.dN, ch.nObs, ch.nRec, false),
-      dE: signedDeltaText(ch.dE, ch.eObs, ch.eRec, false),
-      dV: verticalCFText(ch.dV != null && fbTxt(ch.dV) ? ch.dV : ch.dZ, ch.elevObs, ch.elevRec, false),
-      dH: signedDeltaText(ch.dH, ch.hdObs, ch.hdRec, false)
+      dN: duDelta(signedDeltaText(ch.dN, ch.nObs, ch.nRec, false)),
+      dE: duDelta(signedDeltaText(ch.dE, ch.eObs, ch.eRec, false)),
+      dV: duVert(verticalCFText(ch.dV != null && fbTxt(ch.dV) ? ch.dV : ch.dZ, ch.elevObs, ch.elevRec, false)),
+      dH: duDelta(signedDeltaText(ch.dH, ch.hdObs, ch.hdRec, false))
     };
   }
   function checkShotRows(measuredPt, checkedPt, deltas, extraNotes) {
@@ -11507,8 +11733,8 @@
       var code = fbTxt(p.code);
       rows.push({ left: fbTxt(p.pt), right: "", indent: true, cols: [
         { text: kind + (code ? " " + code : "") },
-        { text: signedDeltaText(p.h, "", "", false) },
-        { text: verticalCFText(p.v, "", "", false) }
+        { text: duDelta(signedDeltaText(p.h, "", "", false)) },
+        { text: duVert(verticalCFText(p.v, "", "", false)) }
       ] });
     });
     String(stripImportMarker(ev.notes) || "").split(/\r?\n/).forEach(function (ln) {
@@ -11530,17 +11756,18 @@
   function withFt(v) {
     var t = fbTxt(v);
     if (!t) return "";
-    return /\b(ft|feet|m|meter|metre|meters|metres|')\b|'$/i.test(t) ? t : t + " FT";
+    var d = dispLen(t);
+    return /\b(ft|feet|sft|ift|m|meter|metre|meters|metres|')\b|'$/i.test(d) ? d : d + " " + unitTagLong().toUpperCase();
   }
   function tsSetupBlockRows(ev) {
     var f = (ev && ev.fields) || {};
     var occ = fbTxt(ev.pointNo || f.occupied);
     var res = residualsFrom(ev);
-    var dH = fbTxt(f.bsDH) || fbTxt((res.distance || {}).residual) || fbTxt((res.horizontal || {}).residual);
-    var dV = fbTxt(f.bsDV) || fbTxt((res.vertical || {}).residual);
+    var dH = duDelta(fbTxt(f.bsDH) || fbTxt((res.distance || {}).residual) || fbTxt((res.horizontal || {}).residual));
+    var dV = duDelta(fbTxt(f.bsDV) || fbTxt((res.vertical || {}).residual));
     var lines = [];
     if (occ) lines.push({ text: "INST PT. " + occ });
-    if (fbTxt(f.hi)) lines.push({ text: "HI = " + fbTxt(f.hi) + (fbTxt(f.hiMethod) && isNaN(Number(f.hiMethod)) ? "  " + fbTxt(f.hiMethod) : "") });
+    if (fbTxt(f.hi)) lines.push({ text: "HI = " + withFt(f.hi) + (fbTxt(f.hiMethod) && isNaN(Number(f.hiMethod)) ? "  " + fbTxt(f.hiMethod) : "") });
     else if (fbTxt(f.hiMethod) && isNaN(Number(f.hiMethod))) lines.push({ text: fbTxt(f.hiMethod) });
     if (fbTxt(f.bsPt)) lines.push({ text: "BS PT = " + fbTxt(f.bsPt), side: dH ? "\u0394H. DIST = " + dH : "" });
     else if (dH) lines.push({ text: "", side: "\u0394H. DIST = " + dH });
@@ -11558,7 +11785,7 @@
     var lines = [];
     if (pt) lines.push({ text: "GNSS BASE PT. " + pt });
     else lines.push({ text: "GNSS BASE" });
-    if (fbTxt(f.height)) lines.push({ text: "ANT HT = " + fbTxt(f.height) + (fbTxt(f.heightMethod) ? "  " + fbTxt(f.heightMethod) : "") });
+    if (fbTxt(f.height)) lines.push({ text: "ANT HT = " + withFt(f.height) + (fbTxt(f.heightMethod) ? "  " + fbTxt(f.heightMethod) : "") });
     var ant = antennaReceiverFrom(f);
     if (ant) lines.push({ text: "ANTENNA / RECEIVER = " + ant });
     if (fbTxt(f.sessionStart) || fbTxt(f.sessionEnd)) lines.push({ text: "SESSION " + fbTxt(f.sessionStart) + (fbTxt(f.sessionEnd) ? " \u2013 " + fbTxt(f.sessionEnd) : "") });
@@ -11700,6 +11927,68 @@
     if (cur.length) blocks.push(cur);
     return blocks.map(function (rows) { return { kind: "block", rows: rows, loopHead: head }; });
   }
+  /* ---- v66: condensed field notes. Shots between setups and check shots collapse into one line per run.
+     Counts and ranges come only from the real shots. Tap a range line to expand it inline. ---- */
+  var FB_CONDENSE_KEY = "fn.fbCondense";
+  var fbExpandedRuns = {};
+  function fbRunKeys() {
+    var keys = {};
+    (fieldbookPages || []).forEach(function (pg) { (pg.notes || pg.rows || []).forEach(function (r) { if (r && /[▸▾]/.test((r.right || "") + (r.left || "")) && r.evId) keys[r.evId] = 1; }); });
+    return keys;
+  }
+  /* v66: opt-in, saved per day (default off: every point is listed) */
+  function fbCondenseOn(st) { return !!((st || state) && (st || state).condenseNotes); }
+  function setFbCondense(on) { state.condenseNotes = !!on; scheduleSave(); }
+  function fbShotEvent(ev) {
+    if (!isPointLogEntry(ev)) return false;
+    if (chkMatch((ev.fields && ev.fields.code) || ev.code)) return false;
+    return /^\d+$/.test(String(eventPoint(ev) || "").trim());
+  }
+  function fbRunText(evs) {
+    var nums = evs.map(function (ev) { return parseInt(String(eventPoint(ev)).trim(), 10); });
+    var uniq = {}; nums.forEach(function (n) { uniq[n] = 1; });
+    var u = Object.keys(uniq).map(Number).sort(function (a, b) { return a - b; });
+    var lo = u[0], hi = u[u.length - 1], n = evs.length;
+    var contiguous = (hi - lo + 1) === u.length && u.length === n;
+    var counts = {}, order = [];
+    evs.forEach(function (ev) {
+      var c = String(((ev.fields && ev.fields.code) || ev.code || "")).trim().split(/\s+/)[0].toUpperCase();
+      if (!c) return;
+      if (!counts[c]) { counts[c] = 0; order.push(c); }
+      counts[c]++;
+    });
+    var top = order.slice().sort(function (a, b) { return counts[b] - counts[a]; });
+    var pts = lo === hi ? "Pt " + lo : "Pts " + lo + "-" + hi;
+    var word;
+    if (top.length === 1 && counts[top[0]] === n) word = n + " " + top[0].toLowerCase() + " point" + (n === 1 ? "" : "s");
+    else {
+      word = n + " pt" + (n === 1 ? "" : "s");
+      var shown = top.slice(0, 2).map(function (c) { return c + " " + counts[c]; }).join(", ");
+      if (shown && shown.length <= 16) word += " (" + shown + (top.length > 2 ? " \u2026" : "") + ")";
+    }
+    return pts + ", " + word + (contiguous ? "" : ", gaps");
+  }
+  function condenseFieldBookItems(items, evById) {
+    if (!condenseFieldBookItems.st || !fbCondenseOn(condenseFieldBookItems.st)) return items;
+    var out = [], run = [], runEvs = [];
+    function flush() {
+      if (run.length >= 2) {
+        var key = runEvs[0].id || "";
+        var open = !!fbExpandedRuns[key];
+        out.push({ kind: "line", left: "", right: (open ? "\u25be " : "\u25b8 ") + fbRunText(runEvs) + (open ? "  (tap to hide)" : ""), evId: key, condenseKey: key });
+        if (open) run.forEach(function (it) { out.push(it); });
+      } else run.forEach(function (it) { out.push(it); });
+      run = []; runEvs = [];
+    }
+    items.forEach(function (it) {
+      var ev = it.evId && evById[it.evId];
+      if (it.kind === "line" && ev && fbShotEvent(ev)) { run.push(it); runEvs.push(ev); return; }
+      flush();
+      out.push(it);
+    });
+    flush();
+    return out;
+  }
   function fieldBookItems(st) {
     var evs = (((st || state).events) || []).slice().sort(function (a, b) {
       return eventSortKey(a).localeCompare(eventSortKey(b));
@@ -11741,9 +12030,9 @@
         var sf = ev.fields || {};
         var code = String(sf.codeLine || "").trim();
         if (code) items.push({ kind: "line", left: ev.time ? String(ev.time).slice(0, 5) : "", right: code });
-        if (String(sf.northing || "").trim()) items.push({ kind: "line", left: "", right: "Northing = " + String(sf.northing).trim() });
-        if (String(sf.easting || "").trim()) items.push({ kind: "line", left: "", right: "Easting = " + String(sf.easting).trim() });
-        if (String(sf.verticalDistance || "").trim()) items.push({ kind: "line", left: "", right: "Vertical distance = " + String(sf.verticalDistance).trim() });
+        if (String(sf.northing || "").trim()) items.push({ kind: "line", left: "", right: "Northing = " + dispCoord(sf.northing, "us-ft") });
+        if (String(sf.easting || "").trim()) items.push({ kind: "line", left: "", right: "Easting = " + dispCoord(sf.easting, "us-ft") });
+        if (String(sf.verticalDistance || "").trim()) items.push({ kind: "line", left: "", right: "Vertical distance = " + dispLen(sf.verticalDistance) });
         return;
       }
       if (ev.type === "sketch") {
@@ -11803,7 +12092,10 @@
       for (k = n0; k < items.length; k++) items[k].evId = ev.id || "";
     });
     levelBookBlocks((st || state).level).forEach(function (b) { items.push(b); });
-    return items;
+    var byId = {};
+    evs.forEach(function (ev) { if (ev && ev.id) byId[ev.id] = ev; });
+    condenseFieldBookItems.st = st || state;
+    return condenseFieldBookItems(items, byId);
   }
   function revokeFieldBookUrls() {
     fieldbookObjectUrls.forEach(function (u) { try { URL.revokeObjectURL(u); } catch (e) {} });
@@ -11848,6 +12140,8 @@
   function rebuildFieldBookPages() {
     if (!window.FNFieldBook) { fieldbookPages = []; return fieldbookPages; }
     fieldbookSettings = FNFieldBook.loadSettings();
+    if ($("fbCondenseWrap")) $("fbCondenseWrap").classList.toggle("hidden", fieldbookMode === "month");
+    if ($("fbCondense")) $("fbCondense").checked = fbCondenseOn();
     if (fieldbookMode === "month") {
       fieldbookPages = FNFieldBook.paginate({
         settings: fieldbookSettings,
@@ -12469,11 +12763,24 @@
     doc.para([h.projectTitle || h.jobName || "Field notes", h.jobNo ? "Job " + h.jobNo : "", typ, h.date || "", h.weather || "", formatPointRangeLine(), "CRS: " + FNCrs.formatLine(crsObj())].filter(Boolean).join("  |  "), true);
     doc.gap(6);
     var evs = (state.events || []).slice().sort(function (a, b) { return eventSortKey(a).localeCompare(eventSortKey(b)); });
+    /* v66: typed PDF follows the day's Condense setting */
+    if (fbCondenseOn()) {
+      var packed = [], run = [];
+      var flushRun = function () {
+        if (run.length >= 2) packed.push({ type: "__run", text: fbRunText(run) });
+        else packed = packed.concat(run);
+        run = [];
+      };
+      evs.forEach(function (ev) { if (fbShotEvent(ev)) run.push(ev); else { flushRun(); packed.push(ev); } });
+      flushRun();
+      evs = packed;
+    }
     if (!evs.length) doc.para("No entries were logged this day.");
     var chain = Promise.resolve();
     evs.forEach(function (ev) {
       chain = chain.then(function () {
         var line;
+        if (ev.type === "__run") { doc.para(ev.text, true); return; }
         if (isPointLogEntry(ev)) {
           line = [enteredPointDescription(ev), ev.time || "", eventPoint(ev) ? "Pt " + eventPoint(ev) : "", ev.status || ""].filter(Boolean).join("  ");
           doc.para(line, true);
@@ -12655,9 +12962,9 @@
     doc.para([sheet.jobName, sheet.jobNo, state.header.date].filter(Boolean).join("  |  "));
     (sheet.holes || []).forEach(function (hole, i) {
       doc.para("Manhole " + (i + 1) + "  Point " + (hole.pointNo || ""), true);
-      doc.para([hole.desc1, hole.desc2, hole.rimElev ? "Rim " + hole.rimElev : ""].filter(Boolean).join("  |  "));
+      doc.para([hole.desc1, hole.desc2, hole.rimElev ? "Rim " + dispLen(hole.rimElev) + " " + unitTag() : ""].filter(Boolean).join("  |  "));
       var rows = [["Dir", "Size", "Inv", "Dip", "Notes"]];
-      (hole.pipes || []).forEach(function (r) { rows.push([r.pt || r.dir || "", r.size || "", r.ie || "", r.dip || "", r.notes || ""]); });
+      (hole.pipes || []).forEach(function (r) { rows.push([r.pt || r.dir || "", r.size || "", dispLen(r.ie || ""), dispLen(r.dip || ""), r.notes || ""]); });
       if (rows.length > 1) doc.table(rows);
     });
     return Promise.resolve(doc.blob());
@@ -12708,8 +13015,28 @@
     if ($("btnDayMenu")) $("btnDayMenu").addEventListener("click", openDayMenu);
     if ($("fbStage")) $("fbStage").addEventListener("click", function (e) {
       var hit = e.target && e.target.closest && e.target.closest("[data-ev]");
-      if (hit && fieldbookMode === "day") editFromBook(hit.getAttribute("data-ev"));
+      if (!hit) return;
+      var id = hit.getAttribute("data-ev");
+      /* v66: tap a condensed range line to expand / collapse it inline */
+      if (fbCondenseOn() && hit.querySelector && /[▸▾]/.test(hit.textContent || "") && Object.prototype.hasOwnProperty.call(fbRunKeys(), id)) {
+        fbExpandedRuns[id] = !fbExpandedRuns[id];
+        rebuildFieldBookPages();
+        if (fieldbookIndex >= fieldbookPages.length) fieldbookIndex = Math.max(0, fieldbookPages.length - 1);
+        paintFieldBook();
+        return;
+      }
+      if (fieldbookMode === "day") editFromBook(hit.getAttribute("data-ev"));
     });
+    if ($("fbCondense")) {
+      $("fbCondense").checked = fbCondenseOn();
+      $("fbCondense").addEventListener("change", function () {
+        setFbCondense($("fbCondense").checked);
+        fbExpandedRuns = {};
+        rebuildFieldBookPages();
+        fieldbookIndex = Math.min(fieldbookIndex, Math.max(0, fieldbookPages.length - 1));
+        paintFieldBook();
+      });
+    }
     if ($("btnPhotoReport")) $("btnPhotoReport").addEventListener("click", function () { openPhotoReport("field"); });
     if ($("prPrev")) $("prPrev").addEventListener("click", function () { photoReportGo(-1); });
     if ($("prNext")) $("prNext").addEventListener("click", function () { photoReportGo(1); });
