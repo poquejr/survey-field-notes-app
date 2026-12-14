@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 62;
+  var APP_VERSION = 63;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1504,9 +1504,23 @@
     $("nsNote").onclick = function () { fromPicker(openNoteSketch, function () { openEventEditor({ type: "note" }); }); };
     $("nsSketch").onclick = function () { fromPicker(openNoteSketch, function () { openSketch(); }); };
   }
+  /* v63: one Sketches item: hand sketch, or a sketch built from the day's points */
+  function openSketchesPicker() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    openOverlay("Sketches", "");
+    $("ovBody").innerHTML = '<div class="menu-grid" id="skPickGrid"><button type="button" class="circle-btn" id="spHand">Hand</button><button type="button" class="circle-btn" id="spPole">Pole</button>' +
+      '<button type="button" class="circle-btn" id="spControl">Control</button><button type="button" class="circle-btn" id="spTopo">Topo</button><button type="button" class="circle-btn" id="spMarkout">Markout</button></div>' +
+      '<p class="hint">Hand is a blank sheet. Pole, Control, Topo and Markout are drawn from today’s points; each sheet opens in the sketch editor afterwards so you can move, add, erase or relabel anything. Sketches print at the end of the Field Book.</p>';
+    $("ovFoot").innerHTML = "";
+    $("spHand").onclick = function () { fromPicker(openSketchesPicker, function () { openSketch(); }); };
+    $("spPole").onclick = function () { fromPicker(openSketchesPicker, function () { openPoleSketch(); }); };
+    $("spControl").onclick = function () { fromPicker(openSketchesPicker, function () { openControlSketch(); }); };
+    $("spTopo").onclick = function () { fromPicker(openSketchesPicker, function () { openTopoSketch(); }); };
+    $("spMarkout").onclick = function () { fromPicker(openSketchesPicker, function () { openTopoSketch("markout"); }); };
+  }
   var DAY_MENU = [
-    ["dmNoteSketch", "Note / Sketch", function () { openNoteSketch(); }],
-    ["dmPoleSketch", "Create Pole Sketch", function () { openPoleSketch(); }],
+    ["dmNote", "Note", function () { openEventEditor({ type: "note" }); }],
+    ["dmSketches", "Sketches", function () { openSketchesPicker(); }],
     ["dmInfo", "Day info & log", function () { fieldFrom = "collect"; showView("field"); }],
     ["dmPhotoReport", "Photo Report", function () { openPhotoReport("collect"); }],
     ["dmLevel", "Level Notes", function () { fieldFrom = "collect"; showView("level"); }],
@@ -1528,7 +1542,7 @@
     $("ovFoot").innerHTML = "";
     DAY_MENU.forEach(function (d) {
       $(d[0]).onclick = function () {
-        var overlayTarget = d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNoteSketch" || d[0] === "dmPoleSketch";
+        var overlayTarget = d[0] === "dmNavigate" || d[0] === "dmFinish" || d[0] === "dmNote" || d[0] === "dmSketches";
         if (overlayTarget) { fromPicker(openDayMenu, d[2]); return; }
         closeOverlay({ noReturn: true });
         d[2]();
@@ -7030,7 +7044,8 @@
     { id: "survey", label: "Survey", items: [
       { id: "control", label: "Control point" },
       { id: "monFound", label: "Monument found" },
-      { id: "monSet", label: "Monument set" }
+      { id: "monSet", label: "Monument set" },
+      { id: "shot", label: "Shot point" }
     ]},
     { id: "other", label: "Other", items: [
       { id: "tree", label: "Tree" },
@@ -7109,6 +7124,7 @@
     if (o.size != null && isFinite(Number(o.size))) o.size = Number(o.size) * scale;
     if (o.width != null && isFinite(Number(o.width))) o.width = Number(o.width) * scale;
     if (o.fontSize != null && isFinite(Number(o.fontSize))) o.fontSize = Number(o.fontSize) * scale;
+    if (o.type === "image") { o.w = Number(o.w || 0) * scale; o.h = Number(o.h || 0) * scale; }
     if (o.labelDx != null && isFinite(Number(o.labelDx))) o.labelDx = Number(o.labelDx) * scale;
     if (o.labelDy != null && isFinite(Number(o.labelDy))) o.labelDy = Number(o.labelDy) * scale;
     if (Array.isArray(o.points)) {
@@ -7297,6 +7313,7 @@
       ctx.fill();
     }
     if (kind === "control") { tri(false); dot(s * 0.2); }
+    else if (kind === "shot") { dot(s * 0.32); }
     else if (kind === "monFound") { circ(false, s); dot(s * 0.22); }
     else if (kind === "monSet") {
       circ(true, s * 0.85);
@@ -7515,7 +7532,7 @@
     var loc = isPoleSymbol(obj) ? String(obj.locNo || "").trim() : "";
     if (!pt && !pole && !loc && obj.label) pt = String(obj.label).trim();
     var lines = [];
-    if (pt) lines.push("Pt " + pt);
+    if (pt) lines.push("Pt " + pt + (!isPoleSymbol(obj) && obj.code ? " " + obj.code : ""));
     if (pole) lines.push("Pole " + pole);
     if (loc) lines.push("Loc " + loc);
     return lines;
@@ -7646,6 +7663,8 @@
         }
       } else if (o.type === "circle") {
         out.push({ kind: "ring", x: o.x, y: o.y, r: o.r || 0, w: o.width || 1.3 });
+      } else if (o.type === "image") {
+        out.push({ kind: "box", x: o.x, y: o.y, w: o.w, h: o.h + 18 });
       } else if (o.type === "symbol") {
         var sb = symbolLocalBounds(o.kind, o.size || 18);
         out.push({ kind: "rbox", x: o.x, y: o.y, ox: sb.cx, oy: sb.cy, hw: sb.hw + 3, hh: sb.hh + 3, angle: symbolAngleRad(o) });
@@ -7902,8 +7921,40 @@
     if (obj.type === "text") obj.fontSize = Math.max(12, Math.round(22 * scale));
     if (obj.type === "erase") obj.width = Math.max(10, Math.round(18 * scale));
   }
+  /* v63: photos placed on a generated sketch (a small JPEG data URL kept with the sketch) */
+  var SKETCH_IMG_CACHE = {};
+  var sketchImageRedraw = null;
+  function sketchImage(src) {
+    var im = SKETCH_IMG_CACHE[src];
+    if (!im) {
+      im = new Image();
+      im.onload = function () { if (sketchImageRedraw) sketchImageRedraw(); };
+      im.src = src;
+      SKETCH_IMG_CACHE[src] = im;
+    }
+    return im;
+  }
+  function preloadSketchImages(objs) {
+    var list = (objs || []).filter(function (o) { return o && o.type === "image" && o.src; });
+    return Promise.all(list.map(function (o) {
+      var im = sketchImage(o.src);
+      if (im.complete && im.naturalWidth) return null;
+      return new Promise(function (res) { var done = function () { res(); }; im.addEventListener("load", done); im.addEventListener("error", done); setTimeout(done, 3000); });
+    }));
+  }
   function drawSketchObject(ctx, obj) {
     if (!obj) return;
+    if (obj.type === "image") {
+      var im = obj.src ? sketchImage(obj.src) : null;
+      ctx.save();
+      ctx.setLineDash([]);
+      if (im && im.complete && im.naturalWidth) ctx.drawImage(im, obj.x, obj.y, obj.w, obj.h);
+      ctx.strokeStyle = sketchInk(); ctx.lineWidth = 1;
+      ctx.strokeRect(obj.x, obj.y, obj.w, obj.h);
+      if (obj.caption) { ctx.fillStyle = sketchInk(); ctx.font = "13px sans-serif"; ctx.textAlign = "left"; ctx.fillText("Photo " + obj.caption, obj.x, obj.y + obj.h + 15); }
+      ctx.restore();
+      return;
+    }
     if (obj.type === "stroke" || obj.type === "erase") {
       var pts = obj.points || [];
       if (pts.length < 1) return;
@@ -7940,12 +7991,15 @@
         ey = obj.y2 - Math.sin(ang) * rad;
       }
       sketchSetStroke(ctx, !!obj.dashed, lw);
+      /* v63: reference-only street centrelines are light grey */
+      if (obj.ref) { ctx.save(); ctx.strokeStyle = "#9a9a9a"; ctx.setLineDash([4, 6]); }
       ctx.beginPath();
       /* v53: a guy from a new (open) pole starts at the bottom edge of the circle, not through it */
       var sIn = obj.type === "guy" ? (Number(obj.startInset) || 0) : 0;
       ctx.moveTo(obj.x1 + Math.cos(ang) * sIn, obj.y1 + Math.sin(ang) * sIn);
       ctx.lineTo(ex, ey);
       ctx.stroke();
+      if (obj.ref) ctx.restore();
       ctx.setLineDash([]);
       if (obj.type === "guy") {
         var gst = obj.guyStyle || "anchor";
@@ -8101,6 +8155,9 @@
         expandSketchBox(b, o.x2, o.y2, 16);
       } else if (o.type === "stroke") {
         (o.points || []).forEach(function (pt) { expandSketchBox(b, pt.x, pt.y, (o.width || 2) + 4); });
+      } else if (o.type === "image") {
+        expandSketchBox(b, o.x, o.y, 2);
+        expandSketchBox(b, o.x + o.w, o.y + o.h + 18, 2);
       }
       if (o._ann) {
         expandSketchBox(b, o._ann.x, o._ann.y, 2);
@@ -8245,6 +8302,7 @@
     opts = opts || {};
     var ev = existing || { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), fields: {} };
     ev.fields = ev.fields || {};
+    sketchImageRedraw = function () { try { invalidateScene(); redraw(); } catch (e) { /* editor closed */ } };
     openOverlay("Sketch", existing && !existing.__quick ? "Edit" : "New");
     var toolBtns = [
       ["select", "Select"],
@@ -8795,6 +8853,7 @@
     function distToObject(o, p) {
       if (!o) return 1e9;
       if (o.type === "symbol" || o.type === "text") return Math.hypot((o.x || 0) - p.x, (o.y || 0) - p.y);
+      if (o.type === "image") return Math.hypot(Math.max(o.x - p.x, 0, p.x - (o.x + o.w)), Math.max(o.y - p.y, 0, p.y - (o.y + o.h)));
       if (o.type === "circle") return Math.abs(Math.hypot(p.x - (o.x || 0), p.y - (o.y || 0)) - (o.r || 0));
       if (o.type === "line" || o.type === "guy") return distPointToSeg(p.x, p.y, o.x1, o.y1, o.x2, o.y2);
       if (o.type === "stroke" || o.type === "erase") {
@@ -8842,7 +8901,7 @@
     }
     function translateObject(o, dx, dy) {
       if (!o) return;
-      if (o.type === "symbol" || o.type === "text" || o.type === "circle") { o.x = (o.x || 0) + dx; o.y = (o.y || 0) + dy; }
+      if (o.type === "symbol" || o.type === "text" || o.type === "circle" || o.type === "image") { o.x = (o.x || 0) + dx; o.y = (o.y || 0) + dy; }
       else if (o.type === "line" || o.type === "guy") { o.x1 += dx; o.y1 += dy; o.x2 += dx; o.y2 += dy; }
       else if (o.type === "stroke" || o.type === "erase") {
         (o.points || []).forEach(function (pt) { pt.x += dx; pt.y += dy; });
@@ -8927,6 +8986,7 @@
     }
     function objectBounds(o) {
       if (!o) return { x: 0, y: 0, w: 0, h: 0 };
+      if (o.type === "image") return { x: o.x, y: o.y, w: o.w, h: o.h };
       var pad, minx, miny, maxx, maxy;
       if (o.type === "symbol") {
         pad = (o.size || 18) + 10;
@@ -10072,7 +10132,7 @@
     function slot(name) {
       var k = key(name);
       if (!k) return null;
-      if (!byName[k]) { byName[k] = { pt: String(name).trim(), code: "", desc: "", n: "", e: "" }; order.push(k); }
+      if (!byName[k]) { byName[k] = { pt: String(name).trim(), code: "", desc: "", n: "", e: "", lat: "", lon: "" }; order.push(k); }
       return byName[k];
     }
     function setCoords(r, n, e, fromJxl) {
@@ -10092,12 +10152,14 @@
       if (code && !r.code) r.code = code;
       if (desc && !r.desc) r.desc = desc;
       setCoords(r, f.n != null ? f.n : ev.n, f.e != null ? f.e : ev.e, ev.importedFrom === "JXL");
+      if (!r.lat && (ev.lat || f.lat)) { r.lat = ev.lat || f.lat; r.lon = ev.lon || f.lon; }
     });
     (state.importedPoints || []).concat(state.controlList || []).forEach(function (ip) {
       var r = slot(ip.name || ip.pt);
       if (!r) return;
       if (ip.desc && !r.code && !r.desc) r.desc = String(ip.desc).trim();
       setCoords(r, ip.n, ip.e, ip.importedFrom === "JXL");
+      if (!r.lat && ip.lat) { r.lat = ip.lat; r.lon = ip.lon; }
     });
     return { points: order.map(function (k) { return byName[k]; }), unitsUnknown: unitsUnknown, unitsKnown: !!f2m };
   }
@@ -10110,7 +10172,14 @@
     { id: "newPole", label: "New pole", use: "Pole Sketch" },
     { id: "exAnchor", label: "Existing anchor", use: "Pole Sketch" },
     { id: "newAnchor", label: "New anchor", use: "Pole Sketch" },
-    { id: "chkShot", label: "Check shot", use: "Field Book", note: "the code starts with one of these", def: "CHK" }
+    { id: "chkShot", label: "Check shot", use: "Field Book", note: "the code starts with one of these", def: "CHK" },
+    { id: "ctrl", label: "Control", use: "Control Sketch", def: "CP, CTRL, CONTROL, MON" },
+    { id: "markout", label: "Markout", use: "Markout Sketch", def: "ECPM" },
+    { id: "lnBegin", label: "Line begin", use: "Topo / Markout linework", note: "word after the code", def: "B, BEG, BEGIN" },
+    { id: "lnEnd", label: "Line end", use: "Topo / Markout linework", def: "E, END" },
+    { id: "lnCurveBegin", label: "Curve begin", use: "Topo / Markout linework", def: "BC" },
+    { id: "lnCurveEnd", label: "Curve end", use: "Topo / Markout linework", def: "EC" },
+    { id: "lnClose", label: "Line close", use: "Topo / Markout linework", def: "CLO, CLOSE" }
   ];
   var appRoles = null;
   function roleDefault(id) {
@@ -10168,6 +10237,14 @@
     ROLE_DEFS.forEach(function (d) { if (!ids || ids.indexOf(d.id) >= 0) next[d.id] = roleDefault(d.id); });
     saveRoles(next);
   }
+  /* whole-word match of a role's words in a point's code or description */
+  function roleMatches(id, code, desc) {
+    if (!appRoles) loadRoles();
+    var w = roleWords(appRoles[id]);
+    if (!w.length) return false;
+    var t = String(code || "") + " " + String(desc || "");
+    return w.some(function (x) { return new RegExp("(^|[^A-Za-z0-9])" + reEsc(x) + "(?![A-Za-z0-9])", "i").test(t); });
+  }
   function reEsc(s) { return String(s).replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&").replace(/ /g, "\\s+"); }
   /* a point log whose code starts with a Check shot role word (CHK by default): -> { rest } or null */
   function chkMatch(code) {
@@ -10178,6 +10255,152 @@
     if (!w.length) return null;
     var m = new RegExp("^(?:" + w.map(reEsc).join("|") + ")(?![A-Za-z0-9_])[\\s\\/:\\-]*", "i").exec(code);
     return m ? { rest: code.slice(m[0].length) } : null;
+  }
+  /* ---- v63: Control Sketch: an overview of the day's control and a detail sheet per point ---- */
+  function controlCandidates(day) {
+    var setups = {}, why = {};
+    (state.events || []).forEach(function (ev) {
+      if (ev.type !== "gnss_base" && ev.type !== "ts_setup" && ev.type !== "network_rtk" && ev.type !== "bs_check") return;
+      var f = ev.fields || {};
+      var occ = eventPoint(ev), bs = f.bsPt || f.backsight || "";
+      if (occ && ev.type !== "bs_check") setups[occ.toLowerCase()] = "setup";
+      if (bs) setups[String(bs).trim().toLowerCase()] = setups[String(bs).trim().toLowerCase()] || "backsight";
+    });
+    var out = [];
+    day.points.forEach(function (p) {
+      var k = p.pt.toLowerCase(), byCode = roleMatches("ctrl", p.code, p.desc);
+      if (!byCode && !setups[k]) return;
+      out.push({ pt: p.pt, code: p.code, desc: p.desc, e: p.e, n: p.n, lat: p.lat, lon: p.lon, why: byCode ? "control code" : setups[k], hasXY: p.e !== "" && p.n !== "", mon: FNSketchGen.monFromText(p.code, p.desc), note: "" });
+    });
+    return out;
+  }
+  function sketchDistFmt() {
+    var u = (state.header && state.header.crsUnits) || "";
+    if (u === "us-ft") return function (m) { return (m / (1200 / 3937)).toFixed(2) + "'"; };
+    if (u === "intl-ft") return function (m) { return (m / 0.3048).toFixed(2) + "'"; };
+    return function (m) { return m.toFixed(2) + " m"; };
+  }
+  function monumentPhotoFor(pt) {
+    var key = String(pt || "").trim().toLowerCase();
+    var ph = (state.events || []).filter(function (e) { return e.type === "photo" && e.fileId && eventPoint(e).toLowerCase() === key; });
+    ph.sort(function (a, b) { return ((b.fields && b.fields.photoMode) === "monument") - ((a.fields && a.fields.photoMode) === "monument"); });
+    if (!ph.length || !window.FNIdb) return Promise.resolve(null);
+    return FNIdb.fileGet(ph[0].fileId).then(function (rec) {
+      if (!rec || !rec.blob) return null;
+      return blobToImage(rec.blob).then(function (img) {
+        if (!img) return null;
+        var k = Math.min(1, 360 / Math.max(img.width, img.height));
+        var c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        return { src: c.toDataURL("image/jpeg", 0.72), w: c.width, h: c.height };
+      });
+    }).catch(function () { return null; });
+  }
+  function openControlSketch() {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    loadRoles();
+    var day = poleSketchDayPoints();
+    for (var di = 0; di < day.points.length; di++) { var dp = day.points[di]; dp.e = dp.e === "" ? "" : Number(dp.e); dp.n = dp.n === "" ? "" : Number(dp.n); }
+    var cands = controlCandidates(day);
+    openOverlay("Control Sketch", "From today\u2019s points");
+    var roleTxt = esc(appRoles.ctrl || "\u2014");
+    var h = '<p class="hint">Control is picked by the Control App role (' + roleTxt + ') and by today\u2019s setup and backsight points. <button type="button" class="link-btn" id="csRoles" style="min-height:0;padding:0">Edit in Settings</button></p>';
+    if (!cands.length) {
+      h += '<p class="hint" id="csStatus">No control found in today\u2019s points (' + day.points.length + ' checked). Nothing was drawn.</p>';
+      $("ovBody").innerHTML = h; $("ovFoot").innerHTML = "";
+    } else {
+      h += '<div class="cs-list" id="csList">' + cands.map(function (c, i) {
+        return '<div class="cs-item"><label class="chk"><input type="checkbox" data-csi="' + i + '"' + (c.hasXY ? " checked" : " disabled") + '> <b>' + esc(c.pt) + '</b> ' + esc(c.code || c.desc || "") +
+          ' <small class="hint">(' + esc(c.why) + (c.hasXY ? "" : ", no coordinates, not drawn") + ')</small></label>' +
+          (c.hasXY ? '<div class="cs-row"><select data-csmon="' + i + '" aria-label="Found or set"><option value="">FND / SET?</option><option value="FND"' + (c.mon === "FND" ? " selected" : "") + '>FND</option><option value="SET"' + (c.mon === "SET" ? " selected" : "") + '>SET</option></select>' +
+            '<input type="text" data-csnote="' + i + '" placeholder="To find it (optional)" autocomplete="off"></div>' : "") + "</div>";
+      }).join("") + "</div>" +
+        '<label class="chk"><input type="checkbox" id="csOverview" checked> Overview sheet</label>' +
+        '<label class="chk"><input type="checkbox" id="csDetail" checked> A detail sheet for each point (ties to the nearest shots, photo, note)</label>' +
+        '<label class="chk"><input type="checkbox" id="csStreets" checked> Add street names (needs internet)</label>' +
+        '<p class="hint" id="csStatus"></p>';
+      $("ovBody").innerHTML = h;
+      $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="csCreate">Create Control Sketch</button>';
+      $("csCreate").onclick = function () {
+        var chosen = [];
+        cands.forEach(function (c, i) {
+          var box = document.querySelector('[data-csi="' + i + '"]');
+          if (!box || !box.checked) return;
+          var mon = document.querySelector('[data-csmon="' + i + '"]'), note = document.querySelector('[data-csnote="' + i + '"]');
+          c.mon = mon ? mon.value : c.mon; c.note = note ? note.value.trim() : "";
+          chosen.push(c);
+        });
+        if (!chosen.length) { toast("Pick at least one point"); return; }
+        var wantOv = $("csOverview").checked, wantDet = $("csDetail").checked;
+        if (!wantOv && !wantDet) { toast("Pick the overview, the detail sheets, or both"); return; }
+        var st = $("csStatus"); st.textContent = "Building\u2026";
+        $("csCreate").disabled = true;
+        var isCtrl = {}; cands.forEach(function (c) { isCtrl[c.pt.toLowerCase()] = 1; });
+        var shots = day.points.filter(function (p) { return p.e !== "" && p.n !== "" && !isCtrl[p.pt.toLowerCase()]; });
+        var fmt = sketchDistFmt();
+        Promise.all(chosen.map(function (c) { return wantDet ? monumentPhotoFor(c.pt) : Promise.resolve(null); })).then(function (photos) {
+          var sheets = [];
+          if (wantOv) sheets.push(FNSketchGen.controlOverview(chosen));
+          if (wantDet) chosen.forEach(function (c, i) {
+            c.photo = photos[i];
+            var sh = FNSketchGen.controlDetail(c, FNSketchGen.nearestTies(c, shots, 3, 60), { fmtDist: fmt });
+            sh.pointNo = c.pt;
+            sheets.push(sh);
+          });
+          return ($("csStreets").checked ? streetsForSheets(sheets, day, st) : Promise.resolve({ note: "" })).then(function (res) {
+            saveGeneratedSketches(sheets, "Control Sketch", "control-sketch", res.note);
+          });
+        }).catch(function () { toast("Control Sketch could not be built"); if ($("csCreate")) $("csCreate").disabled = false; });
+      };
+    }
+    $("csRoles").onclick = function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
+  }
+  /* ---- v63: Topo Sketch: the day's shots with number and code; line-code points joined ---- */
+  function lineCodeSet() {
+    var set = {};
+    currentCodes().forEach(function (c) { if (c && c.type === "line" && c.code) set[String(c.code).trim().toUpperCase()] = 1; });
+    return set;
+  }
+  /* the linework control words, from App roles (one place) */
+  function lineCtrl() {
+    if (!appRoles) loadRoles();
+    var up = function (id) { return roleWords(appRoles[id]).map(function (w) { return w.toUpperCase(); }); };
+    return { begin: up("lnBegin"), end: up("lnEnd"), curveBegin: up("lnCurveBegin"), curveEnd: up("lnCurveEnd"), close: up("lnClose") };
+  }
+  /* Topo: all of today's shots. Markout: only points matching the Markout App role. Same linework engine for both. */
+  function openTopoSketch(mode) {
+    if (!activeDayId) { toast("Open a day first"); return; }
+    var mk = mode === "markout";
+    var name = mk ? "Markout Sketch" : "Topo Sketch";
+    var day = poleSketchDayPoints();
+    var pts = day.points.filter(function (p) { return p.e !== "" && p.n !== ""; }).map(function (p) { return Object.assign({}, p, { e: Number(p.e), n: Number(p.n) }); });
+    if (!appRoles) loadRoles();
+    if (mk) pts = pts.filter(function (p) { var t = String(p.code || "").trim().split(/\s+/)[0]; return roleMatches("markout", t, "") || roleMatches("markout", t.replace(/\d+$/, ""), ""); });
+    var C = lineCtrl(), lines = lineCodeSet(), lineList = Object.keys(lines);
+    var cw = function (k) { return C[k].join(" / ") || "\u2014"; };
+    openOverlay(name, "From today\u2019s points");
+    if (!pts.length) {
+      $("ovBody").innerHTML = '<p class="hint" id="tsStatus">' + (mk ? "No markout points with coordinates today. Markout points are coded " + esc(appRoles.markout || "\u2014") + " (App roles in Settings)."
+        : "No points with coordinates today (" + day.points.length + " checked). Import a JobXML or a points file first.") + ' Nothing was drawn.</p>';
+      $("ovFoot").innerHTML = ""; return;
+    }
+    $("ovBody").innerHTML = '<p class="hint">Plots ' + pts.length + ' point' + (pts.length === 1 ? "" : "s") + ' with number and code. No contours.</p>' +
+      '<p class="hint" id="tsLines">Linework: any code joins in shot order when a control word follows it, for example <b>BG1 ' + esc(C.begin[0] || "B") + '</b>. The first word is the string, so BG1, BG2 and ECPM run as separate strings at the same time. ' +
+        'Begin ' + esc(cw("begin")) + ' \u00b7 end ' + esc(cw("end")) + ' \u00b7 curve ' + esc(cw("curveBegin")) + ' to ' + esc(cw("curveEnd")) + ' \u00b7 close ' + esc(cw("close")) + '.' +
+        (!mk && lineList.length ? " Line codes from your codebook join even without control words: " + esc(lineList.slice(0, 20).join(", ")) + (lineList.length > 20 ? "\u2026" : "") + "." : "") +
+        ' <button type="button" class="link-btn" id="tsRoles" style="min-height:0;padding:0">Change in Settings</button></p>' +
+      '<label class="chk"><input type="checkbox" id="tsStreets" checked> Add street names (needs internet)</label><p class="hint" id="tsStatus"></p>';
+    $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="tsCreate">Create ' + name + '</button>';
+    $("tsRoles").onclick = function () { openSettings(); var rc = $("roleCard"); if (rc && rc.scrollIntoView) rc.scrollIntoView(); };
+    $("tsCreate").onclick = function () {
+      $("tsCreate").disabled = true;
+      var sh = FNSketchGen.topo(pts, { ctrl: C, title: name, kind: mk ? "markout" : "topo",
+        isLine: function (c) { return mk || !!lines[c] || !!lines[c.replace(/\d+$/, "")]; } });
+      ($("tsStreets").checked ? streetsForSheets([sh], day, $("tsStatus")) : Promise.resolve({ note: "" })).then(function (res) {
+        saveGeneratedSketches([sh], name, mk ? "markout-sketch" : "topo-sketch", res.note);
+      });
+    };
   }
   function openPoleSketch() {
     if (!activeDayId) { toast("Open a day first"); return; }
@@ -10204,7 +10427,7 @@
     }
     function render() {
       var plan = FNPoleSketch.plan(day.points);
-      poleSketchState = { plan: plan, zone: zone, unitsUnknown: day.unitsUnknown };
+      poleSketchState = { plan: plan, zone: zone, unitsUnknown: day.unitsUnknown, day: day };
       var c = plan.counts, per = FNPoleSketch.POLES_PER_SHEET, cd = FNPoleSketch.getCodes();
       var n = plan.sheets.length;
       var html;
@@ -10249,61 +10472,85 @@
     }
     render();
   }
-  /* street names: one small Overpass query per sheet; any problem just means no names */
-  function loadPoleStreets(plan, zone) {
-    if (!zone) return Promise.resolve({ note: "Street names skipped: set the job coordinate zone first" });
-    if (poleSketchState && poleSketchState.unitsUnknown) return Promise.resolve({ note: "Street names skipped: set the job grid units first" });
-    if (navigator.onLine === false) return Promise.resolve({ note: "Street names unavailable offline" });
-    var ok = 0, tried = 0;
-    return Promise.all(plan.sheets.map(function (sh) {
-      var g = sh.grid, pad = Math.max(25, 0.2 * Math.max(g.e1 - g.e0, g.n1 - g.n0));
-      var box;
-      try {
-        var cs = [[g.e0 - pad, g.n0 - pad], [g.e1 + pad, g.n0 - pad], [g.e0 - pad, g.n1 + pad], [g.e1 + pad, g.n1 + pad]].map(function (q) { return FNCrs.gridToLonLat(q[0], q[1], zone, "m"); });
-        box = { s: Math.min.apply(null, cs.map(function (q) { return q.lat; })), n: Math.max.apply(null, cs.map(function (q) { return q.lat; })), w: Math.min.apply(null, cs.map(function (q) { return q.lon; })), e: Math.max.apply(null, cs.map(function (q) { return q.lon; })) };
-        /* the converted spot must be a believable place in the US, otherwise the zone or units are wrong: skip */
-        if (!(isFinite(box.s) && box.s > 17 && box.n < 72 && box.w > -170 && box.e < -60) || (box.n - box.s) > 0.05 || (box.e - box.w) > 0.05) return null;
-      } catch (e) { return null; }
-      tried++;
-      return FNPoleSketch.fetchRoads(box, 8000).then(function (roads) {
-        ok++;
-        var ways = roads.map(function (w) {
-          return { name: w.name, pts: w.pts.map(function (q) { var r = FNCrs.lonLatToGrid(q.lon, q.lat, zone, "m"); return { e: r.e, n: r.n }; }) };
+  /* v63: street names for every generated sketch (Pole, Control, Topo). One shared lookup (js/streets.js); a note is drawn on the
+     sheet whenever names cannot be had, so they never just disappear. */
+  function sketchZone() {
+    var z = (state.header && state.header.crsZone) || "";
+    return z && z !== "GEOGRAPHIC" ? ((FNCrs.resolveZoneId && FNCrs.resolveZoneId(z)) || z) : "";
+  }
+  function streetsForSheets(sheets, day, statusEl) {
+    var gg = FNStreets.geo({ zone: sketchZone(), points: day.points.filter(function (p) { return p.n !== "" && p.e !== ""; }), unitsUnknown: day.unitsUnknown });
+    if (!gg.geo) {
+      sheets.forEach(function (sh) { FNStreets.place(sh, null, { ok: false, note: "Street names skipped: " + gg.note }, { noteY: sh.noteY }); });
+      return Promise.resolve({ note: "Street names skipped: " + gg.note });
+    }
+    var named = 0, failed = 0, chain = Promise.resolve();
+    sheets.forEach(function (sh, k) {
+      chain = chain.then(function () {
+        var spots = FNStreets.spotsFor(gg.geo, sh.feats || [], sh.ring || 0);
+        return FNStreets.lookup(spots, function (i, n) {
+          if (statusEl) statusEl.textContent = "Looking up street names\u2026 sheet " + (k + 1) + " of " + sheets.length + " (" + i + "/" + n + ")";
+        }).then(function (res) {
+          if (res.ok && gg.note) res.note = "Street names: " + gg.note;
+          if (!res.ok) failed++;
+          named += FNStreets.place(sh, gg.geo, res, { noteY: sh.noteY, avoid: sh.avoid }).length;
         });
-        return FNPoleSketch.addStreets(sh, ways);
-      }).catch(function () { return null; });
-    })).then(function (counts) {
-      var named = counts.reduce(function (a, c) { return a + (c || 0); }, 0);
-      if (!tried) return { note: "Street names skipped: the coordinates do not convert to a place in the US" };
-      if (!ok) return { note: "Street names unavailable offline" };
-      return { note: named ? "" : "No named streets found near the line", named: named };
+      });
     });
+    return chain.then(function () {
+      return { note: failed ? "Street names unavailable on " + failed + " sheet" + (failed === 1 ? "" : "s") + " (noted on the sketch)" : (named ? "" : "No named streets found nearby") };
+    });
+  }
+  /* Pole sheets: sample each pole, each span midpoint, and a little past both ends (cross streets) */
+  function poleSheetForStreets(sh) {
+    var feats = [], P = sh.poles;
+    P.forEach(function (p, i) {
+      feats.push({ e: p.e, n: p.n });
+      if (i) feats.push({ e: (p.e + P[i - 1].e) / 2, n: (p.n + P[i - 1].n) / 2 });
+    });
+    if (P.length > 1) {
+      [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]].forEach(function (pr) {
+        var dx = pr[0].e - pr[1].e, dy = pr[0].n - pr[1].n, L = Math.hypot(dx, dy) || 1;
+        feats.push({ e: pr[0].e + dx / L * 30, n: pr[0].n + dy / L * 30 });
+      });
+    } else if (P.length === 1) {
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) { feats.push({ e: P[0].e + d[0] * 35, n: P[0].n + d[1] * 35 }); });
+    }
+    sh.feats = feats;
+    sh.avoid = P.map(function (p) { return sh.toPx(p.e, p.n); });
+    sh.rect = { x0: 24, y0: 100, x1: sh.page.w - 24, y1: sh.page.h - 36 };
+    return sh;
+  }
+  /* save generated sheets one by one through the sketch editor (so each is a normal, editable sketch) */
+  function saveGeneratedSketches(sheets, name, prefix, note) {
+    closeOverlay();
+    var total = sheets.length, made = 0;
+    function next(i) {
+      if (i >= total) { toast("Added " + made + " " + name + " sheet" + (made === 1 ? "" : "s") + (note ? ". " + note : "")); return; }
+      var sh = sheets[i];
+      var ev = { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), pointNo: sh.pointNo || "", notes: (sh.title || name) + (total > 1 ? " (" + (i + 1) + " of " + total + ")" : ""),
+        filename: prefix + "-" + (i + 1) + "-of-" + total + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + "_" + String(uid()).slice(-4) + ".png",
+        fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h, generated: prefix } };
+      preloadSketchImages(sh.objects).then(function () {
+        setTimeout(function () {
+          openSketch(ev, { autoSave: true, onSaved: function () { made++; next(i + 1); }, onFailed: function () { toast(name + " stopped at sheet " + (i + 1) + " of " + total); } });
+        }, 120);
+      });
+    }
+    next(0);
   }
   function createPoleSketches(wantStreets) {
     var ps = poleSketchState;
     if (!ps || !ps.plan || !ps.plan.sheets.length) return;
     var plan = ps.plan;
-    if ($("psStatus")) $("psStatus").textContent = wantStreets ? "Looking up street names\u2026" : "Building the sketches\u2026";
-    (wantStreets ? loadPoleStreets(plan, ps.zone) : Promise.resolve({ note: "" })).then(function (res) {
-      closeOverlay();
-      var total = plan.sheets.length, made = 0;
-      function next(i) {
-        if (i >= total) {
-          toast("Added " + made + " Pole Sketch sheet" + (made === 1 ? "" : "s") + (res.note ? ". " + res.note : ""));
-          return;
-        }
-        var sh = plan.sheets[i];
-        var ev = { id: uid(), type: "sketch", time: nowTime(), ts: new Date().toISOString(), pointNo: "", notes: "Pole Sketch " + (i + 1) + " of " + total,
-          filename: "pole-sketch-" + (i + 1) + "-of-" + total + "_" + sanitize(state.header.jobNo || "job") + "_" + formatStamp(new Date()) + "_" + String(uid()).slice(-4) + ".png",
-          fields: { sketchObjects: sh.objects, sketchOrientation: sh.orientation, sketchPageW: sh.page.w, sketchPageH: sh.page.h } };
-        setTimeout(function () {
-          openSketch(ev, { autoSave: true, onSaved: function () { made++; next(i + 1); }, onFailed: function () { toast("Pole Sketch stopped at sheet " + (i + 1) + " of " + total); } });
-        }, 120);
-      }
-      next(0);
+    var st = $("psStatus");
+    if (st) st.textContent = wantStreets ? "Looking up street names\u2026" : "Building the sketches\u2026";
+    var sheets = plan.sheets.map(poleSheetForStreets);
+    (wantStreets ? streetsForSheets(sheets, ps.day, st) : Promise.resolve({ note: "" })).then(function (res) {
+      sheets.forEach(function (sh, i) { sh.title = "Pole Sketch " + (i + 1) + " of " + sheets.length; });
+      saveGeneratedSketches(sheets, "Pole Sketch", "pole-sketch", res.note);
     });
   }
-
 
   var PKG_PREF = "package-toggles-v1:";
   var PKG_ITEMS = [
@@ -11414,7 +11661,7 @@
     var fileId = typeof it === "string" ? it : ((it && it.fileId) || "");
     var objs = (typeof it === "object" && it && it.sketchObjects && it.sketchObjects.length) ? it.sketchObjects : null;
     var isSketch = !!(objs || (it && it.media === "sketch"));
-    if (objs) return canvasPngUrl(renderSketchForFieldBook(objs, { orientation: (it && it.orientation) || sketchOrientationOf(it), rotation: it && it.rotation, fields: it }));
+    if (objs) return preloadSketchImages(objs).then(function () { return canvasPngUrl(renderSketchForFieldBook(objs, { orientation: (it && it.orientation) || sketchOrientationOf(it), rotation: it && it.rotation, fields: it })); });
     if (!fileId || !window.FNIdb) return Promise.resolve("");
     return FNIdb.fileGet(fileId).then(function (rec) {
       if (!rec || !rec.blob) return "";
@@ -12358,6 +12605,7 @@
       window.__fnTest = {
         pdfFieldBook: pdfFieldBook,
         openSettings: openSettings,
+        renderSketchPng: function (ev) { var f = ev.fields || {}; return preloadSketchImages(f.sketchObjects).then(function () { var c = renderSketchForFieldBook(f.sketchObjects, { orientation: sketchOrientationOf(f), fields: f }); return c.toDataURL("image/png"); }); },
         openDay: openDay,
         editEventById: function (id) { var ev = (state.events || []).filter(function (e) { return e.id === id; })[0]; if (ev) editEvent(ev); return !!ev; },
         backupNow: function () { forceBackupNext = true; return saveNow(); },
