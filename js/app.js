@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 69;
+  var APP_VERSION = 70;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -291,7 +291,8 @@
   }
   /* Write whatever changed since the last successful write, each entry on its own. Never rejects. */
   function journalDiff() {
-    var jid = activeJobId, did = activeDayId, st = state;
+    var ownJ = loadedDayOwner();
+    var jid = ownJ.jobId, did = ownJ.dayId, st = state;
     if (!jid || !did || !st || !Array.isArray(st.events)) return Promise.resolve();
     var pre = evPrefix(jid, did), seen = {}, work = [];
     st.events.forEach(function (ev) {
@@ -430,13 +431,23 @@
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "hidden" && activeDayId && state) { forceBackupNext = true; saveNow(); }
   });
+  /* v70: the job and day the loaded state belongs to. Opening another job (openJob) changes
+     activeJobId but leaves the previous day loaded, so a save must follow the loaded day, not the open job. */
+  function loadedDayOwner() {
+    if (state && state.jobId && state.dayId && findJob(state.jobId) && findDayMeta(state.jobId, state.dayId)) {
+      return { jobId: state.jobId, dayId: state.dayId };
+    }
+    return { jobId: activeJobId, dayId: activeDayId };
+  }
   function saveNow() {
     if (activeJobId && activeDayId && state) {
-      if ($("projectTitle")) readHeader();
-      state.jobId = activeJobId;
-      state.dayId = activeDayId;
-      syncActiveMeta();
-      var jid = activeJobId, did = activeDayId;
+      var own = loadedDayOwner();
+      /* the header form shows the loaded day only while that day is the open one */
+      if ($("projectTitle") && own.jobId === activeJobId && own.dayId === activeDayId) readHeader();
+      state.jobId = own.jobId;
+      state.dayId = own.dayId;
+      syncActiveMeta(own.jobId, own.dayId);
+      var jid = own.jobId, did = own.dayId;
       var entries = journalDiff();
       /* v54: never hand IndexedDB the live state directly. A draft property that cannot be cloned
          (a function, a DOM node) used to make every later save fail with "Could not save on this device". */
@@ -666,10 +677,12 @@
       });
     });
   }
-  function syncActiveMeta() {
-    if (!activeJobId || !activeDayId || !state) return;
-    var job = findJob(activeJobId);
-    var meta = findDayMeta(activeJobId, activeDayId);
+  function syncActiveMeta(jid, did) {
+    jid = jid || activeJobId;
+    did = did || activeDayId;
+    if (!jid || !did || !state) return;
+    var job = findJob(jid);
+    var meta = findDayMeta(jid, did);
     if (job) {
       var no = String((state.header && state.header.jobNo) || "").trim();
       var name = String((state.header && (state.header.projectTitle || state.header.jobName)) || "").trim();
