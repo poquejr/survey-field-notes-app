@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 68;
+  var APP_VERSION = 69;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -796,7 +796,7 @@
             var base = String(x.name).replace(/\.jpe?g$/i, "").replace(/_\d+$/, "");
             var m = /^(.*\d)[a-d]$/i.exec(base);
             if (m) base = m[1];
-            state.events.push({ id: uid(), type: "photo", time: "", ts: new Date().toISOString(), pointNo: base, notes: "Recovered photo file " + x.name, fields: { recovered: true }, filename: x.name, fileId: x.id });
+            state.events.push({ id: uid(), type: "photo", time: "", ts: new Date().toISOString(), pointNo: base, notes: "", fields: { recovered: true }, filename: x.name, fileId: x.id });
           });
           renderTimeline();
           saveNow();
@@ -3841,12 +3841,18 @@
     return "This browser cannot write to a folder you pick, so each saved photo is also downloaded to the phone's Downloads folder (it shows in Files and usually in the Gallery under Downloads). Chrome may ask once to allow multiple downloads \u2014 tap Allow.";
   }
 
+  /* v69: app-generated recovery text ("Recovered photo file <name>") is not a field event and never prints in the field notes */
+  function isRecoveryNoteLine(s) { return /^recovered photo file\b/i.test(String(s || "").trim()); }
+  function fieldNotesText(notes) {
+    return String(notes || "").split(/\n/).filter(function (ln) { return !isRecoveryNoteLine(ln); }).join("\n").trim();
+  }
   function baseUserNotes(notes) {
     return String(notes || "").split(/\n/).filter(function (line) {
       var s = line.trim();
       if (/^Looking /i.test(s)) return false;
       if (/^Files:/i.test(s)) return false;
       if (/\.jpe?g: Looking /i.test(s)) return false;
+      if (isRecoveryNoteLine(s)) return false;
       return true;
     }).join("\n").trim();
   }
@@ -5818,7 +5824,7 @@
       var pt = eventPoint(ev);
       var line = (ev.time ? ev.time + "  " : "") + eventLabel(ev);
       if (pt) line += "  pt " + pt;
-      if (ev.notes) line += "  — " + ev.notes;
+      if (fieldNotesText(ev.notes)) line += "  — " + fieldNotesText(ev.notes); /* v69 */
       if (ev.status) line += "  [" + ev.status + "]";
       return line;
     }).join("\n");
@@ -6588,7 +6594,7 @@
         var det = eventDetails(ev);
         if (det) body += "<div>" + esc(det) + "</div>";
       }
-      if (ev.notes) body += "<div>" + esc(ev.notes) + "</div>";
+      if (fieldNotesText(ev.notes)) body += "<div>" + esc(fieldNotesText(ev.notes)) + "</div>";
       if (ev.type === "ts_setup") {
         var tsum = tsSummary(ev);
         if (tsum) body += "<div>" + esc(tsum) + "</div>";
@@ -6753,7 +6759,7 @@
       /* v67: imported rod / prism height recorded for this shot */
       var rh = rodShotHeight(ev);
       if (rh) details = [details, (rh.kind === "prism" ? "Prism height = " : "Rod height = ") + dispLen(rh.h, { label: true }) + (rodMeasuredTo(rh.m) ? " (" + rodMeasuredTo(rh.m) + ")" : "")].filter(Boolean).join("; ");
-      rows.push([ev.time || "", ev.type || "", eventPoint(ev), ev.notes || "", ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : "", typ]);
+      rows.push([ev.time || "", ev.type || "", eventPoint(ev), fieldNotesText(ev.notes), ev.status || "", details, ev.importedFrom || "", ev.warnOutside ? "Y" : "", ev.warnDuplicate ? "Y" : "", typ]);
     });
     return toCsv(rows);
   }
@@ -7125,7 +7131,7 @@
     var setups = [], points = [], photos = [];
     (state.events || []).forEach(function (ev) {
       var ll = eventLonLat(ev);
-      var desc = [eventLabel(ev), ev.notes || "", ev.time || "", eventPoint(ev) ? "pt " + eventPoint(ev) : "", crs].filter(Boolean).join("<br>");
+      var desc = [eventLabel(ev), fieldNotesText(ev.notes), ev.time || "", eventPoint(ev) ? "pt " + eventPoint(ev) : "", crs].filter(Boolean).join("<br>");
       if (ev.type === "photo") {
         var href = photoHrefs && ev.filename ? photoHrefs[ev.filename] : "";
         if (href) desc += "<br/><img src=\"" + href + "\" width=\"240\">";
@@ -11195,7 +11201,7 @@
       var evs = state.events || [];
       addText(folder("fieldNotes") + "field-notes.html", standalone("Field Notes", '<div class="hdr">' + printLogoHtml() + "<div><h1>Field Notes</h1></div></div>" + headerMetaHtml() + (evs.length ? evs.map(function (ev) {
         var det = (ev.type === "photo" || ev.type === "sketch") ? "" : eventDetails(ev);
-        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (det ? "<div>" + esc(det) + "</div>" : "") + (ev.notes ? "<div>" + esc(ev.notes) + "</div>" : "") + "</div>";
+        return "<div><strong>" + esc(eventLabel(ev)) + "</strong> " + esc(ev.time || "") + (eventPoint(ev) ? " · pt " + esc(eventPoint(ev)) : "") + (det ? "<div>" + esc(det) + "</div>" : "") + (fieldNotesText(ev.notes) ? "<div>" + esc(fieldNotesText(ev.notes)) + "</div>" : "") + "</div>";
       }).join("") : "<p>No entries were logged this day.</p>")), "html");
     }
     if (selected.level) {
@@ -13127,7 +13133,7 @@
           doc.para(line, true);
           var det = ev.type === "photo" ? "" : eventDetails(ev);
           if (det) doc.para(det);
-          if (ev.notes) doc.para(ev.notes);
+          if (fieldNotesText(ev.notes)) doc.para(fieldNotesText(ev.notes));
         }
         (rodPlan.before[ev.id + "#after"] || []).forEach(function (t) { doc.para(t, true); });
         if (ev.type !== "sketch") return;
