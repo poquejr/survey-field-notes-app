@@ -575,7 +575,7 @@
     });
     ctx.restore();
   }
-  /* v56: a small muted lowercase "network" tag marks Network RTK work, set just left of the setup icon or in the left gutter of a point row */
+  /* v68: the small "network" tag beside the Network RTK setup icon was removed (it duplicated the "NETWORK RTK" text). drawNetLabel is kept unused. */
   function drawNetLabel(ctx, text, rightX, y, s, inkFont, baseFont) {
     ctx.save();
     inkFont(Math.max(8, baseFont * 0.5));
@@ -663,7 +663,6 @@
     html += '<span class="fb-left">' + escapeHtml(r.left || "") + "</span>";
     var right = '<span class="fb-right">';
     if (r.icon && FB_ICON_KINDS[r.icon]) {
-      if (r.net) right += '<span class="fb-net fb-net-setup">network</span>';
       right += '<span class="fb-setup-ico">' + setupIconSvg(r.icon) + "</span>";
     }
     if (Array.isArray(r.cols)) {
@@ -876,7 +875,6 @@
           var icoSz = fbIconSize(geo.rowH) * s;
           var rowTop = headBottom + ri * geo.rowH * s;
           drawSetupIcon(ctx, row.icon, descX - icoSz - 12 * s, rowTop + 1 * s, icoSz, icoSz, ctx.fillStyle);
-          if (row.net) drawNetLabel(ctx, "network", descX - icoSz - 16 * s, y, s, inkFont, baseFont);
         }
         if (Array.isArray(row.cols)) {
           row.cols.forEach(function (c, i) {
