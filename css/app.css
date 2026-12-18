@@ -916,7 +916,12 @@ body.has-back .wordmark { display: none; }
 .fb-h100 { text-decoration-line: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; text-decoration-skip-ink: none; }
 .fb-row { position: relative; }
 .fb-setup-ico { --fb-ico: calc(1.5 * var(--fb-row-h, 24px) - 3px); position: absolute; left: calc(-1 * (var(--fb-ico) + 12px)); top: 1px; width: var(--fb-ico); height: var(--fb-ico); color: var(--fb-ink, #1a1a1a); pointer-events: none; z-index: 1; }
+.fb-setup-ico.fb-ico-gnss { --fb-ico: calc(var(--fb-row-h, 24px) - 3px); top: 1.5px; }
+.fb-setup-ico.fb-ico-net { --fb-ico: calc(var(--fb-row-h, 24px) - 3px); left: calc(-100% / 3 - 4px); right: calc(100% + 10px); width: auto; top: 1px; height: var(--fb-ico); display: flex; align-items: center; }
 .fb-setup-ico svg { width: 100%; height: 100%; display: block; }
+.fb-net-badge { display: inline-flex; align-items: center; gap: 3px; height: 100%; max-width: 100%; white-space: nowrap; }
+.fb-net-sat { width: calc(var(--fb-row-h, 24px) - 5px) !important; height: calc(var(--fb-row-h, 24px) - 5px) !important; flex: 0 0 auto; }
+.fb-net-txt { font-size: calc(var(--fb-row-h, 24px) * 0.44); line-height: 1; letter-spacing: 0; }
 
 /* v51 point selection dialog + Area figure */
 .pt-pick-dlg { position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 12, .45); display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
@@ -1062,3 +1067,11 @@ button.day-setup-line:disabled { text-decoration: none; cursor: default; }
 .rl-chips { display: flex; flex-wrap: wrap; gap: 8px; } .rl-chip { min-height: 44px; border-radius: 22px; } .fb-row { -webkit-touch-callout: none; }
 .rl-chips { display: flex; flex-wrap: wrap; gap: 8px; } .rl-chip { min-height: 44px; border-radius: 22px; } .fb-row { -webkit-touch-callout: none; }
 .fb-row { position: relative; } .fb-rl-edit { position: absolute; right: 2px; top: 0; height: 100%; min-width: 30px; border: 0; background: transparent; font-size: 15px; color: #555; padding: 0 4px; cursor: pointer; }
+
+/* OPUS solution: US survey feet northing / easting / elevation block at the bottom of the card */
+.opus-usft { margin-top: 12px; padding: 8px 10px 2px; border: 1px solid var(--rule); border-radius: 8px; background: #fff; }
+.opus-usft-title { font-weight: 750; font-size: 13px; }
+.opus-usft-zone { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.opus-usft .row:last-child { border-bottom: 0; }
+.opus-usft .sub { display: block; font-family: inherit; font-size: 11px; color: var(--muted); }
+.opus-usft-missing { font-family: inherit; color: var(--muted); }

@@ -23,10 +23,12 @@
   var MAX_PX_PER_M = 14;
   var POLE_SIZE_BASE = 18;
   var POLE_SCALE = 0.75 * 0.75; /* v57: 3/4 of the old size; v59: another 3/4 (about 10.1 px; labels keep their old size) */
-  var POLE_SIZE = Math.round(POLE_SIZE_BASE * POLE_SCALE * 10) / 10;
+  var POLE_SIZE_V59 = Math.round(POLE_SIZE_BASE * POLE_SCALE * 10) / 10; /* 10.1 px (v59) */
+  var POLE_SIZE = Math.round(POLE_SIZE_V59 * 0.7 * 100) / 100; /* v71: another 30% smaller: 10.1 -> 7.07 px; labels keep labelSize 18 */
+  var ANCHOR_SIZE = Math.round(POLE_SIZE_V59 * 0.5 * 100) / 100; /* v71: anchor U ends half of their v59 size: 10.1 -> 5.05 (not tied to the pole size any more) */
   var POLE_RADIUS = POLE_SIZE * 0.85;          /* drawn radius of a pole circle */
   var CROWD_PX = 3 * POLE_RADIUS;              /* v57: poles whose drawn spots are closer than about 1.5 symbol widths are pulled apart */
-  var POLE_INSET = Math.round(16 * POLE_SCALE);   /* span ends stop at the pole circle: 16 at the old size, 12 in v57, 9 in v59 */
+  var POLE_INSET = Math.round(Math.round(16 * POLE_SCALE) * 0.7 * 10) / 10;   /* span ends stop at the pole circle: 16 old, 12 in v57, 9 in v59, 6.3 in v71 */
   var MIN_GUY_PX = 48;          /* a guy shorter than this on the page would hide behind its pole, so it is drawn this long, in the true direction */
 
   function anyMatch(list, s) { for (var i = 0; i < list.length; i++) if (list[i].test(s)) return true; return false; }
@@ -279,6 +281,7 @@
         index: gi, total: groups.length, poles: g, anchors: anchorsBySheet[gi],
         orientation: best.o, page: pg, scale: best.s,
         grid: { e0: e0, e1: e1, n0: n0, n1: n1 },
+        line: line, /* v71: the whole pole line in line order, so a sheet can continue the existing line toward an off-sheet existing pole */
         toPx: function (e, n) { return { x: r1(ox + (e - cxE) * best.s), y: r1(oy - (n - cxN) * best.s) }; },
         toGrid: function (x, y) { return { e: cxE + (x - ox) / best.s, n: cxN - (y - oy) / best.s }; },
         objects: []
@@ -315,8 +318,9 @@
   /* rough label size for the stacked "Pt …" / "Pole …" annotation (pole label font is the old 18 px symbol's) */
   function labelBoxFor(p, at) {
     var lines = 1 + (p.poleNo ? 1 : 0);
-    var chars = Math.max(("Pt " + p.name).length, p.poleNo ? ("Pole " + p.poleNo).length : 0);
-    var w = chars * 7.6 + 4, h = lines * 16;
+    var pfx = p.isNew ? "NEW " : "EX ";
+    var chars = Math.max(("# " + p.name).length, p.poleNo ? (pfx + p.poleNo).length : 0);
+    var w = chars * 7.6 + 6, h = lines * 18;
     var r = POLE_RADIUS + 2;
     return { x: at.x + r + 8, y: at.y - h / 2, w: w, h: h };
   }
@@ -367,7 +371,10 @@
     }
     function obstacles(excludePoleName) {
       var segs = [], k;
-      for (k = 1; k < n; k++) segs.push({ a: res[k - 1].d, b: res[k].d, span: [k - 1, k] });
+      /* v71: span obstacles are the existing-to-existing spans actually drawn (including continuations off the sheet) */
+      existingSpans(sh || { poles: pts.map(function (q) { return q.p; }) }, pts, function (k) { return res[k].d; }).forEach(function (sp) {
+        segs.push({ a: sp.a, b: sp.b, spanEnds: sp.ends });
+      });
       if (sh && sh.anchors) sh.anchors.forEach(function (x) {
         var pd = null;
         for (var q = 0; q < n; q++) if (String(pts[q].p.name) === String(x.pole.name)) pd = res[q].d;
@@ -382,7 +389,8 @@
       var p = pts[m].p, at = res[m].d, pen = 0;
       var lb = labelBoxFor(p, at);
       obstacles().forEach(function (sg) {
-        if (sg.span && (sg.span[0] === m || sg.span[1] === m)) return;
+        if (sg.spanEnds && sg.spanEnds.indexOf(String(p.name)) >= 0) return;
+        if (sg.spanEnds && p.isNew) return;   /* v71: a new pole is not moved off the existing line */
         if (sg.pole && sg.pole === String(p.name)) return;
         var d = segDist(at, sg.a, sg.b);
         if (d < POLE_RADIUS + 4) pen += 10 + (POLE_RADIUS + 4 - d);
@@ -412,6 +420,7 @@
     }
     var half = CROWD_PX / 2;
     clusters.forEach(function (c) {
+      if (c.apart) return;   /* v71: existing + new handled below (existing stays, new shifts along its true direction) */
       /* candidates: normal sides (existing left, new right), swapped sides, then further out, then shifted along the line */
       var cands = [];
       [false, true].forEach(function (flip) {
@@ -443,7 +452,8 @@
       for (var m = 0; m < n; m++) {
         if (penalty(m) <= 0) continue;
         var segs = obstacles().filter(function (sg) {
-          if (sg.span && (sg.span[0] === m || sg.span[1] === m)) return false;
+          if (sg.spanEnds && sg.spanEnds.indexOf(String(pts[m].p.name)) >= 0) return false;
+          if (sg.spanEnds && pts[m].p.isNew) return false;
           if (sg.pole && sg.pole === String(pts[m].p.name)) return false;
           return segDist(res[m].d, sg.a, sg.b) < POLE_RADIUS + 4 || segHitsBox(sg.a, sg.b, labelBoxFor(pts[m].p, res[m].d), 3);
         });
@@ -472,7 +482,153 @@
       }
       if (!movedAny) break;
     }
+    separateNewFromExisting(pts, res, sh);
     return res;
+  }
+
+  /* v71: existing pole + new pole close together. The existing pole stays on its true spot. Each new pole whose true spot is
+     closer than CLOSE_EN_PX to an existing pole is shifted, on the sheet only, along the direction from that existing pole to the
+     new pole (the direction the new pole actually lies in), until the two drawn symbols are SEP_EN_PX apart centre to centre, so
+     both circles are complete with a small gap. If that spot would put the new symbol on another pole's symbol, it slides further
+     along the same direction. Stored coordinates never change. Poles of the same kind keep the v57 / v58 behaviour. */
+  var CLOSE_EN_PX = CROWD_PX;           /* "close / crowded": same distance as v57, scaled with the symbol (about 1.5 symbol widths) */
+  var SEP_EN_PX = 2 * POLE_RADIUS + 4;  /* drawn centres at least this far apart: the circles do not touch */
+  function separateNewFromExisting(pts, res, sh) {
+    var n = pts.length, i, j;
+    var ex = [], nw = [];
+    for (i = 0; i < n; i++) (pts[i].p.isNew ? nw : ex).push(i);
+    if (!ex.length || !nw.length) return;
+    function td(a, b) { return Math.hypot(res[a].t.x - res[b].t.x, res[a].t.y - res[b].t.y); }
+    var pinned = {};
+    nw.forEach(function (b) { ex.forEach(function (a) { if (td(a, b) < CLOSE_EN_PX) pinned[a] = true; }); });
+    var pinnedKeys = Object.keys(pinned);
+    if (!pinnedKeys.length) return;
+    /* the existing pole stays in place (undo any v57 / v58 schematic move) */
+    pinnedKeys.forEach(function (a) { res[a].d = { x: res[a].t.x, y: res[a].t.y }; });
+    function clearOfOthers(j, at) {
+      for (var k = 0; k < n; k++) {
+        if (k === j) continue;
+        if (Math.hypot(at.x - res[k].d.x, at.y - res[k].d.y) < SEP_EN_PX - 0.2) return false;
+      }
+      return true;
+    }
+    for (var pass = 0; pass < 3; pass++) {
+      var changed = false;
+      nw.forEach(function (b) {
+        var near = -1, nd = Infinity;
+        ex.forEach(function (a) { var d = td(a, b); if (d < CLOSE_EN_PX && d < nd) { nd = d; near = a; } });
+        if (near < 0) return;
+        var E = res[near].t, T = res[b].t;
+        var ux, uy;
+        if (nd < 0.5) {
+          /* same spot: the data gives no direction; push the new pole along the pole line */
+          var a0 = b > 0 ? b - 1 : b, b0 = b < n - 1 ? b + 1 : b;
+          ux = res[b0].t.x - res[a0].t.x; uy = res[b0].t.y - res[a0].t.y;
+          var ll = Math.hypot(ux, uy);
+          if (ll < 0.5) { ux = 1; uy = 0; ll = 1; }
+          ux /= ll; uy /= ll;
+        } else { ux = (T.x - E.x) / nd; uy = (T.y - E.y) / nd; }
+        /* keep a shift the earlier logic already gave only if it lies further out along the same direction and is clear */
+        var cur = res[b].d;
+        var along = (cur.x - E.x) * ux + (cur.y - E.y) * uy;
+        var offRay = Math.hypot(cur.x - (E.x + along * ux), cur.y - (E.y + along * uy));
+        var start = Math.max(nd, SEP_EN_PX);
+        if (offRay < 1 && along >= start && clearOfOthers(b, cur)) {
+          var okAll = true;
+          ex.forEach(function (a) { if (td(a, b) < CLOSE_EN_PX && Math.hypot(cur.x - res[a].d.x, cur.y - res[a].d.y) < SEP_EN_PX - 0.2) okAll = false; });
+          if (okAll) return;
+        }
+        var at = null;
+        for (var step = 0; step < 60; step++) {
+          var t = start + step * 2;
+          var c = { x: r1(E.x + t * ux), y: r1(E.y + t * uy) };
+          var ok = clearOfOthers(b, c);
+          ex.forEach(function (a) { if (Math.hypot(c.x - res[a].d.x, c.y - res[a].d.y) < SEP_EN_PX - 0.2) ok = false; });
+          if (ok) { at = c; break; }
+        }
+        if (!at) at = { x: r1(E.x + start * ux), y: r1(E.y + start * uy) };
+        if (Math.hypot(at.x - cur.x, at.y - cur.y) > 0.05) changed = true;
+        res[b].d = at;
+      });
+      if (!changed) break;
+    }
+    void sh;
+  }
+
+  /* v71 (Gabriel, Dec 16 2026: "when there are new poles and existing poles lets keep the existing lines connected not to the new
+     since these are not yet connected just proposed"): span lines join consecutive EXISTING poles along the line, skipping new poles
+     that sit between them. No span touches a new pole. When the previous / next existing pole of an existing pole on the sheet is not
+     on that sheet, the dashed existing line continues from the drawn existing pole toward that off-sheet existing pole (its true
+     coordinates through the sheet's toPx) and is clipped to the sheet edge. Existing spans stay dashed, width 1.3, stop at the pole
+     circle (POLE_INSET). Returns [{ a, b, ends: [name, name|null], cont }] in sheet px; a / b are the drawn line ends. */
+  function existingSpans(sh, pts, drawnOf) {
+    var out = [];
+    var line = sh.line || sh.poles;
+    var ex = line.filter(function (p) { return !p.isNew; });
+    var onSheet = {};
+    pts.forEach(function (q, k) { if (!q.p.isNew) onSheet[String(q.p.name)] = drawnOf(k); });
+    function pair(A, B, pa, pb) {
+      var L = Math.hypot(pb.x - pa.x, pb.y - pa.y);
+      if (L < POLE_INSET * 2 + 4) return;
+      var ux = (pb.x - pa.x) / L, uy = (pb.y - pa.y) / L;
+      out.push({ a: { x: r1(pa.x + ux * POLE_INSET), y: r1(pa.y + uy * POLE_INSET) }, b: { x: r1(pb.x - ux * POLE_INSET), y: r1(pb.y - uy * POLE_INSET) }, ends: [String(A.name), String(B.name)], cont: false });
+    }
+    function cont(P, from, Q) {
+      var to = sh.toPx(Q.e, Q.n);
+      var dx = to.x - from.x, dy = to.y - from.y, L = Math.hypot(dx, dy);
+      if (L < 0.5) return;
+      var ux = dx / L, uy = dy / L, far = (sh.page.w + sh.page.h) * 3;
+      /* v71 fix: stop at the inside of the dashed sheet border (drawn as strokeRect(1, 1, w - 2, h - 2), lineWidth 2, so its inside edge is 2 px in) */
+      var c = clipSeg(from, { x: from.x + ux * far, y: from.y + uy * far }, { x0: BORDER_IN, y0: BORDER_IN, x1: sh.page.w - BORDER_IN, y1: sh.page.h - BORDER_IN });
+      if (!c) return;
+      var end = c[1];
+      /* the continuation leaves the sheet: if the ray's exit is not ahead of the pole circle, there is nothing to draw */
+      if ((end.x - from.x) * ux + (end.y - from.y) * uy < POLE_INSET + 4) return;
+      out.push({ a: { x: r1(from.x + ux * POLE_INSET), y: r1(from.y + uy * POLE_INSET) }, b: { x: r1(end.x), y: r1(end.y) }, ends: [String(P.name), null], cont: true, toward: String(Q.name) });
+    }
+    for (var i = 1; i < ex.length; i++) {
+      var A = ex[i - 1], B = ex[i];
+      var pa = onSheet[String(A.name)], pb = onSheet[String(B.name)];
+      if (pa && pb) pair(A, B, pa, pb);
+      else if (pa) cont(A, pa, B);
+      else if (pb) cont(B, pb, A);
+    }
+    /* v71 fix: break the existing line where it crosses a drawn new-pole circle (proposed poles are not connected) */
+    var news = [];
+    pts.forEach(function (q, k) { if (q.p.isNew) { var d = drawnOf(k); if (d) news.push({ x: d.x, y: d.y }); } });
+    if (!news.length) return out;
+    var res2 = [];
+    out.forEach(function (sp) { breakAtNewPoles(sp, news).forEach(function (pc) { res2.push(pc); }); });
+    return res2;
+  }
+  var BORDER_IN = 2;                       /* inside edge of the dashed sheet border, in sheet px */
+  var NEW_GAP = POLE_RADIUS + POLE_INSET;   /* existing line stops this far from a new pole's drawn centre: circle edge + POLE_INSET clearance */
+  function breakAtNewPoles(sp, news) {
+    var dx = sp.b.x - sp.a.x, dy = sp.b.y - sp.a.y, L = Math.hypot(dx, dy);
+    if (L < 0.5) return [sp];
+    var ux = dx / L, uy = dy / L, cuts = [];
+    news.forEach(function (c) {
+      var vx = c.x - sp.a.x, vy = c.y - sp.a.y;
+      var t = vx * ux + vy * uy, perp = Math.abs(vx * uy - vy * ux);
+      if (perp >= POLE_RADIUS - 0.05) return;          /* the line does not cross the drawn circle */
+      var h = Math.sqrt(Math.max(0, NEW_GAP * NEW_GAP - perp * perp));
+      var s0 = Math.max(0, t - h), s1 = Math.min(L, t + h);
+      if (s1 > s0) cuts.push([s0, s1]);
+    });
+    if (!cuts.length) return [sp];
+    cuts.sort(function (p, q) { return p[0] - q[0]; });
+    var merged = [];
+    cuts.forEach(function (c) {
+      var last = merged[merged.length - 1];
+      if (last && c[0] <= last[1]) last[1] = Math.max(last[1], c[1]); else merged.push([c[0], c[1]]);
+    });
+    var pieces = [], cur = 0;
+    merged.forEach(function (c) { if (c[0] - cur >= 2) pieces.push([cur, c[0]]); cur = Math.max(cur, c[1]); });
+    if (L - cur >= 2) pieces.push([cur, L]);
+    return pieces.map(function (pc) {
+      return { a: { x: r1(sp.a.x + ux * pc[0]), y: r1(sp.a.y + uy * pc[0]) }, b: { x: r1(sp.a.x + ux * pc[1]), y: r1(sp.a.y + uy * pc[1]) },
+        ends: sp.ends, cont: sp.cont, toward: sp.toward, broken: true };
+    });
   }
 
   /* ---- turn one planned sheet into ordinary sketch objects ---- */
@@ -483,19 +639,21 @@
     var drawn = spreadPoles(pts, sh);
     var drawnByName = {};
     pts.forEach(function (q, k) { q.drawn = drawn[k].d; drawnByName[String(q.p.name)] = drawn[k].d; });
-    /* spans between consecutive poles: solid when either end is new, dashed when both are existing */
-    for (var i = 1; i < pts.length; i++) {
-      var a = pts[i - 1].drawn, b = pts[i].drawn, L = Math.hypot(b.x - a.x, b.y - a.y);
-      if (L < POLE_INSET * 2 + 4) continue;
-      var ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
-      obj.push({ type: "line", x1: r1(a.x + ux * POLE_INSET), y1: r1(a.y + uy * POLE_INSET), x2: r1(b.x - ux * POLE_INSET), y2: r1(b.y - uy * POLE_INSET), dashed: !(pts[i - 1].p.isNew || pts[i].p.isNew), width: 1.3 });
-    }
+    /* v71: existing line only. Spans join consecutive existing poles (new poles are proposed, not connected); see existingSpans. */
+    existingSpans(sh, pts, function (k) { return pts[k].drawn; }).forEach(function (sp) {
+      obj.push({ type: "line", x1: sp.a.x, y1: sp.a.y, x2: sp.b.x, y2: sp.b.y, dashed: true, width: 1.3 });
+    });
     pts.forEach(function (q) {
       obj.push({ type: "symbol", kind: q.p.isNew ? "poleNew" : "poleExist", x: q.drawn.x, y: q.drawn.y, size: POLE_SIZE, labelSize: POLE_SIZE_BASE, label: q.p.name, pointNo: q.p.name, poleNo: q.p.poleNo || "", angle: 0 });
     });
-    /* leaders: thin line from a moved symbol back to its true spot */
+    /* leaders: thin line from a moved symbol back to its true spot.
+       v72 (Gabriel, Dec 18 2026): when a new pole and an existing pole are close together, do not draw a line between them. */
     pts.forEach(function (q) {
       if (Math.hypot(q.drawn.x - q.xy.x, q.drawn.y - q.xy.y) < 1) return;
+      var closeOpp = pts.some(function (o) {
+        return o !== q && o.p.isNew !== q.p.isNew && Math.hypot(o.xy.x - q.xy.x, o.xy.y - q.xy.y) < CLOSE_EN_PX;
+      });
+      if (closeOpp) return;
       obj.push({ type: "line", x1: q.xy.x, y1: q.xy.y, x2: q.drawn.x, y2: q.drawn.y, dashed: false, width: 0.6, leader: true });
     });
     /* anchors: guy line from the pole to the anchor, open U at the anchor; solid = new, dashed = existing */
@@ -504,7 +662,7 @@
       var gl = Math.hypot(axy.x - pxy.x, axy.y - pxy.y);
       if (gl < 0.5) return;
       if (gl < MIN_GUY_PX) axy = { x: r1(pxy.x + (axy.x - pxy.x) / gl * MIN_GUY_PX), y: r1(pxy.y + (axy.y - pxy.y) / gl * MIN_GUY_PX) };
-      var g = { type: "guy", x1: pxy.x, y1: pxy.y, x2: axy.x, y2: axy.y, size: POLE_SIZE, guyStyle: "anchor", dashed: !x.a.isNew, width: 1.8 };
+      var g = { type: "guy", x1: pxy.x, y1: pxy.y, x2: axy.x, y2: axy.y, size: ANCHOR_SIZE, guyStyle: "anchor", dashed: !x.a.isNew, width: 1.8 };
       if (x.pole.isNew) g.startInset = r1(POLE_RADIUS);
       obj.push(g);
     });
@@ -565,7 +723,7 @@
       if (f.kind === "cross" && f.at.ang < 0.4) { /* label only */ } else byName[f.name].forEach(function (px) {
         for (var i = 1; i < px.length; i++) {
           var c = clipSeg(px[i - 1], px[i], rect);
-          if (c && Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y) > 3) sh.objects.push({ type: "line", x1: r1(c[0].x), y1: r1(c[0].y), x2: r1(c[1].x), y2: r1(c[1].y), dashed: true, width: 0.7, street: f.name });
+          if (c && Math.hypot(c[1].x - c[0].x, c[1].y - c[0].y) > 3) sh.objects.push({ type: "line", x1: r1(c[0].x), y1: r1(c[0].y), x2: r1(c[1].x), y2: r1(c[1].y), dashed: true, width: 0.7, street: f.name, centerline: true });
         }
       });
       var dx = f.at.b.x - f.at.a.x, dy = f.at.b.y - f.at.a.y, L = Math.hypot(dx, dy) || 1;

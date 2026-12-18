@@ -295,10 +295,33 @@
   function parseGridBlock(text) {
     var utmZone = (text.match(/UTM\s*\(\s*Zone\s*([^)]+)\)/i) || [])[1] || "";
     var spc = (text.match(/SPC\s*\(\s*([^)]+)\)/i) || [])[1] || "";
+    /* Read each grid row on its own line only, so a missing value is never filled from the next line.
+       With both columns present the first number is UTM and the second is SPC. With one number, compare
+       where it ends with the column positions of the "UTM (Zone ..)" and "SPC (..)" headers to decide
+       which column it is in; if that cannot be decided, leave both empty rather than guess. */
+    var lines = String(text).split(/\r?\n/);
+    var hdr = lines.filter(function (l) { return /UTM\s*\(\s*Zone/i.test(l) && /SPC\s*\(/i.test(l); })[0] || "";
+    var utmCol = hdr ? hdr.search(/UTM\s*\(\s*Zone/i) : -1;
+    var spcCol = hdr ? hdr.search(/SPC\s*\(/i) : -1;
+    var utmZone0 = utmZone, spcZone0 = String(spc).trim();
     function row(label) {
-      var re = new RegExp(label + "[^\\n]*?\\n?[^\\d+-]*([+-]?\\d+(?:\\.\\d+)?)\\s+([+-]?\\d+(?:\\.\\d+)?)", "i");
-      var m = text.match(re);
-      return m ? { utm: num(m[1]), spc: num(m[2]) } : null;
+      var re = new RegExp("^\\s*" + label, "i");
+      var line = lines.filter(function (l) { return re.test(l); })[0];
+      if (line == null) return null;
+      var body = line.replace(re, "");
+      var off = line.length - body.length;
+      var nums = [], m, nre = /[+-]?\d+(?:\.\d+)?/g;
+      while ((m = nre.exec(body))) nums.push({ v: num(m[0]), end: off + m.index + m[0].length });
+      if (nums.length >= 2) return { utm: nums[0].v, spc: nums[1].v };
+      if (nums.length === 1) {
+        if (utmCol >= 0 && spcCol > utmCol) {
+          var split = (utmCol + spcCol) / 2;
+          return nums[0].end <= split + 6 ? { utm: nums[0].v, spc: null } : { utm: null, spc: nums[0].v };
+        }
+        if (spcZone0 && !utmZone0) return { utm: null, spc: nums[0].v };
+        if (utmZone0 && !spcZone0) return { utm: nums[0].v, spc: null };
+      }
+      return { utm: null, spc: null };
     }
     var n = row("Northing"), e = row("Easting"), c = row("Convergence"), ps = row("Point Scale"), cf = row("Combined Factor");
     return {
@@ -533,6 +556,8 @@
         if (r.pass === false) lines.push("  FLAG  " + r.label + "  " + r.value + (r.note ? "  — " + r.note : ""));
       });
     }
+    lines.push("");
+    usftBlockLines(sol).forEach(function (l) { lines.push(l); });
     return lines.join("\n");
   }
 
@@ -582,6 +607,39 @@
     return out;
   }
 
+  /* Bottom-of-summary block: state plane northing / easting and elevation (orthometric height),
+     in US survey feet only. Values come only from the report; missing values are reported as missing. */
+  function usftBlock(sol) {
+    sol = sol || {};
+    var g = sol.grid || {};
+    var zone = String(g.spcZone || "").trim();
+    function ft(m) { return m == null ? "not in the report" : fmtFt(m, 3); }
+    var hasOrtho = !!(sol.ortho && sol.ortho.valueM != null);
+    var elevNote = "";
+    if (hasOrtho) {
+      var d = [sol.ortho.datum, sol.ortho.geoid].filter(Boolean).join(" ");
+      elevNote = "orthometric height" + (d ? " (" + d + ")" : "");
+    }
+    return {
+      title: "Coordinates in US survey feet",
+      zone: zone ? "State plane SPC " + zone : "State plane zone not in the report",
+      rows: [
+        { label: "Northing", value: ft(g.spcN), missing: g.spcN == null, note: "" },
+        { label: "Easting", value: ft(g.spcE), missing: g.spcE == null, note: "" },
+        { label: "Elevation", value: hasOrtho ? fmtFt(sol.ortho.valueM, 3) : "not in the report", missing: !hasOrtho, note: elevNote }
+      ]
+    };
+  }
+
+  function usftBlockLines(sol) {
+    var b = usftBlock(sol);
+    var lines = [b.title, b.zone];
+    b.rows.forEach(function (r) {
+      lines.push(r.label + ": " + r.value + (r.missing ? "" : " US survey ft") + (r.note ? "  - " + r.note : ""));
+    });
+    return lines;
+  }
+
   function safeSummary(sol) {
     /* Strip any email that might have been in raw text fields. */
     var copy = JSON.parse(redactEmail(JSON.stringify(sol)));
@@ -597,6 +655,8 @@
     toCsv: toCsv,
     toText: toText,
     summaryFields: summaryFields,
+    usftBlock: usftBlock,
+    usftBlockLines: usftBlockLines,
     safeSummary: safeSummary,
     mToUsft: mToUsft,
     degToDms: degToDms,

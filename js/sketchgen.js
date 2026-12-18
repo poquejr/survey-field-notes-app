@@ -178,46 +178,244 @@
     if (half) obj.push({ type: "text", x: r1(x0 + len / 2), y: y + 22, text: half, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, sbLabel: "c", scaleBar: true });
     obj.push({ type: "text", x: r1(x0 + len), y: y + 22, text: endLab, fontSize: 12, labelPinned: true, labelDx: 0, labelDy: 0, sbLabel: "c", scaleBar: true });
   }
-  /* ---- Monument Preservation (v66, from the v63 control detail sheet): one monument and the tie points the user picked.
-     c: { pt, code, desc, e, n, mon, photo:{ src, w, h } }, ties: [{ pt, code, desc, e, n }], o: { fmtDist(m) -> "12.34 sFt" } */
+  /* ---- Monument Ties (v72, corner-record-style sketch page; not a filed corner record):
+     one monument and 3+ tie points, clockwise-lettered A..Z from north, editable title/legend/street/blank lines,
+     and Data Table showing either clockwise Angles or grid Bearings.
+     c: { pt, code, desc, e, n, mon, photo?:{ src, w, h } }
+     ties: [{ pt, code, desc, e, n }]
+     o: { fmtDist(m), tableMode: "angles"|"bearings", day: { job, jobNo, date }, ewStreet, nsStreet, title } */
+  function dmsStr(deg) {
+    var total = Math.round(((deg % 360 + 360) % 360) * 3600) % (360 * 3600);
+    var d = Math.floor(total / 3600);
+    var m = Math.floor((total % 3600) / 60);
+    var s = total % 60;
+    return d + "\u00b0" + (m < 10 ? "0" : "") + m + "'" + (s < 10 ? "0" : "") + s + "\"";
+  }
+  function azDeg(a, b) {
+    return ((Math.atan2(b.e - a.e, b.n - a.n) * 180 / Math.PI) % 360 + 360) % 360;
+  }
+  function gridBearing(a, b) {
+    var az = azDeg(a, b);
+    if (az <= 90) return "N " + dmsStr(az) + " E";
+    if (az <= 180) return "S " + dmsStr(180 - az) + " E";
+    if (az <= 270) return "S " + dmsStr(az - 180) + " W";
+    return "N " + dmsStr(360 - az) + " W";
+  }
+  function rectLines(obj, x0, y0, x1, y1, w) {
+    obj.push({ type: "line", x1: r1(x0), y1: r1(y0), x2: r1(x1), y2: r1(y0), dashed: false, width: w });
+    obj.push({ type: "line", x1: r1(x1), y1: r1(y0), x2: r1(x1), y2: r1(y1), dashed: false, width: w });
+    obj.push({ type: "line", x1: r1(x1), y1: r1(y1), x2: r1(x0), y2: r1(y1), dashed: false, width: w });
+    obj.push({ type: "line", x1: r1(x0), y1: r1(y1), x2: r1(x0), y2: r1(y0), dashed: false, width: w });
+  }
+  function pinText(x, y, text, fontSize, center) {
+    var t = { type: "text", x: r1(x), y: r1(y), text: String(text || ""), fontSize: fontSize || 12, labelPinned: true, labelDx: 0, labelDy: 0 };
+    if (center) t.sbLabel = "c";
+    return t;
+  }
   function monumentSheet(c, ties, o) {
     o = o || {};
-    var fmt = o.fmtDist || function (m) { return (m * 3937 / 1200).toFixed(2) + " sFt"; };
-    var pg = PAGES.portrait, cx = 280, cy = 290, R = 170;
-    var far = ties.reduce(function (m, t) { return Math.max(m, dist(c, t)); }, 0);
-    var s = Math.min(R / Math.max(far, 5), 14);
-    var toPx = function (e, n) { return { x: r1(cx + (e - c.e) * s), y: r1(cy - (n - c.n) * s) }; };
-    var obj = [], avoid = [{ x: cx, y: cy }];
-    function lab(p) { var d = String(p.desc || p.code || "").trim(); return p.pt + (d ? "  " + d : ""); }
-    ties.forEach(function (t) {
-      var p = toPx(t.e, t.n), L = Math.hypot(p.x - cx, p.y - cy);
+    var fmt = o.fmtDist || function (m) { return (m * 3937 / 1200).toFixed(2) + "'"; };
+    var mode = o.tableMode === "bearings" ? "bearings" : "angles";
+    var day = o.day || {};
+    var pg = PAGES.portrait; /* 560 x 800 */
+    var obj = [];
+
+    /* sort ties clockwise from north and assign letters A, B, C, ... */
+    var sorted = (ties || []).slice().sort(function (a, b) { return azDeg(c, a) - azDeg(c, b); }).map(function (t, i) {
+      var L = i < 26 ? String.fromCharCode(65 + i) : ("T" + (i + 1));
+      return { pt: t.pt, code: t.code, desc: t.desc, e: t.e, n: t.n, L: L, az: azDeg(c, t) };
+    });
+    var baseAz = sorted.length ? sorted[0].az : 0;
+
+    /* 1. Outer sheet border */
+    rectLines(obj, 14, 14, 546, 786, 1.2);
+
+    /* 2. Editable Title + Job / Job No. / Date line */
+    var titleText = String(o.title || "Monument Ties").trim() || "Monument Ties";
+    obj.push(pinText(28, 22, titleText, 24));
+    var jobVal = String(day.job || "").trim();
+    var jobNoVal = String(day.jobNo || "").trim();
+    var dateVal = String(day.date || "").trim();
+    obj.push(pinText(28, 56, "Job  " + jobVal, 12));
+    obj.push(pinText(218, 56, "Job No.  " + jobNoVal, 12));
+    obj.push(pinText(418, 56, "Date  " + dateVal, 12));
+
+    /* 3. Legend box */
+    rectLines(obj, 26, 80, 534, 156, 0.9);
+    obj.push(pinText(36, 86, "LEGEND:", 13));
+    var mon = String(c.mon || "").trim().toUpperCase();
+    var monDesc = String(c.desc || c.code || "").trim();
+    var monVerb = mon === "SET" ? "SET MONUMENT" : "FOUND MONUMENT";
+    obj.push({ type: "symbol", kind: monKind(mon), x: 46, y: 117, size: 7, label: "", angle: 0 });
+    obj.push(pinText(62, 110, monVerb + "  " + c.pt + (monDesc ? "  " + monDesc : ""), 12));
+    obj.push({ type: "symbol", kind: "shot", x: 46, y: 141, size: 9, label: "", angle: 0 });
+    obj.push(pinText(62, 134, "TIE POINT  (lettered on sketch, see Data Table)", 12));
+
+    /* 4. Street name lines (editable text + underlines; never invented) */
+    var ew = String(o.ewStreet || "").trim();
+    var ns = String(o.nsStreet || "").trim();
+    obj.push(pinText(34, 174, "East-west street", 12));
+    obj.push({ type: "line", x1: 152, y1: 190, x2: 278, y2: 190, dashed: false, width: 0.8 });
+    if (ew) obj.push(pinText(158, 174, ew, 12));
+    obj.push(pinText(294, 174, "North-south street", 12));
+    obj.push({ type: "line", x1: 424, y1: 190, x2: 534, y2: 190, dashed: false, width: 0.8 });
+    if (ns) obj.push(pinText(430, 174, ns, 12));
+
+    /* 5. Sketch area (middle): fit monument + ties into [58..502] x [218..486] */
+    var skRect = { x0: 26, y0: 202, x1: 534, y1: 500 };
+    var allPts = [c].concat(sorted);
+    var minE = Infinity, maxE = -Infinity, minN = Infinity, maxN = -Infinity;
+    allPts.forEach(function (p) {
+      if (p.e < minE) minE = p.e; if (p.e > maxE) maxE = p.e;
+      if (p.n < minN) minN = p.n; if (p.n > maxN) maxN = p.n;
+    });
+    var spanE = Math.max(maxE - minE, 1);
+    var spanN = Math.max(maxN - minN, 1);
+    var boxW = 410, boxH = 248;
+    var s = Math.min(boxW / spanE, boxH / spanN, 14);
+    var midE = (minE + maxE) / 2, midN = (minN + maxN) / 2;
+    var boxCx = 274, boxCy = 352;
+    var toPx = function (e, n) { return { x: r1(boxCx + (e - midE) * s), y: r1(boxCy - (n - midN) * s) }; };
+    var mc = toPx(c.e, c.n);
+    var avoid = [mc];
+
+    /* dashed tie lines from monument to each tie */
+    sorted.forEach(function (t) {
+      var p = toPx(t.e, t.n);
+      t._px = p;
       avoid.push(p);
-      if (L > 20) {
-        var ux = (p.x - cx) / L, uy = (p.y - cy) / L;
-        obj.push({ type: "line", x1: r1(cx + ux * 12), y1: r1(cy + uy * 12), x2: r1(p.x - ux * 6), y2: r1(p.y - uy * 6), dashed: false, width: 0.8, tie: t.pt });
-        var mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
-        obj.push({ type: "text", x: r1(mx + (-uy) * 10 - 18), y: r1(my + ux * 10 + 4), text: fmt(dist(c, t)), fontSize: 13, tie: t.pt });
+      var L = Math.hypot(p.x - mc.x, p.y - mc.y);
+      if (L > 18) {
+        var ux = (p.x - mc.x) / L, uy = (p.y - mc.y) / L;
+        obj.push({ type: "line", x1: r1(mc.x + ux * 13), y1: r1(mc.y + uy * 13), x2: r1(p.x - ux * 6), y2: r1(p.y - uy * 6), dashed: true, width: 1.0, tie: t.pt });
       }
-      obj.push({ type: "symbol", kind: "shot", x: p.x, y: p.y, size: 8, labelSize: 13, label: lab(t), pointNo: t.pt, code: String(t.desc || t.code || "").trim(), gen: true, angle: 0 });
+      obj.push({ type: "symbol", kind: "shot", x: p.x, y: p.y, size: 9, label: "", angle: 0 });
     });
-    var mon = c.mon || "";
-    obj.push({ type: "symbol", kind: monKind(mon), x: cx, y: cy, size: 16, labelSize: 17, label: lab(c) + (mon && !new RegExp("(^|[^A-Z])" + mon + "([^A-Z]|$)").test(lab(c).toUpperCase()) ? "  " + mon : ""), pointNo: c.pt, code: mon, gen: true, angle: 0 });
-    north(obj, pg);
-    obj.push({ type: "text", x: 24, y: 40, text: "Monument Preservation  " + c.pt, fontSize: 24, labelPinned: true, labelDx: 0, labelDy: 0 });
-    /* bottom block: tie list with distances (and bearings) */
-    var y = 532, colW = c.photo ? 42 : 70;
-    obj.push({ type: "text", x: 24, y: y, text: "Ties from " + c.pt + ":", fontSize: 15, labelPinned: true, labelDx: 0, labelDy: 0 }); y += 20;
-    ties.forEach(function (t) {
-      var line = "to " + lab(t) + ":  " + fmt(dist(c, t)) + (o.bearings === false ? "" : "   " + bearing(c, t));
-      wrap(line, colW).slice(0, 2).forEach(function (ln) { obj.push({ type: "text", x: 24, y: y, text: ln, fontSize: 14, tie: t.pt, labelPinned: true, labelDx: 0, labelDy: 0 }); y += 19; });
-    });
-    if (c.photo && c.photo.src) {
-      var w = 190, h = Math.round(w * (c.photo.h / c.photo.w || 0.75));
-      if (h > 190) { w = Math.round(w * 190 / h); h = 190; }
-      obj.push({ type: "image", x: pg.w - 24 - w, y: 520, w: w, h: h, src: c.photo.src, caption: c.pt });
+
+    /* circled tie letters placed outside the fan so they don't collide with tie lines or dots */
+    function ptSegDist(px, py, ax, ay, bx, by) {
+      var vx = bx - ax, vy = by - ay, d2 = vx * vx + vy * vy;
+      if (d2 < 0.001) return Math.hypot(px - ax, py - ay);
+      var tt = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / d2));
+      return Math.hypot(px - (ax + tt * vx), py - (ay + tt * vy));
     }
-    return { kind: "monument-preservation", title: "Monument Preservation " + c.pt, objects: obj, orientation: "portrait", page: pg, toPx: toPx,
-      rect: { x0: 20, y0: 92, x1: pg.w - 20, y1: 505 }, noteY: pg.h - 12, feats: [c], avoid: avoid, ring: 45 };
+    var placedLetters = [];
+    sorted.forEach(function (t) {
+      var p = t._px;
+      var dx = p.x - mc.x, dy = p.y - mc.y, L = Math.hypot(dx, dy) || 1;
+      var ux = dx / L, uy = dy / L;
+      var cands = [
+        { x: p.x + (-uy) * 16, y: p.y + ux * 16 },
+        { x: p.x - (-uy) * 16, y: p.y - ux * 16 },
+        { x: p.x + ux * 16 + (-uy) * 10, y: p.y + uy * 16 + ux * 10 },
+        { x: p.x + ux * 16 - (-uy) * 10, y: p.y + uy * 16 - ux * 10 },
+        { x: p.x + ux * 18, y: p.y + uy * 18 },
+        { x: p.x + 16, y: p.y - 8 },
+        { x: p.x + 16, y: p.y + 8 },
+        { x: p.x - 16, y: p.y - 8 },
+        { x: p.x - 16, y: p.y + 8 }
+      ];
+      var best = cands[0], bestScore = Infinity;
+      cands.forEach(function (q) {
+        var qx = Math.max(skRect.x0 + 12, Math.min(skRect.x1 - 12, q.x));
+        var qy = Math.max(skRect.y0 + 12, Math.min(skRect.y1 - 12, q.y));
+        var sc = 0;
+        placedLetters.forEach(function (pl) { var d = Math.hypot(qx - pl.x, qy - pl.y); if (d < 22) sc += (22 - d) * 15; });
+        sorted.forEach(function (o2) {
+          var ds = ptSegDist(qx, qy, mc.x, mc.y, o2._px.x, o2._px.y);
+          if (ds < 14) sc += (14 - ds) * 14;
+          if (o2 !== t) { var d = Math.hypot(qx - o2._px.x, qy - o2._px.y); if (d < 18) sc += (18 - d) * 10; }
+        });
+        var dm = Math.hypot(qx - mc.x, qy - mc.y); if (dm < 24) sc += (24 - dm) * 12;
+        if (sc < bestScore) { bestScore = sc; best = { x: qx, y: qy }; }
+      });
+      placedLetters.push(best);
+      obj.push({ type: "circle", x: r1(best.x), y: r1(best.y), r: 8.5, dashed: false, width: 1.0, tie: t.pt });
+      obj.push(pinText(best.x, best.y - 5.5, t.L, 10, true));
+    });
+
+    /* monument symbol + label beside it */
+    obj.push({ type: "symbol", kind: monKind(mon), x: mc.x, y: mc.y, size: 11, label: "", angle: 0 });
+    var monLabel = c.pt + (mon ? "  " + mon : "");
+    var monLx = mc.x + 16;
+    if (monLx + monLabel.length * 9 > skRect.x1 - 8) monLx = Math.max(skRect.x0 + 6, mc.x - 16 - monLabel.length * 8.5);
+    obj.push(pinText(monLx, mc.y - 8, monLabel, 14));
+
+    /* 6. Data Table (lower left) */
+    var rows = sorted.length;
+    var rh = rows > 6 ? 19 : (rows > 4 ? 22 : 24);
+    var tableH = rh * (rows + 1);
+    var ty0 = Math.min(516, 706 - tableH - 22);
+    var tx0 = 34;
+    var colW = mode === "bearings" ? [82, 86, 78, 118] : [88, 92, 84, 92];
+    var tw = colW[0] + colW[1] + colW[2] + colW[3];
+    var colX = [0, colW[0], colW[0] + colW[1], colW[0] + colW[1] + colW[2]];
+    obj.push(pinText(tx0, ty0, "DATA TABLE", 13));
+    var hy = ty0 + 20;
+    rectLines(obj, tx0, hy, tx0 + tw, hy + tableH, 1.0);
+    for (var ci = 1; ci < colX.length; ci++) {
+      obj.push({ type: "line", x1: r1(tx0 + colX[ci]), y1: r1(hy), x2: r1(tx0 + colX[ci]), y2: r1(hy + tableH), dashed: false, width: 0.8 });
+    }
+    for (var ri = 0; ri < rows; ri++) {
+      obj.push({ type: "line", x1: r1(tx0), y1: r1(hy + rh * (ri + 1)), x2: r1(tx0 + tw), y2: r1(hy + rh * (ri + 1)), dashed: false, width: 0.8 });
+    }
+    var heads = ["LINE", "POINT", "DISTANCE", mode === "bearings" ? "BEARING" : "ANGLE RT."];
+    var cellFs = rows > 6 ? 10 : 11;
+    heads.forEach(function (h, i) {
+      obj.push(pinText(tx0 + colX[i] + colW[i] / 2, hy + (rh - cellFs) / 2 - 1, h, cellFs, true));
+    });
+    sorted.forEach(function (t, i) {
+      var yy = hy + rh * (i + 1) + (rh - cellFs) / 2 - 1;
+      var desc = String(t.desc || t.code || "").trim();
+      if (desc.length > 9) desc = desc.slice(0, 9);
+      var ptCell = t.pt + (desc ? " " + desc : "");
+      var lastVal = mode === "bearings" ? gridBearing(c, t) : dmsStr((t.az - baseAz + 360) % 360);
+      var vals = [c.pt + " TO " + t.L, ptCell, fmt(dist(c, t)), lastVal];
+      vals.forEach(function (v, ci) {
+        var fs = (mode === "bearings" && ci === 3) ? Math.min(cellFs, 10) : cellFs;
+        obj.push(pinText(tx0 + colX[ci] + colW[ci] / 2, yy + (cellFs - fs) / 2, v, fs, true));
+      });
+    });
+    var noteY = hy + tableH + 8;
+    var noteTxt = mode === "bearings"
+      ? "Bearings are grid bearings from the job coordinates."
+      : ("ANGLE RT. = clockwise angle at " + c.pt + " from " + c.pt + " TO " + (sorted[0] ? sorted[0].L : "A") + ".");
+    obj.push(pinText(tx0, noteY, noteTxt, 10));
+
+    /* 7. North arrow + NOT TO SCALE (lower right, beside table) */
+    var naY = Math.min(620, hy + Math.max(40, tableH * 0.45));
+    obj.push({ type: "northArrow", x: 492, y: r1(naY), size: 54, nts: false });
+    obj.push(pinText(420, r1(naY - 4), "NOT TO", 11));
+    obj.push(pinText(425, r1(naY + 11), "SCALE", 11));
+
+    /* 8. Optional blank lines at bottom (editable labels) */
+    var yb = 746;
+    obj.push(pinText(34, yb, "Record reference", 11));
+    obj.push({ type: "line", x1: 146, y1: yb + 14, x2: 280, y2: yb + 14, dashed: false, width: 0.8 });
+    obj.push(pinText(294, yb, "Basis of bearings", 11));
+    obj.push({ type: "line", x1: 412, y1: yb + 14, x2: 534, y2: yb + 14, dashed: false, width: 0.8 });
+
+    /* Optional monument photo if explicitly requested */
+    if (c.photo && c.photo.src) {
+      var pw = 120, ph = Math.round(pw * (c.photo.h / c.photo.w || 0.75));
+      if (ph > 105) { pw = Math.round(pw * 105 / ph); ph = 105; }
+      obj.push({ type: "image", x: pg.w - 24 - pw, y: 206, w: pw, h: ph, src: c.photo.src, caption: c.pt });
+    }
+
+    return {
+      kind: "monument-ties",
+      title: titleText + " " + c.pt,
+      objects: obj,
+      orientation: "portrait",
+      page: pg,
+      toPx: toPx,
+      rect: skRect,
+      noteY: yb - 18,
+      feats: [c],
+      avoid: avoid,
+      ring: 36,
+      ntsAuto: false
+    };
   }
   /* ---- Shared linework engine (Topo and Markout), CAD style ----
      The first word of the code is the string ID, number suffix included (BG1, BG2 and ECPM are separate strings, all open at once).

@@ -196,7 +196,7 @@
     var labels = [];
     drawn.forEach(function (d) {
       /* v67: Control sheets name the streets without drawing centrelines (no faint dashed fragments) */
-      if (!opts.noLines) d.segs.forEach(function (c) { sheet.objects.push({ type: "line", x1: r1(c[0].x), y1: r1(c[0].y), x2: r1(c[1].x), y2: r1(c[1].y), dashed: true, width: 0.6, ref: true, street: d.name }); });
+      if (!opts.noLines) d.segs.forEach(function (c) { sheet.objects.push({ type: "line", x1: r1(c[0].x), y1: r1(c[0].y), x2: r1(c[1].x), y2: r1(c[1].y), dashed: true, width: 0.6, ref: true, street: d.name, centerline: true }); });
       var a = d.best.a, b = d.best.b, L = d.best.L, ux = (b.x - a.x) / L, uy = (b.y - a.y) / L;
       /* a label beside the street: try spots along the longest visible piece, away from features and other labels */
       var bestSpot = null;

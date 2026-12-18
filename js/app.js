@@ -3,7 +3,7 @@
 (function () {
   "use strict";
 
-  var APP_VERSION = 70;
+  var APP_VERSION = 72;
   var DAY_KEY = "day-v1";
   var PROFILE_KEY = "profile-v1";
   var ACTIVE_KEY = "activeProfileId";
@@ -1570,8 +1570,8 @@
     if (!activeDayId) { toast("Open a day first"); return; }
     openOverlay("Sketches", "");
     $("ovBody").innerHTML = '<div class="menu-grid" id="skPickGrid"><button type="button" class="circle-btn" id="spHand">Hand</button><button type="button" class="circle-btn" id="spPole">Pole</button>' +
-      '<button type="button" class="circle-btn" id="spControl">Control</button><button type="button" class="circle-btn" id="spTopo">Topo</button><button type="button" class="circle-btn" id="spMarkout">Markout</button><button type="button" class="circle-btn" id="spMonument">Monument Preservation</button></div>' +
-      '<p class="hint">Hand is a blank sheet. Pole, Control, Topo, Markout and Monument Preservation are drawn from today’s points; each sheet opens in the sketch editor afterwards so you can move, add, erase or relabel anything. Sketches print at the end of the Field Book.</p>';
+      '<button type="button" class="circle-btn" id="spControl">Control</button><button type="button" class="circle-btn" id="spTopo">Topo</button><button type="button" class="circle-btn" id="spMarkout">Markout</button><button type="button" class="circle-btn" id="spMonument">Monument Ties</button></div>' +
+      '<p class="hint">Hand is a blank sheet. Pole, Control, Topo, Markout and Monument Ties are drawn from today’s points; each sheet opens in the sketch editor afterwards so you can move, add, erase or relabel anything. Sketches print at the end of the Field Book.</p>';
     $("ovFoot").innerHTML = "";
     $("spHand").onclick = function () { fromPicker(openSketchesPicker, function () { openSketch(); }); };
     $("spPole").onclick = function () { fromPicker(openSketchesPicker, function () { openPoleSketch(); }); };
@@ -1748,6 +1748,7 @@
     openOverlay("Stake Point", ev ? "Edit" : "As entered");
     $("ovBody").innerHTML = '<p class="hint">The code and the three values are written on the Field Book exactly as you type them. Nothing is computed or renamed.</p><div class="grid g2">' +
       fieldHtml("soTime", "Time", ev ? ev.time : nowTime(), { type: "time" }) +
+      fieldHtml("soPt", "Pt # used", (ev && ev.pointNo) || f.ptUsed || f.measuredPt || "", { ph: "e.g. 70079" }) +
       fieldHtml("soCode", "Code", f.codeLine || "", { ph: "CHK / 70010", span: true }) +
       fieldHtml("soN", "Northing =", f.northing || "", { ph: "As entered", len: true, span: true }) +
       fieldHtml("soE", "Easting =", f.easting || "", { ph: "As entered", len: true, span: true }) +
@@ -1760,7 +1761,10 @@
       var rec = ev || { id: uid(), type: "stakeout", ts: isoNow(), fields: {} };
       rec.type = "stakeout";
       rec.time = String(($("soTime") && $("soTime").value) || nowTime());
+      var ptUsed = String(($("soPt") && $("soPt").value) || "").trim();
+      rec.pointNo = ptUsed;
       rec.fields = rec.fields || {};
+      rec.fields.ptUsed = ptUsed;
       rec.fields.codeLine = code;
       rec.fields.northing = String(($("soN") && $("soN").value) || "").trim();
       rec.fields.easting = String(($("soE") && $("soE").value) || "").trim();
@@ -7803,6 +7807,16 @@
       if (!obj._numOnly) (obj.callDescs || []).forEach(function (d, i) { if (d) lines.push(obj.callNums.length > 1 ? obj.callNums[i] + "  " + d : d); });
       return lines;
     }
+    if (isPoleSymbol(obj)) {
+      if (pt) lines.push("# " + pt);
+      if (pole) {
+        var hasPfx = /^(EX|NEW)\s+/i.test(pole);
+        var pfx = hasPfx ? "" : (obj.kind === "poleExist" ? "EX " : (obj.kind === "poleNew" ? "NEW " : "Pole "));
+        lines.push(pfx + pole);
+      }
+      if (loc) lines.push("Loc " + loc);
+      return lines;
+    }
     if (pt && obj.gen) lines.push(pt + (obj.code && !obj._numOnly ? " " + obj.code : ""));
     else if (pt) lines.push("Pt " + pt + (!isPoleSymbol(obj) && obj.code ? " " + obj.code : ""));
     if (pole) lines.push("Pole " + pole);
@@ -7840,7 +7854,7 @@
     var w = 0;
     lines.forEach(function (t) { w = Math.max(w, ctx.measureText(t).width); });
     ctx.restore();
-    var lineH = fs + (kind === "pole" ? 3 : 2);
+    var lineH = fs + (isPoleSymbol(obj) ? 6 : (kind === "pole" ? 3 : 2));
     return { lines: lines, fs: fs, lineH: lineH, w: Math.ceil(w), h: Math.ceil(Math.max(1, lines.length) * lineH), scale: scale, base: base };
   }
   function clampNum(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -7896,6 +7910,13 @@
     if (ob.kind === "ring") return ringHitsBox(ob.x, ob.y, ob.r || 0, ob.w, b, pad);
     if (ob.kind === "box") return boxesOverlap(ob, b, pad);
     if (ob.kind === "rbox") return rboxHitsBox(ob, b, pad);
+    /* v71: a rotated street name, as its turned rectangle */
+    if (ob.kind === "rpoly") {
+      var pb = { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
+      var pc = [{ x: pb.x, y: pb.y }, { x: pb.x + pb.w, y: pb.y }, { x: pb.x + pb.w, y: pb.y + pb.h }, { x: pb.x, y: pb.y + pb.h }];
+      for (var qi = 0; qi < 4; qi++) if (segPolyDist(pc[qi], pc[(qi + 1) % 4], ob.pts) === 0) return true;
+      return false;
+    }
     return false;
   }
   function overlapScore(b, obstacles, pad) {
@@ -7915,7 +7936,7 @@
   function sketchObstacles(objects) {
     var out = [];
     (objects || []).forEach(function (o) {
-      if (!o || o.type === "erase" || o.type === "text") return;
+      if (!o || o._hideClosePairLeader || o.type === "erase" || o.type === "text") return;
       if (o.type === "line" || o.type === "guy") {
         var x2 = o.x2, y2 = o.y2;
         if (o.type === "guy") {
@@ -8069,19 +8090,52 @@
     }
     return best;
   }
+  /* v72: hide short connector/leader lines between a close new pole and existing pole (works for saved v70/v71 sketches too) */
+  function markClosePairPoleConnectors(objects) {
+    var polesEx = [], polesNew = [];
+    (objects || []).forEach(function (o) {
+      if (!o) return;
+      if (o._hideClosePairLeader) delete o._hideClosePairLeader;
+      if (o.type === "symbol" && o.kind === "poleExist") polesEx.push(o);
+      else if (o.type === "symbol" && o.kind === "poleNew") polesNew.push(o);
+    });
+    if (!polesEx.length || !polesNew.length) return;
+    function nearAny(x, y, arr, lim) {
+      for (var i = 0; i < arr.length; i++) {
+        if (Math.hypot(x - arr[i].x, y - arr[i].y) <= lim) return arr[i];
+      }
+      return null;
+    }
+    (objects || []).forEach(function (o) {
+      if (!o || o.type !== "line" || o.street || o.centerline) return;
+      var len = Math.hypot((o.x2 || 0) - (o.x1 || 0), (o.y2 || 0) - (o.y1 || 0));
+      if (len > 62) return;
+      var p1N = nearAny(o.x1, o.y1, polesNew, 14), p2N = nearAny(o.x2, o.y2, polesNew, 14);
+      var p1E = nearAny(o.x1, o.y1, polesEx, 18), p2E = nearAny(o.x2, o.y2, polesEx, 18);
+      if (o.leader && ((p1N && nearAny(o.x2, o.y2, polesEx, 46)) || (p2N && nearAny(o.x1, o.y1, polesEx, 46)) || (p1E && nearAny(o.x2, o.y2, polesNew, 46)) || (p2E && nearAny(o.x1, o.y1, polesNew, 46)))) {
+        o._hideClosePairLeader = true;
+      } else if ((p1N && p2E) || (p2N && p1E)) {
+        o._hideClosePairLeader = true;
+      }
+    });
+  }
   function layoutSketchAnnotations(ctx, objects, opts) {
     opts = opts || {};
     var bounds = { w: (opts.w || (ctx.canvas && ctx.canvas.width) || 800), h: (opts.h || (ctx.canvas && ctx.canvas.height) || 560) };
     var mode = opts.mode || "auto";
+    markClosePairPoleConnectors(objects);
     var list = (objects || []).filter(function (o) { return annotationKind(o); });
     var obstacles = sketchObstacles((objects || []).concat(opts.extras || []));
     list.forEach(function (o) { o._ann = null; });
+    prepStreetCenterlines(objects);
     var pinned = list.filter(function (o) { return o.labelPinned; });
     var autos = list.filter(function (o) { return !o.labelPinned; });
     function take(o) {
-      var box = placeAnnotation(ctx, o, obstacles, bounds, mode);
+      var box = isStreetLabel(o) && mode !== "home" ? placeStreetLabel(ctx, o, objects, obstacles, bounds) : null;
+      if (!box) box = placeAnnotation(ctx, o, obstacles, bounds, mode);
       o._ann = box;
-      if (box) obstacles.push({ kind: "box", x: box.x, y: box.y, w: box.w, h: box.h, from: o });
+      if (box && box.rot != null) obstacles.push({ kind: "rpoly", pts: box.corners, from: o });
+      else if (box) obstacles.push({ kind: "box", x: box.x, y: box.y, w: box.w, h: box.h, from: o });
     }
     pinned.forEach(take);
     autos.forEach(take);
@@ -8089,7 +8143,36 @@
   function drawSketchAnnotation(ctx, obj) {
     var a = obj && obj._ann;
     if (!a || !a.lines || !a.lines.length) return;
-    if (a.leader) {
+    if (isPoleSymbol(obj)) {
+      /* v72 (Gabriel, Dec 18 2026): leader from the pole splitting the label (# pt above the line, EX/NEW pole # below) */
+      var ancP = annotationAnchor(obj);
+      var midY = a.lines.length >= 2 ? (a.y + a.fs + (a.lineH - a.fs) * 0.45) : (a.y + a.fs + 2);
+      var toRight = (a.x + a.w / 2) >= ancP.x;
+      var elbowX = toRight ? (a.x - 3) : (a.x + a.w + 3);
+      var endX = toRight ? (a.x + a.w + 2) : (a.x - 2);
+      var angP = Math.atan2(midY - ancP.y, elbowX - ancP.x);
+      var rP = (obj.size || 18) * 0.85 + 1;
+      var sxP = ancP.x + Math.cos(angP) * rP;
+      var syP = ancP.y + Math.sin(angP) * rP;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      var haloP = sketchHalo();
+      if (haloP) {
+        ctx.strokeStyle = haloP;
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(sxP, syP); ctx.lineTo(elbowX, midY); ctx.lineTo(endX, midY);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = sketchInk();
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(sxP, syP); ctx.lineTo(elbowX, midY); ctx.lineTo(endX, midY);
+      ctx.stroke();
+      ctx.restore();
+    } else if (a.leader) {
       var anc = annotationAnchor(obj);
       var pt = closestOnBox(anc.x, anc.y, a);
       var ang = Math.atan2(pt.y - anc.y, pt.x - anc.x);
@@ -8124,6 +8207,18 @@
     ctx.lineWidth = Math.max(3, a.fs * 0.22);
     var halo = sketchHalo();
     ctx.fillStyle = sketchInk();
+    if (a.rot != null && a.lines.length === 1) {
+      /* v71: street name drawn parallel to its centreline, centred on the placed spot */
+      ctx.translate(a.cx, a.cy);
+      ctx.rotate(a.rot);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      if (halo) { ctx.strokeStyle = halo; ctx.strokeText(a.lines[0], 0, 0); }
+      ctx.fillStyle = sketchInk();
+      ctx.fillText(a.lines[0], 0, 0);
+      ctx.restore();
+      return;
+    }
     a.lines.forEach(function (t, i) {
       var ty = a.y + i * a.lineH;
       if (halo) { ctx.strokeStyle = halo; ctx.strokeText(t, a.x, ty); }
@@ -8275,8 +8370,232 @@
     }
     ctx.restore();
   }
+  /* v71: street centrelines use the standard centreline linetype, long dash - short dash - long dash ([18, 4, 4, 4] page px).
+     A street centreline is a line with centerline: true, or (older saves) a line carrying a street name. The dash phase runs on along
+     the street's pieces (OpenStreetMap splits a street into short pieces), so the pattern is not restarted on every piece.
+     Line width and colour are unchanged. Other dashed lines (existing pole spans, guys, match lines, key-sheet boxes) are not affected. */
+  var STREET_CL_DASH = [18, 4, 4, 4];
+  var streetClPhase = (typeof WeakMap === "function") ? new WeakMap() : null;
+  function isStreetCenterline(o) {
+    return !!(o && o.type === "line" && (o.centerline === true || o.dash === "center" || (o.street && !o.streetNote)));
+  }
+  function prepStreetCenterlines(list) {
+    if (!streetClPhase) return;
+    var lines = (list || []).filter(isStreetCenterline);
+    if (!lines.length) return;
+    var TOL = 1.5;
+    function near(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by) <= TOL; }
+    function sameSeg(p, q) {
+      return p.street === q.street && ((near(p.x1, p.y1, q.x1, q.y1) && near(p.x2, p.y2, q.x2, q.y2)) || (near(p.x1, p.y1, q.x2, q.y2) && near(p.x2, p.y2, q.x1, q.y1)));
+    }
+    /* drop repeated pieces (older saves can hold the same street piece more than once); they get their twin's phase at the end */
+    var uniq = [], copies = [];
+    lines.forEach(function (o) {
+      streetClPhase.delete(o);
+      var twin = null;
+      uniq.forEach(function (u) { if (!twin && sameSeg(u, o)) twin = u; });
+      if (twin) copies.push({ o: o, twin: twin }); else uniq.push(o);
+    });
+    var used = uniq.map(function () { return false; });
+    function joinable(o, px, py) {
+      var hits = [];
+      uniq.forEach(function (q, k) { if (!used[k] && q.street === o.street && (near(q.x1, q.y1, px, py) || near(q.x2, q.y2, px, py))) hits.push(k); });
+      return hits.length === 1 ? hits[0] : -1;   /* stop at junctions, so the phase does not jump onto a side branch */
+    }
+    for (var i = 0; i < uniq.length; i++) {
+      if (used[i]) continue;
+      var chain = [{ o: uniq[i], rev: false }];
+      used[i] = true;
+      var grew = true;
+      while (grew) {
+        grew = false;
+        var head = chain[0], tail = chain[chain.length - 1];
+        var hp = head.rev ? { x: head.o.x2, y: head.o.y2 } : { x: head.o.x1, y: head.o.y1 };
+        var tp = tail.rev ? { x: tail.o.x1, y: tail.o.y1 } : { x: tail.o.x2, y: tail.o.y2 };
+        var kt = joinable(lines[i], tp.x, tp.y);
+        if (kt >= 0) { var ot = uniq[kt]; chain.push({ o: ot, rev: !near(ot.x1, ot.y1, tp.x, tp.y) }); used[kt] = true; grew = true; }
+        var kh = joinable(lines[i], hp.x, hp.y);
+        if (kh >= 0) { var oh = uniq[kh]; chain.unshift({ o: oh, rev: near(oh.x1, oh.y1, hp.x, hp.y) }); used[kh] = true; grew = true; }
+      }
+      var d = 0;
+      chain.forEach(function (c) {
+        var L = Math.hypot(c.o.x2 - c.o.x1, c.o.y2 - c.o.y1);
+        streetClPhase.set(c.o, { off: d, rev: c.rev, len: L });
+        d += L;
+      });
+    }
+    copies.forEach(function (cp) {
+      var ph = streetClPhase.get(cp.twin);
+      if (!ph) return;
+      var flipped = !(near(cp.o.x1, cp.o.y1, cp.twin.x1, cp.twin.y1) && near(cp.o.x2, cp.o.y2, cp.twin.x2, cp.twin.y2));
+      streetClPhase.set(cp.o, { off: ph.off, rev: flipped ? !ph.rev : ph.rev, len: ph.len });
+    });
+  }
+  /* ---- v71: street names parallel to their centreline ---- */
+  function isStreetLabel(o) { return !!(o && o.type === "text" && o.street && !o.streetNote); }
+  function readableAngle(a) {
+    while (a > Math.PI / 2) a -= Math.PI;
+    while (a <= -Math.PI / 2) a += Math.PI;
+    if (a > Math.PI / 2 - 1e-9) a = -Math.PI / 2;
+    return a;
+  }
+  function streetSegsFor(label, list) {
+    return (list || []).filter(function (o) { return isStreetCenterline(o) && o.street === label.street; });
+  }
+  function rotBoxCorners(cx, cy, w, h, a) {
+    var c = Math.cos(a), s = Math.sin(a);
+    return [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(function (p) {
+      return { x: cx + p[0] * c - p[1] * s, y: cy + p[0] * s + p[1] * c };
+    });
+  }
+  function polyAabb(pts) {
+    var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+    var x0 = Math.min.apply(null, xs), y0 = Math.min.apply(null, ys);
+    return { x: x0, y: y0, w: Math.max.apply(null, xs) - x0, h: Math.max.apply(null, ys) - y0 };
+  }
+  function ptInPoly(x, y, poly) {
+    var inside = false;
+    for (var i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      var xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function segsCross(a, b, c, d) {
+    function o(p, q, r) { return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); }
+    var d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
+    return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+  }
+  function segPolyDist(a, b, poly) {
+    if (ptInPoly(a.x, a.y, poly) || ptInPoly(b.x, b.y, poly)) return 0;
+    var best = Infinity;
+    for (var i = 0; i < poly.length; i++) {
+      var p = poly[i], q = poly[(i + 1) % poly.length];
+      if (segsCross(a, b, p, q)) return 0;
+      best = Math.min(best, distPointToSeg(p.x, p.y, a.x, a.y, b.x, b.y), distPointToSeg(q.x, q.y, a.x, a.y, b.x, b.y), distPointToSeg(a.x, a.y, p.x, p.y, q.x, q.y), distPointToSeg(b.x, b.y, p.x, p.y, q.x, q.y));
+    }
+    return best;
+  }
+  function obstacleHitsPoly(ob, poly, pad) {
+    if (!ob) return false;
+    var extra = pad + (ob.w ? ob.w / 2 : 0), i;
+    if (ob.kind === "seg") return segPolyDist({ x: ob.x1, y: ob.y1 }, { x: ob.x2, y: ob.y2 }, poly) <= extra;
+    if (ob.kind === "circle" || ob.kind === "ring") {
+      var r = ob.kind === "ring" ? (ob.r || 0) + (ob.w || 0) / 2 + pad : (ob.r || 0) + extra;
+      var closed = poly.concat([poly[0]]);
+      if (ptInPoly(ob.x, ob.y, poly)) return true;
+      for (i = 1; i < closed.length; i++) if (distPointToSeg(ob.x, ob.y, closed[i - 1].x, closed[i - 1].y, closed[i].x, closed[i].y) <= r) return true;
+      return false;
+    }
+    var corners;
+    if (ob.kind === "box") {
+      corners = [{ x: ob.x - pad, y: ob.y - pad }, { x: ob.x + ob.w + pad, y: ob.y - pad }, { x: ob.x + ob.w + pad, y: ob.y + ob.h + pad }, { x: ob.x - pad, y: ob.y + ob.h + pad }];
+    } else if (ob.kind === "rbox") {
+      var ca = Math.cos(ob.angle || 0), sa = Math.sin(ob.angle || 0), hw = ob.hw + pad, hh = ob.hh + pad;
+      var ocx = ob.x + (ob.ox || 0) * ca - (ob.oy || 0) * sa, ocy = ob.y + (ob.ox || 0) * sa + (ob.oy || 0) * ca;
+      corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(function (p) { return { x: ocx + p[0] * ca - p[1] * sa, y: ocy + p[0] * sa + p[1] * ca }; });
+    } else return false;
+    for (i = 0; i < corners.length; i++) {
+      if (segPolyDist(corners[i], corners[(i + 1) % corners.length], poly) === 0) return true;
+    }
+    return false;
+  }
+  function streetLabelHits(poly, obstacles, pad) {
+    var n = 0;
+    (obstacles || []).forEach(function (ob) { if (obstacleHitsPoly(ob, poly, pad)) n++; });
+    return n;
+  }
+  /* Place a street name parallel to its centreline. Returns an annotation box, or null to fall back to the normal placement
+     (street not drawn on this sheet, e.g. Control sheets, which name streets without centrelines). */
+  /* v71 fix: linework / symbols a street name must not cross (everything drawn except labels) */
+  function streetLabelHardHits(poly, obstacles, pad) {
+    var n = 0;
+    (obstacles || []).forEach(function (ob) {
+      if (!ob) return;
+      if ((ob.kind === "box" || ob.kind === "rpoly") && ob.from) return;   /* labels are soft obstacles */
+      if (obstacleHitsPoly(ob, poly, pad)) n++;
+    });
+    return n;
+  }
+  function streetLabelSoftHits(poly, obstacles, pad) {
+    var n = 0;
+    (obstacles || []).forEach(function (ob) { if (ob && (ob.kind === "box" || ob.kind === "rpoly") && ob.from && obstacleHitsPoly(ob, poly, pad)) n++; });
+    return n;
+  }
+  function placeStreetLabel(ctx, obj, list, obstacles, bounds) {
+    var segs = streetSegsFor(obj, list);
+    if (!segs.length) return null;
+    var meas = measureAnnotation(ctx, obj, 1);
+    if (!meas.lines.length) return null;
+    var w = meas.w, h = meas.h, gap = 4, m = 4;
+    function mk(cx, cy, a) {
+      var corners = rotBoxCorners(cx, cy, w, h, a), bb = polyAabb(corners);
+      return { x: bb.x, y: bb.y, w: bb.w, h: bb.h, lines: meas.lines, fs: meas.fs, lineH: meas.lineH, scale: 1, leader: false, rot: a, cx: cx, cy: cy, corners: corners };
+    }
+    function inside(b) { return b.x >= m && b.y >= m && b.x + b.w <= bounds.w - m && b.y + b.h <= bounds.h - m; }
+    if (obj.labelPinned) {
+      /* moved by hand: keep where it was put, only turn it parallel to the nearest piece of its street */
+      var anc = annotationAnchor(obj);
+      var hx = anc.x + (obj.labelDx || 0), hy = anc.y + (obj.labelDy || 0) - meas.fs;
+      var pcx = hx + w / 2, pcy = hy + h / 2;
+      return mk(pcx, pcy, streetAngleNear(segs, pcx, pcy));
+    }
+    var home = { x: obj.x + w / 2, y: obj.y - meas.fs + h / 2 };
+    /* poles and pole lines: used to prefer the side of the street away from the pole line */
+    var polePts = (list || []).filter(function (o) { return o && o.type === "symbol" && o.kind; }).map(function (o) { return { x: o.x, y: o.y }; });
+    function poleSideOf(px, py, nx, ny) {
+      /* +1 / -1: which side of the street (normal n) the nearest pole lies on; 0 if none */
+      var best = null, bd = Infinity;
+      polePts.forEach(function (q) { var d = Math.hypot(q.x - px, q.y - py); if (d < bd) { bd = d; best = q; } });
+      if (!best) return 0;
+      var v = (best.x - px) * nx + (best.y - py) * ny;
+      return Math.abs(v) < 2 ? 0 : (v > 0 ? 1 : -1);
+    }
+    var cands = [];
+    segs.forEach(function (sg) {
+      var L = Math.hypot(sg.x2 - sg.x1, sg.y2 - sg.y1);
+      if (L < 6) return;
+      var a = readableAngle(Math.atan2(sg.y2 - sg.y1, sg.x2 - sg.x1));
+      var ux = Math.cos(a), uy = Math.sin(a);
+      if ((sg.x2 - sg.x1) * ux + (sg.y2 - sg.y1) * uy < 0) { ux = -ux; uy = -uy; }
+      var nx = -Math.sin(a), ny = Math.cos(a);
+      /* spots along the piece and further along the street past both ends (up to the name's length) */
+      var ts = [], t;
+      for (t = 0.1; t <= 0.901; t += 0.1) ts.push(t * L);
+      for (t = 12; t <= w; t += 12) { ts.push(-t); ts.push(L + t); }
+      ts.forEach(function (tt, ti) {
+        var px = sg.x1 + (sg.x2 - sg.x1) * (tt / L), py = sg.y1 + (sg.y2 - sg.y1) * (tt / L);
+        var poleSide = poleSideOf(px, py, nx, ny);
+        [1, -1].forEach(function (side) {
+          [0, 8, 16, 26].forEach(function (extra) {
+            var cx = px + nx * side * (gap + extra + h / 2), cy = py + ny * side * (gap + extra + h / 2);
+            var b = mk(cx, cy, a);
+            var hard = streetLabelHardHits(b.corners, obstacles, 3);
+            var soft = streetLabelSoftHits(b.corners, obstacles, 2);
+            var away = poleSide === 0 ? 0 : (side === poleSide ? 1 : 0);   /* 1 = same side as the poles */
+            var along = Math.abs(tt - L / 2) / Math.max(L, 1);
+            var score = hard * 100000 + (inside(b) ? 0 : 20000) + soft * 1000 + away * 6 + extra * 0.3 + along * 4 +
+              Math.hypot(cx - home.x, cy - home.y) * 0.02;
+            cands.push({ b: b, score: score, hard: hard });
+          });
+        });
+      });
+    });
+    if (!cands.length) return null;
+    cands.sort(function (p, q) { return p.score - q.score; });
+    return cands[0].b;
+  }
+  function streetAngleNear(segs, x, y) {
+    var best = null, bd = Infinity;
+    segs.forEach(function (sg) {
+      var d = distPointToSeg(x, y, sg.x1, sg.y1, sg.x2, sg.y2);
+      if (d < bd) { bd = d; best = sg; }
+    });
+    return best ? readableAngle(Math.atan2(best.y2 - best.y1, best.x2 - best.x1)) : 0;
+  }
+
   function drawSketchObject(ctx, obj) {
-    if (!obj) return;
+    if (!obj || obj._hideClosePairLeader) return;
     if (obj.type === "image") {
       var im = obj.src ? sketchImage(obj.src) : null;
       ctx.save();
@@ -8329,13 +8648,26 @@
       if (obj.color) ctx.strokeStyle = obj.color;
       /* v63: reference-only street centrelines are light grey */
       if (obj.ref) { ctx.save(); ctx.strokeStyle = "#9a9a9a"; ctx.setLineDash([4, 6]); }
+      /* v71: street centreline linetype (long - short - long), phase continued along the street */
+      var clOn = isStreetCenterline(obj);
+      var clX1 = obj.x1, clY1 = obj.y1, clX2 = ex, clY2 = ey;
+      if (clOn) {
+        var clp = streetClPhase ? streetClPhase.get(obj) : null;
+        ctx.setLineDash(STREET_CL_DASH);
+        if (clp && clp.rev) { clX1 = ex; clY1 = ey; clX2 = obj.x1; clY2 = obj.y1; }
+        ctx.lineDashOffset = clp ? -clp.off : 0;
+      }
       ctx.beginPath();
       /* v53: a guy from a new (open) pole starts at the bottom edge of the circle, not through it */
       var sIn = obj.type === "guy" ? (Number(obj.startInset) || 0) : 0;
-      ctx.moveTo(obj.x1 + Math.cos(ang) * sIn, obj.y1 + Math.sin(ang) * sIn);
-      ctx.lineTo(ex, ey);
+      if (clOn) { ctx.moveTo(clX1, clY1); ctx.lineTo(clX2, clY2); }
+      else {
+        ctx.moveTo(obj.x1 + Math.cos(ang) * sIn, obj.y1 + Math.sin(ang) * sIn);
+        ctx.lineTo(ex, ey);
+      }
       ctx.stroke();
       if (obj.ref) ctx.restore();
+      if (clOn) ctx.lineDashOffset = 0;
       ctx.setLineDash([]);
       if (obj.type === "guy") {
         var gst = obj.guyStyle || "anchor";
@@ -10806,7 +11138,7 @@
       }).catch(function () { toast("Control Sketch could not be built"); if ($("csCreate")) $("csCreate").disabled = false; });
     };
   }
-  /* Monument Preservation picker: step 1 monument, step 2 ties (3 or more). existing: sheet being changed. */
+  /* Monument Ties picker (v72): step 1 monument, step 2 ties (3 or more), step 3 street names & Angles/Bearings. existing: sheet being changed. */
   function openMonumentSketch(existing, presetMon) {
     if (!activeDayId) { toast("Open a day first"); return; }
     var day = sketchDayPoints();
@@ -10815,9 +11147,13 @@
     var mon = (prev && prev.monument) || presetMon || "";
     var ties = {};
     if (prev && Array.isArray(prev.ties)) prev.ties.forEach(function (t) { ties[t] = 1; });
-    var withPhoto = !(prev && prev.photo === false);
+    var withPhoto = !!(prev && prev.photo === true);
+    var ewStreetVal = (prev && prev.ewStreet) || "";
+    var nsStreetVal = (prev && prev.nsStreet) || "";
+    var tableMode = (prev && prev.tableMode === "bearings") ? "bearings" : "angles";
+    var sheetTitle = (prev && prev.title) || "Monument Ties";
     function step1() {
-      openOverlay("Monument Preservation", "Step 1 of 2: pick the monument");
+      openOverlay("Monument Ties", "Step 1 of 3: pick the monument");
       if (!pts.length) { $("ovBody").innerHTML = '<p class="hint">No points with coordinates in this day yet.</p>'; $("ovFoot").innerHTML = ""; return; }
       $("ovBody").innerHTML = pointPickerHtml(pts, { mode: "one", one: mon });
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="mpNext">Next: pick ties</button>';
@@ -10835,8 +11171,8 @@
       };
     }
     function dupPrompt(dup) {
-      openOverlay("Monument Preservation", "Monument " + mon);
-      $("ovBody").innerHTML = '<p>Monument ' + esc(mon) + ' already has a Monument Preservation sheet on this day.</p>';
+      openOverlay("Monument Ties", "Monument " + mon);
+      $("ovBody").innerHTML = '<p>Monument ' + esc(mon) + ' already has a Monument Ties sheet on this day.</p>';
       $("ovFoot").innerHTML = '<button type="button" class="btn btn-primary" id="mpOpenDup">Open existing sheet</button>' +
         '<button type="button" class="btn" id="mpChangeDup">Change its points</button>' +
         '<button type="button" class="btn" id="mpAnother">Make another sheet</button>';
@@ -10848,38 +11184,152 @@
       var c = pts.filter(function (p) { return p.pt === mon; })[0];
       if (!c) { step1(); return; }
       var others = pts.filter(function (p) { return p !== c; });
-      openOverlay("Monument Preservation", "Step 2 of 2: ties to " + mon);
+      openOverlay("Monument Ties", "Step 2 of 3: ties to " + mon);
       $("ovBody").innerHTML = '<p class="hint">Monument <b>' + esc(mon) + '</b> ' + esc(c.desc || c.code || "") + '. Tick 3 or more tie points (the shots you tied the monument from).</p>' +
         pointPickerHtml(others, { mode: "multi", checked: ties }) +
         '<label class="chk"><input type="checkbox" id="mpPhoto"' + (withPhoto ? " checked" : "") + '> Add the monument photo if one is logged</label>' +
         '<p class="hint" id="mpStatus"></p>';
-      $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpBack">Back</button><button type="button" class="btn btn-primary" id="mpBuild" disabled>' + (existing ? "Redraw sheet" : "Build sheet") + '</button>';
+      $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpBack">Back</button><button type="button" class="btn btn-primary" id="mpNext3" disabled>Next: streets &amp; table</button>';
       bindPickerSearch();
       function count() {
         var n = pickerChecked(others).length;
-        $("mpBuild").disabled = n < 3;
+        $("mpNext3").disabled = n < 3;
         $("mpStatus").textContent = n + " tie point" + (n === 1 ? "" : "s") + " ticked" + (n < 3 ? " (3 or more needed)" : "");
       }
       $("ppList").addEventListener("change", count);
       count();
       $("mpBack").onclick = function () { ties = {}; pickerChecked(others).forEach(function (p) { ties[p.pt] = 1; }); step1(); };
-      $("mpBuild").onclick = function () {
+      $("mpNext3").onclick = function () {
         var chosen = pickerChecked(others);
         if (chosen.length < 3) return;
         withPhoto = !!$("mpPhoto").checked;
+        ties = {}; chosen.forEach(function (p) { ties[p.pt] = 1; });
+        step3(c, chosen);
+      };
+    }
+    function classifyStreetWays(ways, toGrid) {
+      var ew = "", ns = "";
+      (ways || []).forEach(function (w) {
+        if (!w || !w.name || !w.pts || w.pts.length < 2) return;
+        var a = toGrid(w.pts[0].lat, w.pts[0].lon), b = toGrid(w.pts[w.pts.length - 1].lat, w.pts[w.pts.length - 1].lon);
+        var dE = Math.abs(b.e - a.e), dN = Math.abs(b.n - a.n);
+        if (dE >= dN) { if (!ew) ew = w.name; }
+        else { if (!ns) ns = w.name; }
+      });
+      return { ew: ew, ns: ns };
+    }
+    function step3(c, chosen) {
+      var sortedPreview = chosen.slice().sort(function (a, b) {
+        var azA = ((Math.atan2(a.e - c.e, a.n - c.n) * 180 / Math.PI) % 360 + 360) % 360;
+        var azB = ((Math.atan2(b.e - c.e, b.n - c.n) * 180 / Math.PI) % 360 + 360) % 360;
+        return azA - azB;
+      }).map(function (t, i) {
+        return String.fromCharCode(65 + (i % 26)) + " " + t.pt + (t.desc || t.code ? " " + (t.desc || t.code) : "");
+      });
+      openOverlay("Monument Ties", "Step 3 of 3: streets & table");
+      $("ovBody").innerHTML =
+        '<p class="hint"><b>Monument ' + esc(c.pt) + '</b> ' + esc(c.desc || c.code || "") + '<br>Ties: ' + esc(sortedPreview.join(", ")) + '</p>' +
+        '<div class="grid g2">' +
+        fieldHtml("mpTitle", "Sheet title", sheetTitle, { ph: "Monument Ties", span: true }) +
+        fieldHtml("mpEw", "East-west street", ewStreetVal, { ph: "Leave blank if none", span: true }) +
+        fieldHtml("mpNs", "North-south street", nsStreetVal, { ph: "Leave blank if none", span: true }) +
+        '</div>' +
+        '<p class="hint" id="mpStreetHint">Looked up from the map when possible. Type over either name to change it. Leave blank to omit.</p>' +
+        '<div style="margin-top:10px"><div class="hint" style="font-weight:700;margin-bottom:6px">Data table shows</div>' +
+        '<label class="chk"><input type="radio" name="mpMode" value="angles"' + (tableMode !== "bearings" ? " checked" : "") + '> Angles (clockwise at monument from first tie)</label>' +
+        '<label class="chk"><input type="radio" name="mpMode" value="bearings"' + (tableMode === "bearings" ? " checked" : "") + '> Bearings (grid bearings from job coordinates)</label></div>';
+      $("ovFoot").innerHTML = '<button type="button" class="btn" id="mpBack2">Back</button><button type="button" class="btn btn-primary" id="mpBuild">' + (existing ? "Redraw sheet" : "Build sheet") + '</button>';
+
+      /* Auto-lookup streets via FNStreets when map location & online available; never invent names */
+      var lookedUp = { ways: [], geo: null };
+      var ewTouched = false, nsTouched = false;
+      if ($("mpEw")) $("mpEw").addEventListener("input", function () { ewTouched = true; });
+      if ($("mpNs")) $("mpNs").addEventListener("input", function () { nsTouched = true; });
+      var streetLookupDone = Promise.resolve();
+      if (window.FNStreets) {
+        var g = FNStreets.geo({ zone: day.zone, points: day.points, unitsUnknown: day.unitsUnknown });
+        if (g.ok) {
+          lookedUp.geo = g;
+          if ($("mpStreetHint")) $("mpStreetHint").textContent = "Looking up nearby street names…";
+          streetLookupDone = FNStreets.lookup({ points: [c].concat(chosen), geo: g, timeoutMs: 8000 }).then(function (r) {
+            if (r && r.ways && r.ways.length) {
+              lookedUp.ways = r.ways;
+              var cls = classifyStreetWays(r.ways, g.toGrid);
+              if (!ewTouched && !ewStreetVal && cls.ew && $("mpEw")) $("mpEw").value = cls.ew;
+              if (!nsTouched && !nsStreetVal && cls.ns && $("mpNs")) $("mpNs").value = cls.ns;
+              if ($("mpStreetHint")) $("mpStreetHint").textContent = "Looked up from the map. Type over either name to change it, or leave blank to omit.";
+            } else if ($("mpStreetHint")) {
+              $("mpStreetHint").textContent = "No nearby street names found (" + ((r && r.note) || "offline or unmapped") + "). You can type them or leave blank.";
+            }
+          }).catch(function () {
+            if ($("mpStreetHint")) $("mpStreetHint").textContent = "Street lookup unavailable right now. You can type street names or leave blank.";
+          });
+        } else if ($("mpStreetHint")) {
+          $("mpStreetHint").textContent = "This job has no map location (" + (g.note || "local coordinates") + "), so street fields start blank. Type names or leave blank.";
+        }
+      }
+
+      $("mpBack2").onclick = function () {
+        sheetTitle = String(($("mpTitle") && $("mpTitle").value) || "Monument Ties").trim() || "Monument Ties";
+        ewStreetVal = String(($("mpEw") && $("mpEw").value) || "").trim();
+        nsStreetVal = String(($("mpNs") && $("mpNs").value) || "").trim();
+        var selMode = document.querySelector('input[name="mpMode"]:checked');
+        tableMode = selMode && selMode.value === "bearings" ? "bearings" : "angles";
+        step2();
+      };
+      $("mpBuild").onclick = function () {
+        sheetTitle = String(($("mpTitle") && $("mpTitle").value) || "Monument Ties").trim() || "Monument Ties";
+        ewStreetVal = String(($("mpEw") && $("mpEw").value) || "").trim();
+        nsStreetVal = String(($("mpNs") && $("mpNs").value) || "").trim();
+        var selMode = document.querySelector('input[name="mpMode"]:checked');
+        tableMode = selMode && selMode.value === "bearings" ? "bearings" : "angles";
         $("mpBuild").disabled = true;
         var monTxt = FNSketchGen.monFromText(c.code, c.desc);
-        var pick = { kind: "monument", monument: c.pt, ties: chosen.map(function (t) { return t.pt; }), photo: withPhoto };
-        (withPhoto ? monumentPhotoFor(c.pt) : Promise.resolve(null)).then(function (photo) {
+        var hdr = (state && state.header) || {};
+        var dayMeta = {
+          job: hdr.projectTitle || hdr.jobName || "",
+          jobNo: hdr.jobNo || "",
+          date: hdr.date || ""
+        };
+        var pick = {
+          kind: "monument",
+          monument: c.pt,
+          ties: chosen.map(function (t) { return t.pt; }),
+          photo: withPhoto,
+          ewStreet: ewStreetVal,
+          nsStreet: nsStreetVal,
+          tableMode: tableMode,
+          title: sheetTitle
+        };
+        Promise.all([
+          withPhoto ? monumentPhotoFor(c.pt) : Promise.resolve(null),
+          streetLookupDone
+        ]).then(function (res) {
+          var photo = res[0];
           var sh = FNSketchGen.monumentSheet(
             { pt: c.pt, code: c.code, desc: c.desc || c.code, e: c.e, n: c.n, mon: monTxt, photo: photo },
             chosen.map(function (t) { return { pt: t.pt, code: t.code, desc: t.desc || t.code, e: t.e, n: t.n }; }),
-            { fmtDist: sketchDistFmt() });
+            {
+              fmtDist: sketchDistFmt(),
+              tableMode: tableMode,
+              day: dayMeta,
+              ewStreet: ewStreetVal,
+              nsStreet: nsStreetVal,
+              title: sheetTitle
+            }
+          );
+          /* If real OSM street geometry was returned, draw those streets in centerline linetype with names along them; never invent lines. */
+          if (window.FNStreets && lookedUp.geo && lookedUp.ways && lookedUp.ways.length) {
+            FNStreets.place(sh, lookedUp.ways, lookedUp.geo, { note: "" });
+          }
           sh.pointNo = c.pt;
-          if (existing) { replaceGeneratedSheet(existing, sh, pick, "Monument Preservation " + c.pt); return; }
+          if (existing) { replaceGeneratedSheet(existing, sh, pick, sheetTitle + " " + c.pt); return; }
           sh.pick = pick;
-          saveGeneratedSketches([sh], "Monument Preservation", "monument-preservation", "");
-        }).catch(function () { toast("Monument Preservation sheet could not be built"); });
+          saveGeneratedSketches([sh], sheetTitle, "monument-ties", "");
+        }).catch(function () {
+          toast("Monument Ties sheet could not be built");
+          if ($("mpBuild")) $("mpBuild").disabled = false;
+        });
       };
     }
     if (existing && mon) step2(); else step1();
@@ -11751,6 +12201,7 @@
     if (ev && ev.type === "stakeout") return "";
     var pt = eventPoint(ev);
     if (pt) return pt;
+    if (ev && ev.type === "note" && chkMatch(stripImportMarker(ev.notes || (ev.fields && ev.fields.text) || ""))) return "";
     var tm = ev && ev.time ? String(ev.time) : "";
     if (/^\d{2}:\d{2}/.test(tm)) return tm.slice(0, 5);
     return "";
@@ -11941,8 +12392,8 @@
       return { left: "", right: fbTxt(l.text), side: fbTxt(l.side) };
     });
     if (!rows.length) return [];
-    /* v53: the icon (setups only) is 1.5 ruled lines tall; a one-line block gets a blank second line so it never sits over the next entry */
-    if (rows.length < 2) rows.push({ left: "", right: "", side: "" });
+    /* v53/v72: TS icon is 1.5 ruled lines tall; gnss and net icons fit on 1 ruled line */
+    if (icon === "ts" && rows.length < 2) rows.push({ left: "", right: "", side: "" });
     rows[0].icon = icon;
     return rows;
   }
@@ -11977,12 +12428,15 @@
     var pt = fbTxt(ev.pointNo || f.occupied || f.station);
     var lines = [];
     if (pt) lines.push({ text: "GNSS BASE PT. " + pt });
-    else lines.push({ text: "GNSS BASE" });
-    if (fbTxt(f.height)) lines.push({ text: "ANT HT = " + withFt(f.height) + (fbTxt(f.heightMethod) ? "  " + fbTxt(f.heightMethod) : "") });
+    var hStr = fbTxt(f.height);
+    var hNum = parseFloat(hStr);
+    if (hStr && (isNaN(hNum) || Math.abs(hNum) >= 0.0005)) {
+      lines.push({ text: "ANT HT = " + withFt(hStr) + (fbTxt(f.heightMethod) ? "  " + fbTxt(f.heightMethod) : "") });
+    }
     var ant = antennaReceiverFrom(f);
     if (ant) lines.push({ text: "ANTENNA / RECEIVER = " + ant });
     if (fbTxt(f.sessionStart) || fbTxt(f.sessionEnd)) lines.push({ text: "SESSION " + fbTxt(f.sessionStart) + (fbTxt(f.sessionEnd) ? " \u2013 " + fbTxt(f.sessionEnd) : "") });
-    var rows = setupBlockRows("gnss", lines);
+    var rows = lines.length ? setupBlockRows("gnss", lines) : [{ left: "", right: "", side: "", icon: "gnss" }];
     String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
       if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
     });
@@ -11995,11 +12449,11 @@
       if (d[0] === "provider") return;
       if (nv(f[d[0]])) lines.push({ text: NET_BOOK[d[0]] + " = " + nv(f[d[0]]) });
     });
-    var rows = setupBlockRows("gnss", lines);
+    var rows = setupBlockRows("net", lines);
     if (rows.length) rows[0].net = true;
     var c = f.check || {};
     if (nv(c.pt) || nv(c.dN) || nv(c.dE) || nv(c.dZ)) {
-      rows = rows.concat(checkShotRows("", c.pt, checkShotDeltas({ dN: c.dN, dE: c.dE, dV: c.dZ }), ""));
+      rows = rows.concat(checkShotRows(c.measuredPt || c.ptUsed || "", c.pt, checkShotDeltas({ dN: c.dN, dE: c.dE, dV: c.dZ }), ""));
     }
     String(stripImportMarker(stripImportMarker(ev.notes) || "")).split(/\r?\n/).forEach(function (ln) {
       if (fbTxt(ln)) rows.push({ left: "", right: fbTxt(ln) });
@@ -12026,6 +12480,7 @@
     var out = [], lastSetupSig = null;
     (evs || []).forEach(function (ev) {
       var imported = ev.importedFrom === "JXL";
+      if (isPointLogEntry(ev) && /^RTCM\s*\d*/i.test(nv(eventPoint(ev)))) return;
       if (imported && ev.type === "note" && jxlIsSystemNote(stripImportMarker(ev.notes || (ev.fields && ev.fields.text) || ""))) return;
       if (imported && (ev.type === "network_rtk" || ev.type === "gnss_base")) {
         var isNet = ev.type === "network_rtk";
@@ -12274,7 +12729,6 @@
     (evs || []).forEach(function (ev) {
       if (!ev) return;
       if (ev.type === "ts_setup" || ev.type === "gnss_base" || ev.type === "network_rtk") {
-        if (pending) emit(pending.id, (pending.kind === "prism" ? "Prism height" : "Rod height") + ": not recorded");
         kind = ev.type === "ts_setup" ? "prism" : "rod";
         cur = null; pending = { id: ev.id, kind: kind, after: true }; setupSeen = true;
         return;
@@ -12302,7 +12756,6 @@
       }
       cur = key;
     });
-    if (pending) emit(pending.id + "#after", (pending.kind === "prism" ? "Prism height" : "Rod height") + ": not recorded");
     return { before: before, manual: manual };
   }
   function rodHeightItems(items, evs) {
@@ -12352,7 +12805,7 @@
       if (ev.type === "bs_check" || ev.type === "rover_check") {
         var bch = ev.check || {};
         if (!bch.pt) bch = Object.assign({}, bch, { pt: (ev.fields && (ev.fields.bsPt || ev.fields.pt)) || ev.pointNo || "" });
-        var measured = fbTxt((ev.fields && ev.fields.measuredPt) || bch.measuredPt);
+        var measured = fbTxt((ev.fields && (ev.fields.measuredPt || ev.fields.ptUsed)) || bch.measuredPt || (ev.pointNo && String(ev.pointNo) !== String(bch.pt) ? ev.pointNo : ""));
         var cnotes = stripImportMarker(ev.notes || "");
         items.push({ kind: "block", rows: checkShotRows(measured, bch.pt, checkShotDeltas(bch), cnotes) });
         return;
@@ -12364,7 +12817,8 @@
       if (ev.type === "stakeout") {
         var sf = ev.fields || {};
         var code = String(sf.codeLine || "").trim();
-        if (code) items.push({ kind: "line", left: ev.time ? String(ev.time).slice(0, 5) : "", right: code });
+        var stPt = fbTxt(ev.pointNo || sf.ptUsed || sf.measuredPt || sf.pt);
+        if (code) items.push({ kind: "line", left: stPt, right: code });
         if (String(sf.northing || "").trim()) items.push({ kind: "line", left: "", right: "Northing = " + dispCoord(sf.northing, "us-ft") });
         if (String(sf.easting || "").trim()) items.push({ kind: "line", left: "", right: "Easting = " + dispCoord(sf.easting, "us-ft") });
         if (String(sf.verticalDistance || "").trim()) items.push({ kind: "line", left: "", right: "Vertical distance = " + dispLen(sf.verticalDistance) });
@@ -13195,6 +13649,10 @@
       (sol.quality.rows || []).forEach(function (r) {
         doc.para((r.pass === false ? "FLAG  " : "") + r.label + "  " + r.value + (r.note ? " -- " + r.note : ""));
       });
+    }
+    if (FNOpus.usftBlockLines) {
+      doc.gap(8);
+      FNOpus.usftBlockLines(sol).forEach(function (l, i) { doc.para(l, i === 0); });
     }
     return doc.blob();
   }

@@ -354,7 +354,7 @@
       crew: h.crew ? caps(h.crew) : "",
       project: h.project ? caps(h.project) : "",
       surveyType: h.surveyType ? caps(h.surveyType) : "",
-      jobNo: h.jobNo ? caps(h.jobNo) : ""
+      jobNo: h.jobNo ? (/^JOB\s*#/i.test(caps(h.jobNo)) ? caps(h.jobNo) : "JOB # " + caps(h.jobNo)) : ""
     };
   }
   function headerBits(header) {
@@ -519,13 +519,15 @@
     ctx.stroke();
     ctx.restore();
   }
-  /* v53: setup icons are small line drawings no taller than 1.5 ruled lines, same size for TS and GNSS.
-     Box = FB_ICON_ROWS rows tall (minus a hair) and as wide as tall; drawn in a unit square. */
+  /* v53/v72: TS icon stays 1.5 ruled lines; GNSS base icon and Network RTK satellite + text fit strictly on 1 ruled line. */
   var FB_ICON_ROWS = 1.5;
-  var FB_ICON_KINDS = { ts: 1, gnss: 1 };
-  function fbIconSize(rowH) { return Math.max(18, FB_ICON_ROWS * rowH - 3); }
-  /* Hand-drawn-style instrument (TS) or GNSS antenna on a tripod: light ink strokes. */
-  function drawSetupIcon(ctx, kind, x, y, w, h, ink) {
+  var FB_ICON_KINDS = { ts: 1, gnss: 1, net: 1 };
+  function fbIconSize(rowH, kind) {
+    if (kind === "gnss" || kind === "net") return Math.max(14, rowH - 3);
+    return Math.max(18, FB_ICON_ROWS * rowH - 3);
+  }
+  /* Hand-drawn-style instrument (TS), GNSS base antenna on tripod, or Network RTK satellite + label. */
+  function drawSetupIcon(ctx, kind, x, y, w, h, ink, family) {
     if (!FB_ICON_KINDS[kind]) return;
     ctx.save();
     ctx.strokeStyle = ink || "#1a1a1a";
@@ -536,6 +538,46 @@
     var cx = x + w / 2;
     var plateY = y + h * 0.5;
     var footY = y + h * 0.97;
+    if (kind === "net") {
+      /* v72: small satellite icon + small "Network RTK" text, all fitting on one ruled line in the left column */
+      var satSz = Math.min(h * 0.92, 18 * (h / 21));
+      var sx = x;
+      var sy = y + (h - satSz) / 2;
+      ctx.lineWidth = Math.max(0.9, satSz * 0.075);
+      ctx.save();
+      ctx.translate(sx + satSz * 0.5, sy + satSz * 0.5);
+      ctx.rotate(-Math.PI / 7);
+      var b = satSz * 0.24;
+      /* satellite body */
+      ctx.strokeRect(-b * 0.85, -b * 0.85, b * 1.7, b * 1.7);
+      /* left and right solar panels */
+      ctx.strokeRect(-b * 2.55, -b * 0.65, b * 1.35, b * 1.3);
+      ctx.strokeRect(b * 1.2, -b * 0.65, b * 1.35, b * 1.3);
+      ctx.beginPath();
+      ctx.moveTo(-b * 1.2, 0); ctx.lineTo(-b * 0.85, 0);
+      ctx.moveTo(b * 0.85, 0); ctx.lineTo(b * 1.2, 0);
+      /* small dish/antenna underneath */
+      ctx.moveTo(0, b * 0.85); ctx.lineTo(0, b * 1.5);
+      ctx.moveTo(-b * 0.55, b * 1.55); ctx.quadraticCurveTo(0, b * 1.95, b * 0.55, b * 1.55);
+      ctx.stroke();
+      ctx.restore();
+      /* small "Network RTK" text beside satellite, fitting in remaining width on one line */
+      var tx = sx + satSz + Math.max(2, h * 0.14);
+      var maxTW = Math.max(20, (x + w) - tx);
+      var fam = family || "Patrick Hand";
+      var fs = Math.max(7, h * 0.52);
+      ctx.font = fs + 'px "' + fam + '", cursive';
+      var tw = ctx.measureText("Network RTK").width;
+      if (tw > maxTW && tw > 0) {
+        fs = Math.max(6, fs * (maxTW / tw));
+        ctx.font = fs + 'px "' + fam + '", cursive';
+      }
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Network RTK", tx, y + h * 0.54);
+      ctx.restore();
+      return;
+    }
     if (kind === "gnss") {
       /* wide flat oval antenna on a short neck, three tripod legs (Gabriel's sketch) */
       ctx.beginPath();
@@ -586,6 +628,16 @@
   }
   function setupIconSvg(kind) {
     if (!FB_ICON_KINDS[kind]) return "";
+    if (kind === "net") {
+      return '<span class="fb-net-badge" aria-hidden="true">' +
+        '<svg class="fb-net-sat" viewBox="0 0 48 48" preserveAspectRatio="xMidYMid meet">' +
+        '<g transform="translate(24 24) rotate(-25)" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="-6" y="-6" width="12" height="12"/>' +
+        '<rect x="-20" y="-4.8" width="10.5" height="9.6"/>' +
+        '<rect x="9.5" y="-4.8" width="10.5" height="9.6"/>' +
+        '<path d="M-9.5 0 H-6 M6 0 H9.5 M0 6 V11.5 M-4.5 12 Q0 15.5 4.5 12"/>' +
+        '</g></svg><span class="fb-net-txt">Network RTK</span></span>';
+    }
     var body;
     if (kind === "gnss") {
       body = '<ellipse cx="24" cy="8.2" rx="21" ry="4.8"/><path d="M24 13 V24"/>';
@@ -663,7 +715,7 @@
     html += '<span class="fb-left">' + escapeHtml(r.left || "") + "</span>";
     var right = '<span class="fb-right">';
     if (r.icon && FB_ICON_KINDS[r.icon]) {
-      right += '<span class="fb-setup-ico">' + setupIconSvg(r.icon) + "</span>";
+      right += '<span class="fb-setup-ico fb-ico-' + escapeHtml(r.icon) + '">' + setupIconSvg(r.icon) + "</span>";
     }
     if (Array.isArray(r.cols)) {
       r.cols.forEach(function (c, i) {
@@ -872,9 +924,15 @@
         var descRight = W - geo.pad * s - 6 * s;
         var descW = descRight - descX;
         if (row.icon && FB_ICON_KINDS[row.icon]) {
-          var icoSz = fbIconSize(geo.rowH) * s;
+          var icoSz = fbIconSize(geo.rowH, row.icon) * s;
           var rowTop = headBottom + ri * geo.rowH * s;
-          drawSetupIcon(ctx, row.icon, descX - icoSz - 12 * s, rowTop + 1 * s, icoSz, icoSz, ctx.fillStyle);
+          if (row.icon === "net") {
+            var netX = leftX;
+            var netW = Math.max(40 * s, (gutterX - 4 * s) - netX);
+            drawSetupIcon(ctx, row.icon, netX, rowTop + 1.5 * s, netW, icoSz, ctx.fillStyle, font.family);
+          } else {
+            drawSetupIcon(ctx, row.icon, descX - icoSz - 12 * s, rowTop + 1.5 * s, icoSz, icoSz, ctx.fillStyle, font.family);
+          }
         }
         if (Array.isArray(row.cols)) {
           row.cols.forEach(function (c, i) {

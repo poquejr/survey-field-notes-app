@@ -1676,6 +1676,17 @@
     $("opusParse").onclick = showOpus;
     $("opusText").addEventListener("change", showOpus);
   }
+  function opusUsftHtml(sol) {
+    if (!FNOpus.usftBlock) return "";
+    var b = FNOpus.usftBlock(sol);
+    return '<div class="opus-usft"><div class="opus-usft-title">' + esc(b.title) + '</div>' +
+      '<div class="opus-usft-zone">' + esc(b.zone) + "</div>" +
+      b.rows.map(function (r) {
+        return '<div class="row"><span>' + esc(r.label) + "</span><span>" +
+          (r.missing ? '<em class="opus-usft-missing">' + esc(r.value) + "</em>" : esc(r.value) + " US survey ft") +
+          (r.note ? '<span class="sub">' + esc(r.note) + "</span>" : "") + "</span></div>";
+      }).join("") + "</div>";
+  }
   function showOpus() {
     if (!global.FNOpus) { toast("OPUS parser is not loaded"); return; }
     var raw = $("opusText").value;
@@ -1707,7 +1718,8 @@
       '<div class="actions"><label class="fld" style="flex:1"><span>Point name for control</span>' +
       '<input id="opusPtName" type="text" placeholder="Point name" value="' + esc((sol.rinex || "").replace(/\.[^.]+$/, "")) + '"></label></div>' +
       '<div class="actions"><button type="button" class="btn btn-primary" id="opusAdd">Add to job control</button>' +
-      '<button type="button" class="btn" id="opusCsv">Download CSV</button></div></div>';
+      '<button type="button" class="btn" id="opusCsv">Download CSV</button></div>' +
+      opusUsftHtml(sol) + "</div>";
     box.innerHTML = html;
     $("opusAdd").onclick = function () {
       if (!api || !api.addControl) { toast("Control list is not available"); return; }
